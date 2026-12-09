@@ -77,7 +77,7 @@ function toast(title: string): void {
 <template>
   <view class="pw-screen">
     <AppStatusBar />
-    <view class="pw-page">
+    <view class="pw-page with-tabbar">
       <view class="pw-page-head">
         <view>
           <text class="pw-eyebrow">个人空间</text>

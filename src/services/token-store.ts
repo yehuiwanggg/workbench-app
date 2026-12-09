@@ -3,6 +3,7 @@ import type { Account } from '@/types/control-plane'
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
 const GATEWAY_KEY = 'workbench.gateway.v1'
+const GATEWAY_TOKEN_KEY = 'workbench.gateway-token.v1'
 
 export interface StoredSession {
   serverUrl: string
@@ -51,6 +52,16 @@ export function getGatewayUrl(): string {
 
 export function saveGatewayUrl(gatewayUrl: string): void {
   uni.setStorageSync(GATEWAY_KEY, gatewayUrl)
+}
+
+export function getGatewayToken(): string {
+  return read<string>(GATEWAY_TOKEN_KEY) ?? ''
+}
+
+export function saveGatewayToken(token: string): void {
+  const next = token.trim()
+  if (next === '') uni.removeStorageSync(GATEWAY_TOKEN_KEY)
+  else uni.setStorageSync(GATEWAY_TOKEN_KEY, next)
 }
 
 export function saveAuth(payload: {

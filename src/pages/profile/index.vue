@@ -5,13 +5,14 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { loadPairing, type StoredPairing } from '@/services/device-identity'
-import { getGatewayUrl, saveGatewayUrl } from '@/services/token-store'
+import { getGatewayToken, getGatewayUrl, saveGatewayToken, saveGatewayUrl } from '@/services/token-store'
 import { signOut, useSession } from '@/stores/session'
 
 const session = useSession()
 const pairing = ref<StoredPairing | null>(null)
 const busy = ref(false)
 const gatewayUrl = ref(getGatewayUrl())
+const gatewayToken = ref(getGatewayToken())
 
 const displayName = computed(
   () => session.account?.displayName || session.account?.username || 'yyy',
@@ -28,6 +29,7 @@ onShow(() => {
   }
   pairing.value = loadPairing()
   gatewayUrl.value = getGatewayUrl()
+  gatewayToken.value = getGatewayToken()
 })
 
 function editGateway(): void {
@@ -47,6 +49,22 @@ function editGateway(): void {
       saveGatewayUrl(next)
       gatewayUrl.value = next
       toast('已保存')
+    },
+  })
+}
+
+function editGatewayToken(): void {
+  uni.showModal({
+    title: '网关访问令牌',
+    content: gatewayToken.value,
+    editable: true,
+    placeholderText: '桌面端 › 设置 › 手机远程 › 访问令牌',
+    confirmText: '保存',
+    success: (res) => {
+      if (!res.confirm) return
+      saveGatewayToken(String(res.content ?? ''))
+      gatewayToken.value = getGatewayToken()
+      toast(gatewayToken.value ? '已保存' : '已清除')
     },
   })
 }
@@ -86,7 +104,7 @@ function confirmLogout(): void {
 <template>
   <view class="pw-screen">
     <AppStatusBar />
-    <view class="pw-page">
+    <view class="pw-page with-tabbar">
       <view class="pw-profile-head"><text>我的</text></view>
 
       <view class="pw-profile-card" role="button" @tap="toast('个人资料')">
@@ -103,6 +121,12 @@ function confirmLogout(): void {
           <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
           <view class="pw-row-main"><text class="pw-row-title">本机网关</text></view>
           <text class="pw-row-value">{{ gatewayUrl }}</text>
+          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        </view>
+        <view class="pw-row" role="button" @tap="editGatewayToken">
+          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
+          <view class="pw-row-main"><text class="pw-row-title">网关令牌</text></view>
+          <text class="pw-row-value">{{ gatewayToken ? '已设置' : '未设置' }}</text>
           <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
         </view>
         <view class="pw-row" role="button" @tap="openDevice">

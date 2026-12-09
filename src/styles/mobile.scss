@@ -23,6 +23,11 @@
   -webkit-overflow-scrolling: touch;
 }
 
+/* 底部 Tabbar 是悬浮层，页面内容必须留出它的高度，否则最后一行会被压住。 */
+.pw-page.with-tabbar {
+  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
+}
+
 .pw-page-head {
   display: flex;
   align-items: flex-start;

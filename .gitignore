@@ -14,6 +14,7 @@ unpackage
 *.local
 .chrome-profile/
 .tmp-*
+.hbuilderx/
 
 # Editor directories and files
 .idea

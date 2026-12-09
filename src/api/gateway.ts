@@ -1,4 +1,4 @@
-import { getGatewayUrl } from '@/services/token-store'
+import { getGatewayToken, getGatewayUrl } from '@/services/token-store'
 
 export class GatewayError extends Error {
   readonly code: string
@@ -63,13 +63,17 @@ export function gatewayBaseUrl(): string {
 }
 
 function request<T>(options: RequestOptions): Promise<T> {
+  const token = getGatewayToken()
   return new Promise<T>((resolve, reject) => {
     uni.request({
       url: `${gatewayBaseUrl()}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
       timeout: 15_000,
-      header: { 'content-type': 'application/json' },
+      header: {
+        'content-type': 'application/json',
+        ...(token ? { authorization: `Bearer ${token}` } : {}),
+      },
       success: (response) => {
         const payload = response.data as { ok?: boolean; error?: { code?: string; message?: string } } | null
         if (response.statusCode >= 200 && response.statusCode < 300) {
