@@ -1,0 +1,402 @@
+<script setup lang="ts">
+import { computed, ref } from 'vue'
+import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
+import BottomTabs from '@/components/BottomTabs.vue'
+import { ApiError } from '@/api/http'
+import { listWorkbenches } from '@/api/workbenches'
+import { loadPairing } from '@/services/device-identity'
+import type { WorkbenchSummary } from '@/types/control-plane'
+import { relativeTime } from '@/utils/format'
+import { useSession } from '@/stores/session'
+
+const session = useSession()
+const items = ref<WorkbenchSummary[]>([])
+const loading = ref(true)
+const error = ref('')
+const loadedOnce = ref(false)
+
+const greeting = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 6) return '夜深了'
+  if (hour < 12) return '早上好'
+  if (hour < 18) return '下午好'
+  return '晚上好'
+})
+
+const initial = computed(() => {
+  const name = session.account?.displayName || session.account?.username || 'W'
+  return name.slice(0, 1).toUpperCase()
+})
+
+const onlineCount = computed(() => items.value.filter((item) => item.online).length)
+
+async function load(): Promise<void> {
+  if (!session.signedIn) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  error.value = ''
+  if (!loadedOnce.value) loading.value = true
+  try {
+    items.value = await listWorkbenches()
+    loadedOnce.value = true
+  } catch (value) {
+    if (value instanceof ApiError && value.statusCode === 401) {
+      uni.reLaunch({ url: '/pages/login/index' })
+      return
+    }
+    error.value =
+      value instanceof Error ? value.message : '无法获取工作台列表，请检查网络后重试'
+  } finally {
+    loading.value = false
+  }
+}
+
+function openPair(item: WorkbenchSummary): void {
+  // uni 路由会对整串 URL 再做一次 encodeURI，这里不能提前 encodeURIComponent，
+  // 否则中文名会被二次编码（H5 地址栏出现 %25E6…），App 端解析也会不一致。
+  uni.navigateTo({
+    url: `/pages/pair/index?workbenchId=${item.id}&name=${item.name}`,
+  })
+}
+
+function isPaired(item: WorkbenchSummary): boolean {
+  return item.id === (loadPairing()?.workbenchId ?? '')
+}
+
+function openWorkbench(item: WorkbenchSummary): void {
+  if (isPaired(item)) return
+  openPair(item)
+}
+
+function openProfile(): void {
+  uni.reLaunch({ url: '/pages/profile/index' })
+}
+
+onShow(() => {
+  load()
+})
+
+onPullDownRefresh(async () => {
+  await load()
+  uni.stopPullDownRefresh()
+})
+</script>
+
+<template>
+  <view class="screen workbench-screen">
+    <view class="safe-top page-pad">
+      <view class="top-row">
+        <view class="top-copy">
+          <text class="eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
+          <text class="title-xl">工作台</text>
+        </view>
+        <view class="avatar" @tap="openProfile">{{ initial }}</view>
+      </view>
+
+      <view v-if="loading" class="list">
+        <view v-for="n in 2" :key="n" class="card wb-card skeleton-card">
+          <view class="skeleton-line skeleton-title" />
+          <view class="skeleton-line skeleton-meta" />
+        </view>
+      </view>
+
+      <view v-else-if="error" class="state-block">
+        <view class="state-mark state-mark-warn">!</view>
+        <text class="state-title">没连上控制面</text>
+        <text class="state-text">{{ error }}</text>
+        <button class="btn btn-ghost state-btn" @tap="load">重试</button>
+      </view>
+
+      <view v-else-if="items.length === 0" class="state-block">
+        <view class="empty-illustration">
+          <view class="empty-screen">
+            <view class="empty-line" />
+            <view class="empty-line short" />
+          </view>
+          <view class="empty-stand" />
+        </view>
+        <text class="state-title">还没有工作台</text>
+        <text class="state-text">在电脑端登录同一账号，开启手机远程后会出现在这里。</text>
+        <button class="btn btn-ghost state-btn" @tap="load">刷新</button>
+      </view>
+
+      <view v-else class="list">
+        <view class="list-head">
+          <text class="section-title">全部工作台</text>
+          <text class="section-count">{{ onlineCount }} / {{ items.length }} 在线</text>
+        </view>
+        <view
+          v-for="item in items"
+          :key="item.id"
+          class="card wb-card"
+          hover-class="wb-card-press"
+          @tap="openWorkbench(item)"
+        >
+          <view class="wb-main">
+            <view class="wb-title-row">
+              <text class="wb-name">{{ item.name }}</text>
+              <view class="pill" :class="item.online ? 'pill-green' : 'pill-grey'">
+                <view class="dot" :class="item.online ? 'dot-online' : 'dot-offline'" />
+                {{ item.online ? '在线' : '离线' }}
+              </view>
+            </view>
+            <text class="wb-meta">
+              {{ item.online ? '正在运行' : `上次在线 ${relativeTime(item.lastSeenAt)}` }}
+              <text v-if="item.version"> · v{{ item.version }}</text>
+            </text>
+          </view>
+          <view class="wb-action">
+            <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) }">
+              {{ isPaired(item) ? '已配对' : '配对' }}
+            </text>
+            <view v-if="!isPaired(item)" class="chevron" />
+          </view>
+        </view>
+      </view>
+    </view>
+
+    <BottomTabs active="workbenches" />
+  </view>
+</template>
+
+<style scoped lang="scss">
+.workbench-screen {
+  padding-bottom: calc(150rpx + env(safe-area-inset-bottom));
+}
+
+.top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 32rpx;
+  margin-bottom: 48rpx;
+}
+
+.top-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.avatar {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: 32rpx;
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 20rpx;
+}
+
+.list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin-bottom: 6rpx;
+}
+
+.section-title {
+  font-size: 27rpx;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.section-count {
+  font-size: 23rpx;
+  color: var(--muted);
+}
+
+.wb-card {
+  padding: 32rpx 28rpx;
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  transition: transform 160ms;
+}
+
+.wb-card-press {
+  transform: scale(0.99);
+}
+
+.wb-main {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  min-width: 0;
+}
+
+.wb-title-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+}
+
+.wb-name {
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-meta {
+  font-size: 23rpx;
+  color: var(--muted);
+  line-height: 1.4;
+}
+
+.wb-action {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  min-height: 64rpx;
+  padding-left: 12rpx;
+}
+
+.wb-action-text {
+  font-size: 25rpx;
+  color: var(--ink-2);
+}
+
+.wb-action-text.is-paired {
+  color: var(--green);
+  font-weight: 600;
+}
+
+.state-block {
+  margin-top: 120rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 20rpx;
+  padding: 0 40rpx;
+}
+
+.state-mark {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  font-size: 40rpx;
+  font-weight: 600;
+}
+
+.state-mark-warn {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+.state-title {
+  font-size: 34rpx;
+  font-weight: 600;
+}
+
+.state-text {
+  font-size: 25rpx;
+  color: var(--muted);
+  line-height: 1.6;
+  max-width: 560rpx;
+}
+
+.state-btn {
+  margin-top: 16rpx;
+  width: 260rpx;
+  height: 84rpx;
+  line-height: 84rpx;
+  font-size: 28rpx;
+}
+
+.empty-illustration {
+  width: 200rpx;
+  height: 160rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 8rpx;
+}
+
+.empty-screen {
+  width: 180rpx;
+  height: 112rpx;
+  border: 3rpx solid var(--line-strong);
+  border-radius: 20rpx;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14rpx;
+  padding: 0 28rpx;
+}
+
+.empty-line {
+  height: 10rpx;
+  border-radius: 6rpx;
+  background: var(--surface-3);
+}
+
+.empty-line.short {
+  width: 58%;
+}
+
+.empty-stand {
+  width: 64rpx;
+  height: 22rpx;
+  border-radius: 0 0 10rpx 10rpx;
+  background: var(--line);
+}
+
+.skeleton-card {
+  height: 148rpx;
+  flex-direction: column;
+  align-items: flex-start;
+  justify-content: center;
+  gap: 18rpx;
+}
+
+.skeleton-line {
+  height: 22rpx;
+  border-radius: 8rpx;
+  background: linear-gradient(90deg, var(--surface-3), var(--surface-2), var(--surface-3));
+  background-size: 200% 100%;
+  animation: shimmer 1.4s infinite linear;
+}
+
+.skeleton-title {
+  width: 42%;
+}
+
+.skeleton-meta {
+  width: 64%;
+  height: 18rpx;
+}
+
+@keyframes shimmer {
+  from {
+    background-position: 200% 0;
+  }
+  to {
+    background-position: -200% 0;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .skeleton-line {
+    animation: none;
+  }
+}
+</style>

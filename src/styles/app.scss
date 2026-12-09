@@ -1,0 +1,241 @@
+:root,
+page {
+  --bg: #f3f4f0;
+  --surface: #ffffff;
+  --surface-2: #f8f9f6;
+  --surface-3: #eef0ea;
+  --ink: #171b17;
+  --ink-2: #3b423c;
+  --muted: #5f675f;
+  --faint: #6a736a;
+  --line: #e2e5de;
+  --line-strong: #cfd5cc;
+  --primary: #171b17;
+  --primary-press: #2c332d;
+  --green: #2f6b4f;
+  --green-soft: #e7f0ea;
+  --orange: #975a1d;
+  --orange-soft: #f7ecdf;
+  --red: #b3403a;
+  --red-soft: #f8e9e6;
+  --r-28: 56rpx;
+  --r-24: 48rpx;
+  --r-20: 40rpx;
+  --r-16: 32rpx;
+  --r-12: 24rpx;
+  --shadow-1: 0 2rpx 4rpx rgba(23, 27, 23, 0.04);
+  --shadow-2: 0 24rpx 64rpx rgba(23, 27, 23, 0.08);
+  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 30rpx;
+  line-height: 1.7;
+}
+
+view,
+text,
+input,
+button,
+textarea {
+  box-sizing: border-box;
+}
+
+.screen {
+  min-height: 100vh;
+  background: var(--bg);
+  padding-bottom: calc(env(safe-area-inset-bottom) + 40rpx);
+}
+
+.safe-top {
+  padding-top: calc(var(--status-bar-height, 0px) + 24rpx);
+}
+
+.page-pad {
+  padding-left: 40rpx;
+  padding-right: 40rpx;
+}
+
+.title-xl {
+  font-size: 60rpx;
+  line-height: 1.2;
+  font-weight: 700;
+  letter-spacing: -1rpx;
+}
+
+.title-lg {
+  font-size: 44rpx;
+  line-height: 1.25;
+  font-weight: 700;
+  letter-spacing: -0.5rpx;
+}
+
+.eyebrow {
+  font-size: 23rpx;
+  line-height: 1.4;
+  color: var(--muted);
+  letter-spacing: 2rpx;
+}
+
+.muted {
+  color: var(--muted);
+}
+
+.faint {
+  color: var(--faint);
+}
+
+.card {
+  background: var(--surface);
+  border: 1rpx solid var(--line);
+  border-radius: var(--r-24);
+  box-shadow: var(--shadow-1);
+}
+
+.btn {
+  width: 100%;
+  height: 100rpx;
+  border-radius: var(--r-16);
+  border: none;
+  font-size: 32rpx;
+  font-weight: 600;
+  line-height: 100rpx;
+  text-align: center;
+  transition: transform 160ms cubic-bezier(0.2, 0.8, 0.2, 1), opacity 160ms;
+}
+
+.btn::after {
+  border: none;
+}
+
+.btn:active {
+  transform: scale(0.985);
+  opacity: 0.9;
+}
+
+.btn-primary {
+  background: var(--primary);
+  color: #ffffff;
+}
+
+.btn-primary[disabled] {
+  background: var(--line-strong);
+  color: #4f574f;
+}
+
+.btn-ghost {
+  background: transparent;
+  border: 1rpx solid var(--line-strong);
+  color: var(--ink);
+}
+
+.btn-quiet {
+  background: var(--surface-2);
+  color: var(--ink-2);
+}
+
+.field {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.field-label {
+  font-size: 25rpx;
+  color: var(--muted);
+}
+
+.input {
+  width: 100%;
+  height: 96rpx;
+  padding: 0 28rpx;
+  border-radius: var(--r-12);
+  background: var(--surface-2);
+  border: 1rpx solid transparent;
+  font-size: 30rpx;
+  color: var(--ink);
+  transition: border-color 160ms, background-color 160ms;
+}
+
+.input:focus {
+  border-color: var(--primary);
+  background: var(--surface);
+}
+
+.input-placeholder {
+  color: var(--faint);
+}
+
+.error-text {
+  color: var(--red);
+  font-size: 25rpx;
+  line-height: 1.5;
+}
+
+.pill {
+  display: inline-flex;
+  align-items: center;
+  height: 40rpx;
+  padding: 0 16rpx;
+  border-radius: 999rpx;
+  font-size: 22rpx;
+  line-height: 1;
+}
+
+.pill-green {
+  color: var(--green);
+  background: var(--green-soft);
+}
+
+.pill-grey {
+  color: var(--muted);
+  background: var(--surface-3);
+}
+
+.dot {
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  margin-right: 10rpx;
+}
+
+.dot-online {
+  background: var(--green);
+}
+
+.dot-offline {
+  background: var(--faint);
+}
+
+.nav-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  height: 88rpx;
+}
+
+.back-btn {
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface);
+  border: 1rpx solid var(--line);
+}
+
+.chevron {
+  width: 18rpx;
+  height: 18rpx;
+  border-left: 3rpx solid var(--ink-2);
+  border-bottom: 3rpx solid var(--ink-2);
+  transform: rotate(45deg);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .btn {
+    transition: none;
+  }
+}
