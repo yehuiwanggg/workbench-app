@@ -47,22 +47,22 @@ function toast(title: string): void {
       </view>
       <view class="cw-toolbar">
         <view class="cw-add" role="button" aria-label="添加附件" @tap="toast('添加附件')">
-          <AppIcon name="plus" :size="15" :stroke-width="2" />
+          <AppIcon name="plus" :size="15" :stroke-width="2.2" />
         </view>
         <view class="cw-chip" role="button" @tap="openSettings">
           <text>默认权限</text>
-          <AppIcon name="chevron-down" :size="12" :stroke-width="1.8" />
+          <AppIcon name="chevron-down" :size="11" :stroke-width="2" />
         </view>
         <view class="cw-toolbar-right">
           <view class="cw-chip" role="button" @tap="toast(`模型：${model || 'DeepSeek V4'}`)">
             <text>{{ model === 'DeepSeek V4' ? 'V4' : model || 'V4' }}</text>
-            <AppIcon name="chevron-down" :size="12" :stroke-width="1.8" />
+            <AppIcon name="chevron-down" :size="11" :stroke-width="2" />
           </view>
           <view v-if="running" class="cw-stop" role="button" aria-label="停止运行" @tap="emit('stop')">
-            <AppIcon name="stop" :size="13" />
+            <AppIcon name="stop" :size="12" />
           </view>
           <view v-else class="cw-send" role="button" aria-label="发送" @tap="send">
-            <AppIcon name="arrow-up" :size="18" :stroke-width="2.2" />
+            <AppIcon name="arrow-up" :size="17" :stroke-width="2.4" />
           </view>
         </view>
       </view>
@@ -73,26 +73,25 @@ function toast(title: string): void {
 <style scoped lang="scss">
 .cw-composer-seat {
   flex: none;
-  padding: 0 32rpx calc(20rpx + env(safe-area-inset-bottom));
-  background: #fff;
+  padding: 0 24rpx calc(18rpx + env(safe-area-inset-bottom));
+  background: linear-gradient(180deg, rgba(245, 247, 244, 0) 0%, #f5f7f4 38%);
 }
 
 .cw-input-card {
   display: flex;
   flex-direction: column;
-  gap: 16rpx;
-  padding-top: 16rpx;
-  border-radius: 40rpx;
-  background: #fff;
-  box-shadow:
-    0 0 0 1rpx rgba(0, 0, 0, 0.1),
-    0 16rpx 48rpx rgba(15, 17, 21, 0.07);
+  gap: 10rpx;
+  padding-top: 12rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 32rpx;
+  background: var(--surface);
+  box-shadow: 0 12rpx 36rpx rgba(18, 24, 21, 0.08);
 }
 
 .cw-input-line {
   display: flex;
   align-items: flex-start;
-  padding: 0 16rpx 0 28rpx;
+  padding: 0 12rpx 0 26rpx;
 }
 
 .cw-input {
@@ -103,20 +102,20 @@ function toast(title: string): void {
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 32rpx;
+  font-size: 30rpx;
   line-height: 48rpx;
 }
 
 .cw-placeholder {
-  color: #6f747a;
+  color: var(--faint);
 }
 
 .cw-toolbar {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 8rpx;
   min-width: 0;
-  padding: 0 16rpx 12rpx;
+  padding: 0 12rpx 10rpx;
 }
 
 .cw-add {
@@ -127,28 +126,34 @@ function toast(title: string): void {
   align-items: center;
   justify-content: center;
   flex: none;
-  background: #f1f2f4;
-  color: var(--ink);
+  background: var(--surface-2);
+  border: 1rpx solid var(--line);
+  color: var(--ink-2);
+}
+
+.cw-add:active {
+  background: var(--surface-3);
 }
 
 .cw-chip {
-  min-height: 56rpx;
+  min-height: 52rpx;
   display: inline-flex;
   align-items: center;
-  gap: 6rpx;
+  gap: 5rpx;
   padding: 0 12rpx;
-  border-radius: 16rpx;
-  color: #61666b;
-  font-size: 26rpx;
-  line-height: 40rpx;
-  font-weight: 500;
+  border-radius: 14rpx;
+  background: var(--surface-2);
+  color: var(--muted);
+  font-size: 24rpx;
+  line-height: 36rpx;
+  font-weight: 550;
   white-space: nowrap;
 }
 
 .cw-toolbar-right {
   display: flex;
   align-items: center;
-  gap: 20rpx;
+  gap: 10rpx;
   margin-left: auto;
 }
 
@@ -160,9 +165,13 @@ function toast(title: string): void {
   align-items: center;
   justify-content: center;
   flex: none;
-  background: #4176e6;
+  background: var(--primary);
   color: #fff;
-  transform: translateY(-4rpx);
+  box-shadow: 0 6rpx 16rpx rgba(29, 77, 56, 0.2);
+}
+
+.cw-send:active {
+  transform: scale(0.94);
 }
 
 .cw-stop {
@@ -175,6 +184,5 @@ function toast(title: string): void {
   flex: none;
   background: var(--ink);
   color: #fff;
-  transform: translateY(-4rpx);
 }
 </style>

@@ -21,7 +21,7 @@ import AppIcon from './AppIcon.vue'
 <style scoped>
 .pw-statusbar {
   height: 108rpx;
-  padding: 24rpx 48rpx 0;
+  padding: 24rpx 40rpx 0;
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
@@ -30,8 +30,8 @@ import AppIcon from './AppIcon.vue'
 }
 
 .pw-status-time {
-  font-size: 26rpx;
-  font-weight: 600;
+  font-size: 27rpx;
+  font-weight: 650;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;
 }
@@ -39,7 +39,7 @@ import AppIcon from './AppIcon.vue'
 .pw-status-icons {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 7rpx;
 }
 
 .pw-status-spacer {

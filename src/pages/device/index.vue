@@ -24,12 +24,20 @@ const items = ref<DeviceItem[]>([
   { id: 'demo-2', name: '家里 MacBook', online: false, meta: '2 小时前在线 · 1 个项目', icon: 'laptop' },
 ])
 
+function normalizeSelection(): void {
+  // 配对记录可能属于另一台工作台，列表刷新后要重新落到当前可用项，避免所有行都显示未选中圆点。
+  if (!items.value.some((item) => item.id === selectedId.value)) {
+    selectedId.value = items.value.find((item) => item.online)?.id ?? items.value[0]?.id ?? ''
+  }
+}
+
 onShow(async () => {
   if (!session.signedIn) {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
   selectedId.value = loadPairing()?.workbenchId ?? ''
+  normalizeSelection()
   try {
     const list = await listWorkbenches()
     if (!list.length) return
@@ -42,9 +50,7 @@ onShow(async () => {
         : `${relativeTime(item.lastSeenAt)}在线 · 0 个项目`,
       icon: 'monitor',
     }))
-    if (!selectedId.value) {
-      selectedId.value = items.value.find((item) => item.online)?.id ?? items.value[0]?.id ?? ''
-    }
+    normalizeSelection()
   } catch {
     // 页面阶段先用原型样例兜底，后续接会话/项目接口时再替换。
   }

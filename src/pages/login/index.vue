@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
+import AppStatusBar from '@/components/AppStatusBar.vue'
 import { ApiError } from '@/api/http'
 import { detectDeviceName } from '@/services/device-identity'
 import { setServerUrl, signIn, signUp, useSession } from '@/stores/session'
@@ -64,6 +65,7 @@ async function submit(): Promise<void> {
 
 <template>
   <view class="screen">
+    <AppStatusBar />
     <view class="safe-top page-pad">
       <view class="brand-row">
         <view class="brand-mark"><text class="brand-letter">W</text></view>
@@ -180,13 +182,13 @@ async function submit(): Promise<void> {
 
 .brand-letter {
   color: #ffffff;
-  font-size: 34rpx;
+  font-size: 28rpx;
   font-weight: 700;
   line-height: 1;
 }
 
 .brand-name {
-  font-size: 32rpx;
+  font-size: 28rpx;
   font-weight: 600;
   letter-spacing: 1rpx;
 }
@@ -218,7 +220,7 @@ async function submit(): Promise<void> {
   height: 64rpx;
   line-height: 64rpx;
   text-align: center;
-  font-size: 27rpx;
+  font-size: 28rpx;
   color: var(--muted);
   border-radius: 999rpx;
   transition: background-color 180ms, color 180ms;
@@ -254,7 +256,7 @@ async function submit(): Promise<void> {
 .server-value {
   flex: 1;
   font-family: var(--mono);
-  font-size: 23rpx;
+  font-size: 24rpx;
   color: var(--ink-2);
   overflow: hidden;
   text-overflow: ellipsis;
@@ -274,6 +276,6 @@ async function submit(): Promise<void> {
 
 .server-input {
   font-family: var(--mono);
-  font-size: 25rpx;
+  font-size: 24rpx;
 }
 </style>

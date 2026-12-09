@@ -1,37 +1,40 @@
 :root,
 page {
-  --bg: #f3f4f0;
+  /* 统一视觉令牌：暖灰画布 + 深绿品牌色，正文至少 15px，避免小字发虚。 */
+  --bg: #f2f4f1;
+  --bg-deep: #e9ede8;
   --surface: #ffffff;
-  --surface-2: #f8f9f6;
-  --surface-3: #eef0ea;
-  --ink: #171b17;
-  --ink-2: #3b423c;
-  --muted: #5f675f;
-  --faint: #6a736a;
-  --line: #e2e5de;
-  --line-strong: #cfd5cc;
-  --primary: #171b17;
-  --primary-press: #2c332d;
+  --surface-2: #f6f8f5;
+  --surface-3: #edf0ec;
+  --ink: #121815;
+  --ink-2: #37423b;
+  --muted: #626d66;
+  --faint: #8a948d;
+  --line: rgba(18, 24, 21, 0.07);
+  --line-strong: #d5dcd7;
+  --primary: #1d4d38;
+  --primary-press: #153b2a;
   --green: #2f6b4f;
-  --green-soft: #e7f0ea;
-  --orange: #975a1d;
-  --orange-soft: #f7ecdf;
-  --red: #b3403a;
-  --red-soft: #f8e9e6;
+  --green-soft: #e5f0e9;
+  --orange: #a96224;
+  --orange-soft: #f8ecdf;
+  --red: #b8433d;
+  --red-soft: #f8e9e7;
   --r-28: 56rpx;
   --r-24: 48rpx;
   --r-20: 40rpx;
   --r-16: 32rpx;
   --r-12: 24rpx;
-  --shadow-1: 0 2rpx 4rpx rgba(23, 27, 23, 0.04);
-  --shadow-2: 0 24rpx 64rpx rgba(23, 27, 23, 0.08);
-  --font: "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --shadow-1: 0 2rpx 2rpx rgba(18, 24, 21, 0.02), 0 12rpx 32rpx rgba(18, 24, 21, 0.05);
+  --shadow-2: 0 32rpx 88rpx rgba(18, 24, 21, 0.1);
+  --shadow-float: 0 12rpx 40rpx rgba(18, 24, 21, 0.1);
+  --font: "Inter", "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
   --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
   font-size: 30rpx;
-  line-height: 1.7;
+  line-height: 1.6;
 }
 
 view,
@@ -44,7 +47,9 @@ textarea {
 
 .screen {
   min-height: 100vh;
-  background: var(--bg);
+  background:
+    radial-gradient(120% 60% at 50% -10%, rgba(129, 168, 143, 0.16), transparent 62%),
+    var(--bg);
   padding-bottom: calc(env(safe-area-inset-bottom) + 40rpx);
 }
 
@@ -53,26 +58,26 @@ textarea {
 }
 
 .page-pad {
-  padding-left: 40rpx;
-  padding-right: 40rpx;
+  padding-left: 32rpx;
+  padding-right: 32rpx;
 }
 
 .title-xl {
-  font-size: 60rpx;
+  font-size: 64rpx;
+  line-height: 1.12;
+  font-weight: 700;
+  letter-spacing: -2rpx;
+}
+
+.title-lg {
+  font-size: 44rpx;
   line-height: 1.2;
   font-weight: 700;
   letter-spacing: -1rpx;
 }
 
-.title-lg {
-  font-size: 44rpx;
-  line-height: 1.25;
-  font-weight: 700;
-  letter-spacing: -0.5rpx;
-}
-
 .eyebrow {
-  font-size: 23rpx;
+  font-size: 24rpx;
   line-height: 1.4;
   color: var(--muted);
   letter-spacing: 2rpx;
@@ -96,9 +101,9 @@ textarea {
 .btn {
   width: 100%;
   height: 100rpx;
-  border-radius: var(--r-16);
+  border-radius: 28rpx;
   border: none;
-  font-size: 32rpx;
+  font-size: 30rpx;
   font-weight: 600;
   line-height: 100rpx;
   text-align: center;
@@ -111,7 +116,7 @@ textarea {
 
 .btn:active {
   transform: scale(0.985);
-  opacity: 0.9;
+  opacity: 0.92;
 }
 
 .btn-primary {
@@ -119,9 +124,14 @@ textarea {
   color: #ffffff;
 }
 
+.btn[disabled] {
+  opacity: 1 !important;
+}
+
+/* uni-button 自带 disabled 灰色态，这里统一成可读的禁用态，避免对比度掉到 AA 以下。 */
 .btn-primary[disabled] {
-  background: var(--line-strong);
-  color: #4f574f;
+  background: var(--line-strong) !important;
+  color: #4a534d !important;
 }
 
 .btn-ghost {
@@ -142,7 +152,7 @@ textarea {
 }
 
 .field-label {
-  font-size: 25rpx;
+  font-size: 24rpx;
   color: var(--muted);
 }
 
@@ -150,7 +160,7 @@ textarea {
   width: 100%;
   height: 96rpx;
   padding: 0 28rpx;
-  border-radius: var(--r-12);
+  border-radius: 24rpx;
   background: var(--surface-2);
   border: 1rpx solid transparent;
   font-size: 30rpx;
@@ -159,17 +169,18 @@ textarea {
 }
 
 .input:focus {
-  border-color: var(--primary);
+  border-color: var(--green);
   background: var(--surface);
 }
 
 .input-placeholder {
-  color: var(--faint);
+  color: var(--muted);
+  opacity: 1;
 }
 
 .error-text {
   color: var(--red);
-  font-size: 25rpx;
+  font-size: 24rpx;
   line-height: 1.5;
 }
 

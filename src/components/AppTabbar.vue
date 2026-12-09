@@ -24,7 +24,7 @@ function go(tab: (typeof tabs)[number]): void {
       :class="{ 'is-active': active === tab.key }"
       @tap="go(tab)"
     >
-      <AppIcon :name="tab.icon" :size="23" :stroke-width="active === tab.key ? 2.1 : 1.7" />
+      <AppIcon :name="tab.icon" :size="21" :stroke-width="active === tab.key ? 2.2 : 1.8" />
       <text>{{ tab.label }}</text>
     </view>
   </view>
@@ -33,32 +33,38 @@ function go(tab: (typeof tabs)[number]): void {
 <style scoped lang="scss">
 .pw-tabbar {
   flex: none;
-  height: calc(168rpx + env(safe-area-inset-bottom));
-  padding: 16rpx 24rpx calc(64rpx + env(safe-area-inset-bottom));
+  height: 112rpx;
+  margin: 0 24rpx calc(14rpx + env(safe-area-inset-bottom));
+  padding: 8rpx;
   display: flex;
-  align-items: flex-start;
-  gap: 8rpx;
-  background: rgba(255, 255, 255, 0.94);
-  border-top: 1rpx solid var(--line);
+  align-items: stretch;
+  gap: 4rpx;
+  border: 1rpx solid rgba(255, 255, 255, 0.9);
+  border-radius: 34rpx;
+  background: rgba(255, 255, 255, 0.88);
+  box-shadow: var(--shadow-float);
+  backdrop-filter: blur(24px);
 }
 
 .pw-tab {
   flex: 1;
-  min-height: 88rpx;
+  min-height: 96rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  gap: 6rpx;
-  color: var(--muted);
+  gap: 4rpx;
+  color: var(--faint);
   font-size: 24rpx;
   line-height: 1.2;
-  border-radius: var(--r-12);
+  border-radius: 26rpx;
+  transition: background-color 160ms ease, color 160ms ease;
 }
 
 .pw-tab.is-active {
-  color: var(--ink);
-  font-weight: 600;
+  color: var(--green);
+  background: var(--green-soft);
+  font-weight: 650;
 }
 
 .pw-tab.is-active :deep(.app-icon) {

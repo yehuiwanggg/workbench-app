@@ -1,6 +1,6 @@
-/* DSH 会话 / 审批 / 问题卡在手机上的还原样式。 */
+/* 会话 / 审批 / 问题卡：现代移动端聊天视觉。 */
 .cw-chat-screen {
-  background: #fff;
+  background: #f5f7f4;
   color: var(--ink);
 }
 
@@ -8,41 +8,49 @@
   flex: 1;
   min-height: 0;
   overflow-y: auto;
-  padding: 32rpx 32rpx 40rpx;
-  background: #fff;
+  padding: 24rpx 32rpx 32rpx;
+  background: transparent;
+  -webkit-overflow-scrolling: touch;
 }
 
 .cw-date {
-  margin: 0 0 32rpx;
-  color: #6f747a;
+  display: block;
+  width: fit-content;
+  margin: 0 auto 28rpx;
+  padding: 6rpx 18rpx;
+  border-radius: 999rpx;
+  background: rgba(18, 24, 21, 0.05);
+  color: var(--muted);
   font-size: 24rpx;
-  line-height: 36rpx;
+  line-height: 34rpx;
   text-align: center;
 }
 
 .cw-user-row {
   display: flex;
   justify-content: flex-end;
-  margin: 0 0 40rpx;
+  margin: 0 0 32rpx;
 }
 
 .cw-user-bubble {
-  max-width: 82%;
-  padding: 16rpx 32rpx;
-  border-radius: 40rpx;
-  background: #edf3fe;
-  color: var(--ink);
-  font-size: 28rpx;
-  line-height: 44rpx;
+  max-width: 84%;
+  padding: 20rpx 28rpx;
+  border-radius: 32rpx 32rpx 10rpx 32rpx;
+  background: var(--primary);
+  color: #f5fbf7;
+  font-size: 30rpx;
+  line-height: 1.55;
   text-align: left;
   overflow-wrap: anywhere;
+  box-shadow: 0 8rpx 22rpx rgba(29, 77, 56, 0.14);
 }
 
 .cw-assistant {
-  margin: 0 0 40rpx;
+  margin: 0 0 32rpx;
+  padding-right: 24rpx;
   color: var(--ink);
-  font-size: 28rpx;
-  line-height: 44rpx;
+  font-size: 30rpx;
+  line-height: 1.68;
 }
 
 .cw-assistant text {
@@ -54,110 +62,122 @@
 }
 
 .cw-assistant p + p {
-  margin-top: 20rpx;
+  margin-top: 16rpx;
 }
 
 .cw-code-inline {
-  padding: 2rpx 8rpx;
+  padding: 2rpx 10rpx;
   border-radius: 8rpx;
-  background: #f1f2f4;
+  background: rgba(47, 107, 79, 0.1);
+  color: #24523a;
   font-family: var(--mono);
   font-size: 26rpx;
 }
 
-/* 审批卡：放在输入卡上方 */
+/* 审批卡 */
 .cw-approval-seat {
   flex: none;
-  padding: 16rpx 32rpx 24rpx;
-  background: #fff;
+  padding: 12rpx 32rpx 20rpx;
+  background: transparent;
 }
 
 .cw-approval-card {
   overflow: hidden;
   width: 100%;
-  border: 1rpx solid #f7ad31;
-  border-radius: 40rpx;
+  border: 1rpx solid rgba(169, 98, 36, 0.18);
+  border-radius: 36rpx;
   background: #fff;
-  box-shadow: 0 16rpx 48rpx rgba(15, 17, 21, 0.06);
+  box-shadow: var(--shadow-2);
 }
 
 .cw-approval-strip {
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 20rpx 32rpx;
-  background: #fef5e7;
-  color: #f59e0b;
-  font-size: 26rpx;
-  line-height: 36rpx;
+  gap: 12rpx;
+  padding: 18rpx 28rpx;
+  background: #fdf5e9;
+  color: #8b551b;
+  font-size: 24rpx;
+  line-height: 34rpx;
+  font-weight: 600;
 }
 
 .cw-state-dot {
   width: 12rpx;
   height: 12rpx;
   border-radius: 50%;
-  background: #f59e0b;
+  background: #c17a2b;
+  box-shadow: 0 0 0 5rpx rgba(193, 122, 43, 0.12);
   flex: none;
 }
 
 .cw-approval-body {
   display: flex;
   flex-direction: column;
-  gap: 12rpx;
-  padding: 24rpx 32rpx 0;
+  gap: 10rpx;
+  padding: 24rpx 28rpx 0;
 }
 
 .cw-approval-title {
   color: var(--ink);
-  font-size: 30rpx;
-  font-weight: 500;
-  line-height: 48rpx;
+  font-size: 32rpx;
+  font-weight: 650;
+  line-height: 1.42;
 }
 
 .cw-approval-desc {
   margin: 0;
-  color: #61666b;
+  color: var(--muted);
   font-size: 26rpx;
-  line-height: 40rpx;
+  line-height: 1.55;
 }
 
 .cw-command {
-  color: #6f747a;
+  margin-top: 4rpx;
+  padding: 14rpx 18rpx;
+  border-radius: 16rpx;
+  background: var(--surface-2);
+  color: var(--ink-2);
   font-family: var(--mono);
-  font-size: 26rpx;
-  line-height: 40rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
   word-break: break-all;
 }
 
 .cw-approval-actions {
   display: flex;
   justify-content: flex-end;
-  gap: 16rpx;
-  padding: 28rpx 32rpx;
+  gap: 12rpx;
+  padding: 24rpx 28rpx 28rpx;
 }
 
 .cw-dsh-btn {
-  min-height: 64rpx;
+  min-height: 72rpx;
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  padding: 0 24rpx;
+  padding: 0 22rpx;
   border-radius: 20rpx;
-  font-size: 26rpx;
+  font-size: 27rpx;
   line-height: 40rpx;
-  font-weight: 500;
+  font-weight: 600;
   white-space: nowrap;
+  transition: transform 140ms ease, opacity 140ms ease;
+}
+
+.cw-dsh-btn:active {
+  transform: scale(0.97);
 }
 
 .cw-dsh-btn.is-outline {
-  border: 1rpx solid rgba(0, 0, 0, 0.16);
-  background: transparent;
-  color: var(--ink);
+  border: 1rpx solid var(--line-strong);
+  background: #fff;
+  color: var(--ink-2);
 }
 
 .cw-dsh-btn.is-primary {
-  border: 1rpx solid var(--ink);
-  background: var(--ink);
+  border: 1rpx solid var(--primary);
+  background: var(--primary);
   color: #fff;
 }
 
@@ -166,34 +186,34 @@
 }
 
 .cw-approval-resolved {
-  padding: 0 32rpx 28rpx;
-  color: #61666b;
+  padding: 0 28rpx 26rpx;
+  color: var(--muted);
   font-size: 26rpx;
   line-height: 40rpx;
 }
 
 /* 工具调用 */
 .cw-tools {
-  margin: 0 0 40rpx;
+  margin: 0 0 32rpx;
 }
 
 .cw-tool {
   overflow: hidden;
-  border: 1rpx solid rgba(0, 0, 0, 0.1);
+  border: 1rpx solid var(--line);
   border-radius: 24rpx;
-  background: #fff;
+  background: rgba(255, 255, 255, 0.82);
 }
 
 .cw-tool + .cw-tool {
-  margin-top: 16rpx;
+  margin-top: 10rpx;
 }
 
 .cw-tool-head {
   width: 100%;
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  padding: 16rpx 24rpx;
+  gap: 14rpx;
+  padding: 14rpx 18rpx;
   border: 0;
   background: transparent;
   color: inherit;
@@ -201,28 +221,29 @@
 }
 
 .cw-tool-head:active {
-  background: rgba(38, 49, 72, 0.06);
+  background: var(--surface-2);
 }
 
 .cw-tool-icon {
   width: 48rpx;
   height: 48rpx;
-  border-radius: 12rpx;
+  border-radius: 14rpx;
   display: flex;
   align-items: center;
   justify-content: center;
   flex: none;
-  background: #f1f2f4;
-  color: #61666b;
+  background: var(--green-soft);
+  color: var(--green);
 }
 
 .cw-tool-name {
   flex: 1;
   min-width: 0;
   overflow: hidden;
-  color: var(--ink);
-  font-size: 26rpx;
-  line-height: 40rpx;
+  color: var(--ink-2);
+  font-family: var(--mono);
+  font-size: 24rpx;
+  line-height: 36rpx;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
@@ -230,41 +251,41 @@
 .cw-tool-status {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 6rpx;
   flex: none;
-  color: #6f747a;
-  font-size: 24rpx;
-  line-height: 36rpx;
+  color: var(--muted);
+  font-size: 23rpx;
+  line-height: 34rpx;
 }
 
 .cw-tool-status.is-running {
-  color: #2f5fd0;
+  color: var(--green);
 }
 
 .cw-tool-body {
-  padding: 0 24rpx 24rpx 88rpx;
+  padding: 0 18rpx 18rpx 70rpx;
 }
 
 .cw-tool-output {
   margin: 0;
-  padding: 16rpx 24rpx;
+  padding: 16rpx 18rpx;
   overflow-wrap: anywhere;
   border-radius: 16rpx;
-  background: #f6f7f8;
-  color: #61666b;
+  background: #17201a;
+  color: #cfddd2;
   font-family: var(--mono);
-  font-size: 24rpx;
-  line-height: 36rpx;
+  font-size: 23rpx;
+  line-height: 34rpx;
   white-space: pre-wrap;
 }
 
 .cw-caret {
   display: inline-block;
   width: 4rpx;
-  height: 30rpx;
+  height: 28rpx;
   margin-left: 4rpx;
   border-radius: 2rpx;
-  background: var(--ink);
+  background: var(--green);
   vertical-align: -4rpx;
   animation: cw-caret 1s steps(1) infinite;
 }
@@ -278,18 +299,18 @@
 .cw-run-status {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 10rpx;
   flex: none;
-  padding: 0 40rpx 16rpx;
-  background: #fff;
-  color: #61666b;
+  padding: 0 40rpx 14rpx;
+  background: transparent;
+  color: var(--muted);
   font-size: 24rpx;
-  line-height: 36rpx;
+  line-height: 34rpx;
 }
 
 .cw-run-time {
   margin-left: auto;
-  color: #6f747a;
+  color: var(--faint);
   font-variant-numeric: tabular-nums;
 }
 
@@ -297,8 +318,8 @@
   width: 24rpx;
   height: 24rpx;
   flex: none;
-  border: 3rpx solid rgba(0, 0, 0, 0.16);
-  border-top-color: #4176e6;
+  border: 3rpx solid rgba(47, 107, 79, 0.18);
+  border-top-color: var(--green);
   border-radius: 50%;
   animation: cw-spin 800ms linear infinite;
 }
@@ -315,34 +336,33 @@
   }
 }
 
-/* 问题卡：composer takeover */
+/* 问题卡 */
 .cw-question-seat {
   flex: none;
-  padding: 12rpx 32rpx 20rpx;
-  background: #fff;
+  padding: 10rpx 24rpx 18rpx;
+  background: transparent;
 }
 
 .cw-qcard {
   display: flex;
   flex-direction: column;
   width: 100%;
-  max-height: 60vh;
-  padding: 0 0 20rpx;
+  max-height: 62vh;
+  padding: 0 0 18rpx;
   overflow: hidden;
+  border: 1rpx solid var(--line);
   border-radius: 40rpx;
   background: #fff;
-  box-shadow:
-    0 0 0 1rpx rgba(0, 0, 0, 0.1),
-    0 24rpx 64rpx rgba(15, 17, 21, 0.08);
+  box-shadow: var(--shadow-2);
 }
 
 .cw-qhead {
   display: flex;
   align-items: flex-start;
   justify-content: space-between;
-  gap: 24rpx;
+  gap: 20rpx;
   flex: none;
-  padding: 20rpx 24rpx 0 36rpx;
+  padding: 24rpx 20rpx 0 30rpx;
 }
 
 .cw-qheading {
@@ -352,42 +372,49 @@
 
 .cw-qeyebrow {
   display: block;
-  margin-bottom: 6rpx;
-  color: #6f747a;
-  font-size: 22rpx;
+  margin-bottom: 8rpx;
+  color: var(--green);
+  font-size: 23rpx;
   line-height: 32rpx;
+  font-weight: 650;
+  letter-spacing: 0.06em;
 }
 
 .cw-qtitle {
   display: block;
   margin: 0;
   color: var(--ink);
-  font-size: 30rpx;
-  font-weight: 500;
-  line-height: 42rpx;
+  font-size: 34rpx;
+  font-weight: 650;
+  line-height: 1.38;
+  letter-spacing: -0.02em;
 }
 
 .cw-qhead-actions {
   display: flex;
   align-items: center;
-  gap: 8rpx;
+  gap: 4rpx;
   flex: none;
   margin-left: auto;
 }
 
 .cw-qicon {
-  width: 48rpx;
-  height: 48rpx;
+  width: 52rpx;
+  height: 52rpx;
   border-radius: 50%;
   display: flex;
   align-items: center;
   justify-content: center;
   padding: 0;
-  color: #6f747a;
+  color: var(--muted);
+}
+
+.cw-qicon:active {
+  background: var(--surface-2);
 }
 
 .cw-qicon[disabled] {
-  color: #d8dade;
+  color: var(--line-strong);
 }
 
 .cw-qbody {
@@ -399,29 +426,31 @@
 .cw-qoptions {
   display: flex;
   flex-direction: column;
-  gap: 2rpx;
-  margin: 16rpx 0 0;
-  padding: 8rpx 16rpx;
+  gap: 10rpx;
+  margin: 20rpx 0 0;
+  padding: 0 18rpx;
 }
 
 .cw-qoption {
   position: relative;
   display: flex;
   align-items: flex-start;
-  gap: 16rpx;
+  gap: 14rpx;
   width: 100%;
-  min-height: 80rpx;
-  padding: 16rpx 12rpx;
-  border: 1rpx solid transparent;
+  min-height: 88rpx;
+  padding: 18rpx 16rpx;
+  border: 1rpx solid var(--line);
   border-radius: 24rpx;
-  background: transparent;
+  background: var(--surface-2);
   color: inherit;
   text-align: left;
+  transition: border-color 140ms ease, background-color 140ms ease;
 }
 
 .cw-qoption.is-selected {
-  border-color: rgba(0, 0, 0, 0.1);
-  background: rgba(38, 49, 72, 0.06);
+  border-color: rgba(47, 107, 79, 0.45);
+  background: #f1f8f3;
+  box-shadow: 0 0 0 3rpx rgba(47, 107, 79, 0.07);
 }
 
 .cw-qnumber {
@@ -431,12 +460,19 @@
   flex: 0 0 40rpx;
   width: 40rpx;
   height: 40rpx;
-  margin-top: 4rpx;
-  border-radius: 8rpx;
-  background: rgba(0, 0, 0, 0.04);
-  color: #61666b;
-  font-size: 24rpx;
-  font-weight: 500;
+  margin-top: 3rpx;
+  border-radius: 50%;
+  background: #fff;
+  border: 1rpx solid var(--line);
+  color: var(--muted);
+  font-size: 23rpx;
+  font-weight: 600;
+}
+
+.cw-qoption.is-selected .cw-qnumber {
+  background: var(--green);
+  border-color: var(--green);
+  color: #fff;
 }
 
 .cw-qcopy {
@@ -450,42 +486,44 @@
   display: flex;
   flex-wrap: wrap;
   align-items: baseline;
-  gap: 4rpx 12rpx;
+  gap: 6rpx 10rpx;
 }
 
 .cw-qlabel {
   color: var(--ink);
   font-size: 28rpx;
-  font-weight: 500;
-  line-height: 48rpx;
+  font-weight: 600;
+  line-height: 1.45;
 }
 
 .cw-qbadge {
-  padding: 0 8rpx;
-  border-radius: 8rpx;
-  background: #e4edfd;
-  color: #4176e6;
-  font-size: 22rpx;
-  font-weight: 600;
-  line-height: 36rpx;
+  padding: 2rpx 10rpx;
+  border-radius: 999rpx;
+  background: #dff0e5;
+  color: var(--green);
+  font-size: 21rpx;
+  font-weight: 650;
+  line-height: 30rpx;
 }
 
 .cw-qdesc {
   display: block;
-  color: #6f747a;
-  font-size: 26rpx;
-  line-height: 40rpx;
+  margin-top: 2rpx;
+  color: var(--muted);
+  font-size: 24rpx;
+  line-height: 1.45;
 }
 
 .cw-custom-row {
   display: flex;
   align-items: flex-start;
-  gap: 16rpx;
-  min-height: 80rpx;
-  margin: 8rpx 0 0;
-  padding: 16rpx 12rpx;
-  border: 1rpx solid transparent;
+  gap: 14rpx;
+  min-height: 88rpx;
+  margin: 0;
+  padding: 18rpx 16rpx;
+  border: 1rpx dashed var(--line-strong);
   border-radius: 24rpx;
+  background: transparent;
 }
 
 .cw-custom-icon {
@@ -495,61 +533,61 @@
   flex: 0 0 40rpx;
   width: 40rpx;
   height: 40rpx;
-  margin-top: 4rpx;
-  border-radius: 8rpx;
-  background: rgba(0, 0, 0, 0.04);
-  color: #6f747a;
+  margin-top: 3rpx;
+  border-radius: 50%;
+  background: var(--surface-3);
+  color: var(--muted);
 }
 
 .cw-custom-input {
   flex: 1;
   min-width: 0;
-  height: 48rpx;
+  height: 44rpx;
   padding: 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ink);
   font-size: 28rpx;
-  line-height: 48rpx;
+  line-height: 44rpx;
 }
 
 .cw-qfooter {
   display: flex;
-  align-items: flex-end;
+  align-items: center;
   justify-content: space-between;
-  gap: 24rpx;
+  gap: 20rpx;
   flex: none;
   margin-top: 20rpx;
-  padding: 0 20rpx;
+  padding: 0 18rpx 0 24rpx;
 }
 
 .cw-pager {
   display: flex;
   align-items: center;
-  gap: 4rpx;
+  gap: 2rpx;
   flex: none;
 }
 
 .cw-progress {
   padding: 0 8rpx;
-  color: #61666b;
-  font-size: 28rpx;
-  font-weight: 500;
-  line-height: 48rpx;
+  color: var(--muted);
+  font-size: 26rpx;
+  font-weight: 600;
+  line-height: 44rpx;
   white-space: nowrap;
 }
 
 .cw-qactions {
   display: flex;
   align-items: center;
-  gap: 16rpx;
+  gap: 12rpx;
   flex: none;
 }
 
 /* 任务运行设置 sheet */
 .cw-sheet-screen {
-  background: var(--surface-2);
+  background: var(--bg);
 }
 
 .cw-sheet-screen .pw-statusbar {
@@ -563,21 +601,22 @@
   left: 0;
   right: 0;
   bottom: 0;
-  padding: 128rpx 40rpx 0;
-  filter: blur(1rpx);
+  padding: 128rpx 32rpx 0;
+  filter: blur(2rpx);
+  opacity: 0.7;
 }
 
 .cw-fake-head {
   display: flex;
   align-items: center;
-  gap: 24rpx;
+  gap: 20rpx;
 }
 
 .cw-fake-circle {
-  width: 72rpx;
-  height: 72rpx;
-  border-radius: 50%;
-  background: var(--line);
+  width: 76rpx;
+  height: 76rpx;
+  border-radius: 24rpx;
+  background: var(--line-strong);
   flex: none;
 }
 
@@ -588,19 +627,19 @@
 
 .cw-skeleton-line {
   display: block;
-  height: 24rpx;
-  border-radius: 12rpx;
-  background: var(--line);
+  height: 20rpx;
+  border-radius: 10rpx;
+  background: var(--line-strong);
 }
 
 .cw-fake-body {
-  margin-top: 64rpx;
+  margin-top: 56rpx;
 }
 
 .cw-fake-card {
   display: block;
   height: 300rpx;
-  margin-top: 48rpx;
+  margin-top: 40rpx;
   border-radius: 40rpx;
   background: var(--line);
 }
@@ -611,7 +650,8 @@
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(18, 22, 18, 0.32);
+  background: rgba(13, 18, 15, 0.38);
+  backdrop-filter: blur(3rpx);
 }
 
 .cw-sheet {
@@ -621,16 +661,16 @@
   bottom: 0;
   z-index: 2;
   width: 100%;
-  padding: 24rpx 40rpx calc(32rpx + env(safe-area-inset-bottom));
-  border-radius: 56rpx 56rpx 0 0;
+  padding: 20rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
+  border-radius: 48rpx 48rpx 0 0;
   background: var(--surface);
-  box-shadow: 0 -24rpx 80rpx rgba(23, 27, 23, 0.12);
+  box-shadow: 0 -24rpx 80rpx rgba(18, 24, 21, 0.16);
 }
 
 .cw-sheet-grab {
-  width: 72rpx;
+  width: 64rpx;
   height: 8rpx;
-  margin: 0 auto 16rpx;
+  margin: 0 auto 18rpx;
   border-radius: 999rpx;
   background: var(--line-strong);
 }
@@ -639,41 +679,46 @@
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 24rpx;
-  padding: 0 0 8rpx;
+  gap: 20rpx;
+  padding: 0 4rpx 16rpx;
 }
 
 .cw-sheet-head text {
-  font-size: 34rpx;
-  line-height: 1.4;
-  font-weight: 600;
+  font-size: 38rpx;
+  line-height: 1.3;
+  font-weight: 700;
+  letter-spacing: -0.03em;
 }
 
 .cw-sheet-row {
-  min-height: 128rpx;
+  min-height: 116rpx;
   display: flex;
   align-items: center;
-  gap: 24rpx;
+  gap: 20rpx;
   width: 100%;
+  margin-bottom: 10rpx;
+  padding: 0 24rpx;
   text-align: left;
-  border-top: 1rpx solid var(--line);
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--surface-2);
 }
 
-.cw-sheet-row:first-of-type {
-  border-top: 0;
+.cw-sheet-row:active {
+  background: var(--surface-3);
 }
 
 .cw-sheet-label {
-  font-size: 30rpx;
-  font-weight: 500;
+  font-size: 29rpx;
+  font-weight: 550;
 }
 
 .cw-sheet-value {
   margin-left: auto;
   display: flex;
   align-items: center;
-  gap: 16rpx;
-  font-size: 26rpx;
+  gap: 12rpx;
+  font-size: 25rpx;
   color: var(--muted);
   text-align: right;
 }
