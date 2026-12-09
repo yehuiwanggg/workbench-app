@@ -1,50 +1,71 @@
 <script setup lang="ts">
+import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
+import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
 import { useSession } from '@/stores/session'
 
+interface ProjectItem {
+  id: string
+  name: string
+  path: string
+  count: number
+}
+
 const session = useSession()
+const sessions = ref<GatewaySession[]>([])
+const workbenchName = ref('本机工作台')
+const connected = ref(false)
+const loading = ref(true)
+const error = ref('')
 
-const projects = [
-  {
-    id: 'p-1',
-    name: 'yurun-zc-app',
-    git: 'gitee.com/yyy/yurun-zc-app',
-    status: '已克隆',
-    state: 'ok',
-    sessions: '3 个会话',
-    branch: 'main',
-    device: '公司电脑',
-  },
-  {
-    id: 'p-2',
-    name: 'yurun-zc-server',
-    git: 'gitlab.com/yyy/yurun-zc-server',
-    status: '需要 Git 权限',
-    state: 'warn',
-    sessions: '1 个会话',
-    branch: 'develop',
-    device: '公司电脑',
-  },
-  {
-    id: 'p-3',
-    name: 'person-workbench',
-    git: 'github.com/yyy/person-workbench',
-    status: '已克隆',
-    state: 'ok',
-    sessions: '5 个会话',
-    branch: 'main',
-    device: '2 台工作台',
-  },
-]
-
-onShow(() => {
-  if (!session.signedIn) uni.reLaunch({ url: '/pages/login/index' })
+const projects = computed<ProjectItem[]>(() => {
+  const grouped = new Map<string, number>()
+  for (const item of sessions.value) {
+    const cwd = item.cwd || ''
+    grouped.set(cwd, (grouped.get(cwd) ?? 0) + 1)
+  }
+  return Array.from(grouped.entries())
+    .filter(([cwd]) => cwd !== '')
+    .map(([cwd, count]) => ({
+      id: cwd,
+      name: cwd.split(/[\\/]/).filter(Boolean).pop() || cwd,
+      path: cwd,
+      count,
+    }))
 })
 
+onShow(() => {
+  if (!session.signedIn) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  void load()
+})
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = ''
+  try {
+    const [health, list] = await Promise.all([getGatewayHealth(), listGatewaySessions()])
+    connected.value = health.bridge.available
+    workbenchName.value = health.workbench.name || '本机工作台'
+    sessions.value = list
+  } catch (cause) {
+    connected.value = false
+    error.value = cause instanceof Error ? cause.message : '无法连接本机工作台'
+  } finally {
+    loading.value = false
+  }
+}
+
 function openProjects(): void {
+  uni.reLaunch({ url: '/pages/sessions/index' })
+}
+
+function openProject(_item: ProjectItem): void {
   uni.reLaunch({ url: '/pages/sessions/index' })
 }
 
@@ -62,27 +83,39 @@ function toast(title: string): void {
           <text class="pw-eyebrow">个人空间</text>
           <text class="pw-page-title">项目</text>
         </view>
-        <view class="pw-icon-btn is-surface" role="button" aria-label="添加项目" @tap="toast('通过 Git 地址添加项目')">
+        <view class="pw-icon-btn is-surface" role="button" aria-label="添加项目" @tap="toast('项目由桌面端工作区管理')">
           <AppIcon name="plus" :size="24" />
         </view>
       </view>
 
-      <text class="pw-muted-note">3 个项目 · 2 台工作台</text>
+      <view class="pw-device-line" role="button" @tap="load">
+        <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
+        <AppIcon name="monitor" :size="18" />
+        <text>{{ workbenchName }}</text>
+        <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
+      </view>
 
-      <view v-for="item in projects" :key="item.id" class="pw-project-card" role="button" @tap="openProjects">
-        <view class="pw-project-top">
-          <view class="pw-project-icon"><AppIcon name="folder" :size="22" /></view>
-          <view class="pw-project-copy">
-            <text class="pw-project-name">{{ item.name }}</text>
-            <text class="pw-project-git">{{ item.git }}</text>
+      <view v-if="loading" class="cw-empty">正在读取项目…</view>
+      <view v-else-if="error" class="cw-empty">
+        <text>{{ error }}</text>
+        <view class="pw-btn is-ghost is-block" style="margin-top: 24rpx" role="button" @tap="load">重试</view>
+      </view>
+      <view v-else-if="projects.length === 0" class="cw-empty">还没有项目</view>
+      <view v-else class="pw-list-card">
+        <view v-for="item in projects" :key="item.id" class="pw-project-card" role="button" @tap="openProject(item)">
+          <view class="pw-project-top">
+            <view class="pw-project-icon"><AppIcon name="folder" :size="22" /></view>
+            <view class="pw-project-copy">
+              <text class="pw-project-name">{{ item.name }}</text>
+              <text class="pw-project-git">{{ item.path }}</text>
+            </view>
+            <text class="pw-badge is-ok">已连接</text>
           </view>
-          <text class="pw-badge" :class="item.state === 'ok' ? 'is-ok' : 'is-warn'">{{ item.status }}</text>
-        </view>
-        <view class="pw-project-meta">
-          <text>{{ item.sessions }}</text>
-          <text>{{ item.branch }}</text>
-          <text>{{ item.device }}</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <view class="pw-project-meta">
+            <text>{{ item.count }} 个会话</text>
+            <text>{{ workbenchName }}</text>
+            <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          </view>
         </view>
       </view>
     </view>

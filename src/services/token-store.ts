@@ -2,6 +2,7 @@ import type { Account } from '@/types/control-plane'
 
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
+const GATEWAY_KEY = 'workbench.gateway.v1'
 
 export interface StoredSession {
   serverUrl: string
@@ -12,6 +13,8 @@ export interface StoredSession {
 
 const defaultServerUrl =
   (import.meta.env.VITE_CONTROL_PLANE_URL as string | undefined) ?? 'http://127.0.0.1:8790'
+const defaultGatewayUrl =
+  (import.meta.env.VITE_GATEWAY_URL as string | undefined) ?? 'http://127.0.0.1:8791'
 
 function read<T>(key: string): T | null {
   try {
@@ -40,6 +43,14 @@ export function getServerUrl(): string {
 export function saveServerUrl(serverUrl: string): void {
   session.serverUrl = serverUrl
   uni.setStorageSync(SERVER_KEY, serverUrl)
+}
+
+export function getGatewayUrl(): string {
+  return read<string>(GATEWAY_KEY) ?? defaultGatewayUrl
+}
+
+export function saveGatewayUrl(gatewayUrl: string): void {
+  uni.setStorageSync(GATEWAY_KEY, gatewayUrl)
 }
 
 export function saveAuth(payload: {

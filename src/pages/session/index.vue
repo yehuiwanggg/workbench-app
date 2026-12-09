@@ -1,23 +1,183 @@
 <script setup lang="ts">
-import { ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { computed, nextTick, ref } from 'vue'
+import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
+import {
+  cancelGatewaySession,
+  getGatewayHealth,
+  getGatewaySessionState,
+  listGatewaySessions,
+  promptGatewaySession,
+  readGatewayTimeline,
+  type GatewayTimelineItem,
+} from '@/api/gateway'
 import { useSession } from '@/stores/session'
 
-const session = useSession()
-const decision = ref<'' | 'reject' | 'allow' | 'always'>('')
-
-const labels = {
-  reject: '已拒绝',
-  allow: '已允许一次',
-  always: '已始终允许',
+interface ChatItem {
+  key: string
+  role: 'user' | 'assistant' | 'note'
+  text: string
 }
 
-onShow(() => {
-  if (!session.signedIn) uni.reLaunch({ url: '/pages/login/index' })
+const session = useSession()
+const sessionId = ref('')
+const title = ref('会话')
+const subtitle = ref('本机工作台')
+const messages = ref<ChatItem[]>([])
+const cursor = ref<number | null>(null)
+const running = ref(false)
+const loading = ref(true)
+const sending = ref(false)
+const error = ref('')
+const anchor = ref('')
+
+let loaded = false
+let polling = false
+let pollTimer: ReturnType<typeof setInterval> | null = null
+
+const model = computed(() => 'DeepSeek V4')
+
+onLoad((query) => {
+  const raw = query as Record<string, string | undefined> | undefined
+  sessionId.value = String(raw?.id ?? '')
+  if (sessionId.value === '') {
+    error.value = '缺少会话 id'
+    loading.value = false
+    return
+  }
+  void load()
 })
+
+onShow(() => {
+  if (!session.signedIn) {
+    uni.reLaunch({ url: '/pages/login/index' })
+    return
+  }
+  if (loaded) {
+    void refresh()
+    startPolling()
+  }
+})
+
+onHide(stopPolling)
+onUnload(stopPolling)
+
+function projectName(cwd: string): string {
+  const parts = cwd.split(/[\\/]/).filter(Boolean)
+  return parts[parts.length - 1] || '本机'
+}
+
+function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
+  const result: ChatItem[] = []
+  items.forEach((item, index) => {
+    const text = typeof item.text === 'string' ? item.text.trim() : ''
+    if (text === '') return
+    const key = `${item.seq ?? index}-${item.kind}`
+    if (item.kind === 'user' || item.kind === 'assistant') {
+      result.push({ key, role: item.kind, text })
+      return
+    }
+    if (item.kind === 'approval') {
+      result.push({ key, role: 'note', text: `等待桌面端审批：${text}` })
+    }
+  })
+  return result
+}
+
+async function load(): Promise<void> {
+  loading.value = true
+  error.value = ''
+  try {
+    const [state, timeline, meta] = await Promise.all([
+      getGatewaySessionState(sessionId.value),
+      readGatewayTimeline(sessionId.value),
+      Promise.all([getGatewayHealth(), listGatewaySessions()]).catch(() => null),
+    ])
+    messages.value = toChatItems(timeline.items)
+    cursor.value = timeline.cursor ?? state.cursor
+    running.value = state.running
+    if (meta) {
+      const [health, sessions] = meta
+      const summary = sessions.find((item) => item.id === sessionId.value)
+      title.value = summary?.title || '新会话'
+      subtitle.value = `${health.workbench.name || '本机工作台'} · ${projectName(summary?.cwd || '')}`
+    }
+    loaded = true
+    await scrollToBottom()
+    startPolling()
+  } catch (cause) {
+    error.value = cause instanceof Error ? cause.message : '读取会话失败'
+  } finally {
+    loading.value = false
+  }
+}
+
+async function refresh(force = false): Promise<void> {
+  if (!loaded || polling) return
+  polling = true
+  try {
+    const state = await getGatewaySessionState(sessionId.value)
+    const changed = force || state.cursor !== cursor.value
+    if (changed) {
+      const timeline = await readGatewayTimeline(sessionId.value)
+      messages.value = toChatItems(timeline.items)
+      cursor.value = timeline.cursor ?? state.cursor
+      await scrollToBottom()
+    }
+    running.value = state.running
+  } catch {
+    // 轮询失败保持上一帧内容，不打断阅读。
+  } finally {
+    polling = false
+  }
+}
+
+function startPolling(): void {
+  stopPolling()
+  pollTimer = setInterval(() => void refresh(), 2000)
+}
+
+function stopPolling(): void {
+  if (pollTimer) {
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+}
+
+async function scrollToBottom(): Promise<void> {
+  anchor.value = ''
+  await nextTick()
+  anchor.value = 'chat-bottom'
+}
+
+async function send(text: string): Promise<void> {
+  if (sending.value) return
+  sending.value = true
+  const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text }
+  messages.value = [...messages.value, optimistic]
+  await scrollToBottom()
+  try {
+    await promptGatewaySession(sessionId.value, text)
+    await new Promise((resolve) => setTimeout(resolve, 280))
+    await refresh(true)
+  } catch (cause) {
+    messages.value = messages.value.filter((item) => item.key !== optimistic.key)
+    uni.showToast({ title: cause instanceof Error ? cause.message : '发送失败', icon: 'none' })
+  } finally {
+    sending.value = false
+  }
+}
+
+async function stop(): Promise<void> {
+  try {
+    await cancelGatewaySession(sessionId.value)
+    await refresh(true)
+  } catch (cause) {
+    uni.showToast({ title: cause instanceof Error ? cause.message : '停止失败', icon: 'none' })
+  }
+}
 
 function back(): void {
   uni.reLaunch({ url: '/pages/sessions/index' })
@@ -27,21 +187,12 @@ function openDevice(): void {
   uni.navigateTo({ url: '/pages/device/index' })
 }
 
-function approve(value: 'reject' | 'allow' | 'always'): void {
-  decision.value = value
-  uni.showToast({ title: labels[value], icon: 'none' })
-}
-
-function send(text: string): void {
-  uni.showToast({ title: `已发送：${text.slice(0, 8)}…`, icon: 'none' })
-}
-
 function more(): void {
   uni.showActionSheet({
-    itemList: ['回答问题', '查看运行中会话'],
+    itemList: ['刷新会话', '回到会话列表'],
     success: (res) => {
-      if (res.tapIndex === 0) uni.navigateTo({ url: '/pages/question/index' })
-      if (res.tapIndex === 1) uni.navigateTo({ url: '/pages/session-running/index' })
+      if (res.tapIndex === 0) void refresh(true)
+      if (res.tapIndex === 1) back()
     },
   })
 }
@@ -51,50 +202,33 @@ function more(): void {
   <view class="pw-screen cw-chat-screen">
     <AppStatusBar />
     <ChatHeader
-      title="检查报修单滑动弹窗"
-      subtitle="公司电脑 · yurun-zc-app"
+      :title="title"
+      :subtitle="subtitle"
+      :online="true"
       @back="back"
       @device="openDevice"
       @more="more"
     />
 
-    <view class="cw-scroll">
-      <text class="cw-date">今天 14:02</text>
-
-      <view class="cw-user-row">
-        <view class="cw-user-bubble">报修单列表左滑删除时，第二次滑动弹窗会叠在一起，帮我看下。</view>
-      </view>
-
-      <view class="cw-assistant">
-        <text>
-          我先看了左滑删除的手势链，问题像是第二次
-          <text class="cw-code-inline">openSwipe</text>
-          时没有先关闭上一个弹窗。
-        </text>
-        <text style="display: block; margin-top: 20rpx">要复现的话，需要在本机把前端开发服务跑起来。</text>
-      </view>
+    <view v-if="loading" class="cw-empty">正在读取会话…</view>
+    <view v-else-if="error" class="cw-empty">
+      <text>{{ error }}</text>
+      <view class="pw-btn is-ghost is-block" style="margin-top: 24rpx" role="button" @tap="load">重试</view>
     </view>
+    <scroll-view v-else class="cw-scroll" scroll-y :scroll-into-view="anchor">
+      <view v-if="messages.length === 0" class="cw-empty">还没有消息</view>
+      <template v-for="item in messages" :key="item.key">
+        <view v-if="item.role === 'user'" class="cw-user-row">
+          <view class="cw-user-bubble">{{ item.text }}</view>
+        </view>
+        <view v-else-if="item.role === 'assistant'" class="cw-assistant">
+          <text class="cw-assistant-text">{{ item.text }}</text>
+        </view>
+        <view v-else class="cw-system-note">{{ item.text }}</view>
+      </template>
+      <view id="chat-bottom" style="height: 2rpx" />
+    </scroll-view>
 
-    <view class="cw-approval-seat">
-      <view class="cw-approval-card">
-        <view class="cw-approval-strip">
-          <view class="cw-state-dot" />
-          <text>{{ decision ? labels[decision] : '等待审批' }}</text>
-        </view>
-        <view class="cw-approval-body">
-          <text class="cw-approval-title">运行开发服务，复现滑动问题</text>
-          <text class="cw-approval-desc">应用会占用 5173 端口，并在本机启动 Vite。</text>
-          <text class="cw-command">npm run dev -- --host 127.0.0.1</text>
-        </view>
-        <view v-if="!decision" class="cw-approval-actions">
-          <view class="cw-dsh-btn is-outline" role="button" @tap="approve('reject')">拒绝</view>
-          <view class="cw-dsh-btn is-outline" role="button" @tap="approve('allow')">允许一次</view>
-          <view class="cw-dsh-btn is-primary" role="button" @tap="approve('always')">始终允许</view>
-        </view>
-        <view v-else class="cw-approval-resolved">{{ labels[decision] }} · 14:04</view>
-      </view>
-    </view>
-
-    <ChatComposer model="DeepSeek V4" @send="send" />
+    <ChatComposer :running="running || sending" :model="model" @send="send" @stop="stop" />
   </view>
 </template>

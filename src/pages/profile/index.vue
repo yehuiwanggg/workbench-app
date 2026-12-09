@@ -5,11 +5,13 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { loadPairing, type StoredPairing } from '@/services/device-identity'
+import { getGatewayUrl, saveGatewayUrl } from '@/services/token-store'
 import { signOut, useSession } from '@/stores/session'
 
 const session = useSession()
 const pairing = ref<StoredPairing | null>(null)
 const busy = ref(false)
+const gatewayUrl = ref(getGatewayUrl())
 
 const displayName = computed(
   () => session.account?.displayName || session.account?.username || 'yyy',
@@ -25,7 +27,29 @@ onShow(() => {
     return
   }
   pairing.value = loadPairing()
+  gatewayUrl.value = getGatewayUrl()
 })
+
+function editGateway(): void {
+  uni.showModal({
+    title: '本机网关',
+    content: gatewayUrl.value,
+    editable: true,
+    placeholderText: 'http://127.0.0.1:8791',
+    confirmText: '保存',
+    success: (res) => {
+      if (!res.confirm) return
+      const next = String(res.content ?? '').trim()
+      if (next === '') {
+        toast('网关地址不能为空')
+        return
+      }
+      saveGatewayUrl(next)
+      gatewayUrl.value = next
+      toast('已保存')
+    },
+  })
+}
 
 function openDevice(): void {
   uni.navigateTo({ url: '/pages/device/index' })
@@ -75,6 +99,12 @@ function confirmLogout(): void {
       </view>
 
       <view class="pw-settings-card" style="margin-top: 24rpx">
+        <view class="pw-row" role="button" @tap="editGateway">
+          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
+          <view class="pw-row-main"><text class="pw-row-title">本机网关</text></view>
+          <text class="pw-row-value">{{ gatewayUrl }}</text>
+          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        </view>
         <view class="pw-row" role="button" @tap="openDevice">
           <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
           <view class="pw-row-main"><text class="pw-row-title">工作台</text></view>
