@@ -24,7 +24,7 @@ const canSubmit = computed(() => {
 
 onShow(() => {
   serverUrl.value = session.serverUrl
-  if (session.signedIn) uni.reLaunch({ url: '/pages/workbenches/index' })
+  if (session.signedIn) uni.reLaunch({ url: '/pages/sessions/index' })
 })
 
 function toggleMode(next: 'login' | 'register'): void {
@@ -53,7 +53,7 @@ async function submit(): Promise<void> {
     } else {
       await signIn(username.value, password.value, detectDeviceName())
     }
-    uni.reLaunch({ url: '/pages/workbenches/index' })
+    uni.reLaunch({ url: '/pages/sessions/index' })
   } catch (value) {
     showError(value)
   } finally {

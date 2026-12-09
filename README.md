@@ -1,6 +1,6 @@
 # workbench-app
 
-Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。当前完成 M1：账号登录/注册、工作台列表、设备身份、配对码确认。
+Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、配对码确认已完成；主页面（会话/项目/我的/会话详情/运行设置/回答问题）已按 `person-workbench/design/mobile-app-prototype` 实现，当前使用原型数据，M2 接控制面/桥 API。
 
 ## 本地运行
 
@@ -28,14 +28,14 @@ Android 打包需在 HBuilderX 中导入本目录，使用自定义基座或云�
 
 ```text
 src/
-  pages/       登录、工作台、配对、我的
-  components/  BottomTabs 等基础组件
+  pages/       登录、会话、项目、工作台、配对、会话详情、运行设置、回答问题、我的
+  components/  AppIcon、AppStatusBar、AppTabbar、ChatHeader、ChatComposer
   api/         控制面请求层（http/auth/workbenches）
   stores/      session 会话状态
   services/    token-store、device-identity（P-256 密钥对）
   types/       控制面 DTO
   utils/       时间格式化等纯函数
-  styles/      全局设计令牌
+  styles/      app/mobile/chat 三套全局样式与设计令牌
 ```
 
 设备私钥与登录 token 目前存在 `uni.setStorageSync`，M2 接入 UTS/Android Keystore 插件后迁移，M1 仅用于联调。

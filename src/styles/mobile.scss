@@ -1,0 +1,580 @@
+/* 按 design/mobile-app-prototype 还原的 App 页面骨架，类名统一 pw- 前缀，避免与登录页样式冲突。 */
+.pw-screen {
+  position: relative;
+  width: 100%;
+  height: 100vh;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  background: var(--bg);
+  color: var(--ink);
+  font-family: var(--font);
+  font-size: 30rpx;
+  line-height: 1.55;
+}
+
+.pw-page {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  padding: 0 32rpx 48rpx;
+}
+
+.pw-page-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 24rpx;
+  padding: 16rpx 0 24rpx;
+}
+
+.pw-eyebrow {
+  display: block;
+  margin: 0 0 8rpx;
+  font-size: 24rpx;
+  line-height: 1.3;
+  font-weight: 500;
+  color: var(--muted);
+  letter-spacing: 0.02em;
+}
+
+.pw-page-title {
+  display: block;
+  margin: 0;
+  font-size: 60rpx;
+  line-height: 1.15;
+  font-weight: 700;
+  letter-spacing: -0.02em;
+}
+
+.pw-page-title.is-small {
+  font-size: 44rpx;
+}
+
+.pw-icon-btn {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  color: var(--ink);
+}
+
+.pw-icon-btn.is-surface {
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.pw-icon-btn:active {
+  background: var(--surface-3);
+}
+
+/* 设备切换条 */
+.pw-device-line {
+  width: 100%;
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 24rpx;
+  margin: 0 0 24rpx;
+  background: var(--surface);
+  border-radius: 999rpx;
+  box-shadow: var(--shadow-1);
+  font-size: 26rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pw-device-line .pw-device-meta {
+  margin-left: auto;
+  font-weight: 400;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pw-online-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: var(--green);
+  box-shadow: 0 0 0 6rpx var(--green-soft);
+  flex: none;
+}
+
+.pw-offline-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: var(--faint);
+  flex: none;
+}
+
+/* 主操作 */
+.pw-new-session {
+  min-height: 104rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16rpx;
+  border-radius: 36rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.pw-new-session:active {
+  background: var(--surface-2);
+}
+
+.pw-plus {
+  width: 48rpx;
+  height: 48rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary);
+  color: #fff;
+}
+
+/* 区块标题 */
+.pw-section-head {
+  display: flex;
+  align-items: baseline;
+  gap: 16rpx;
+  margin: 48rpx 4rpx 16rpx;
+}
+
+.pw-section-title {
+  margin: 0;
+  font-size: 26rpx;
+  line-height: 1.3;
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.pw-section-count {
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+.pw-section-action {
+  min-height: 88rpx;
+  margin: -26rpx 0 -26rpx auto;
+  display: inline-flex;
+  align-items: center;
+  font-size: 24rpx;
+  font-weight: 500;
+  color: var(--green);
+}
+
+/* 列表 */
+.pw-list-card {
+  background: var(--surface);
+  border-radius: 40rpx;
+  overflow: hidden;
+  box-shadow: var(--shadow-1);
+}
+
+.pw-row {
+  min-height: 128rpx;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 24rpx 32rpx;
+  width: 100%;
+  text-align: left;
+}
+
+.pw-row + .pw-row {
+  border-top: 1rpx solid var(--line);
+}
+
+.pw-row:active {
+  background: var(--surface-2);
+}
+
+.pw-row-main {
+  min-width: 0;
+  flex: 1;
+}
+
+.pw-row-title {
+  display: block;
+  margin: 0;
+  font-size: 30rpx;
+  line-height: 1.4;
+  font-weight: 500;
+  color: var(--ink);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-row-sub {
+  display: block;
+  margin: 8rpx 0 0;
+  font-size: 24rpx;
+  line-height: 1.4;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-row-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  flex: none;
+}
+
+.pw-row-value {
+  font-size: 26rpx;
+  color: var(--muted);
+  white-space: nowrap;
+}
+
+.pw-row-state {
+  display: inline-flex;
+  align-items: center;
+  gap: 16rpx;
+  flex: none;
+  color: var(--green);
+  font-size: 24rpx;
+  font-weight: 500;
+  white-space: nowrap;
+}
+
+.pw-row-state::before {
+  content: '';
+  width: 12rpx;
+  height: 12rpx;
+  border-radius: 50%;
+  background: var(--green);
+}
+
+.pw-pending-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: var(--red);
+  flex: none;
+}
+
+.pw-chevron {
+  color: var(--faint);
+  flex: none;
+}
+
+/* 徽标 */
+.pw-badge {
+  display: inline-flex;
+  align-items: center;
+  height: 48rpx;
+  padding: 0 16rpx;
+  border-radius: 999rpx;
+  font-size: 24rpx;
+  line-height: 1;
+  font-weight: 600;
+  white-space: nowrap;
+}
+
+.pw-badge.is-ok {
+  background: var(--green-soft);
+  color: var(--green);
+}
+
+.pw-badge.is-warn {
+  background: var(--orange-soft);
+  color: var(--orange);
+}
+
+/* 工作台切换 */
+.pw-device-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 32rpx;
+  border-radius: 40rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  border: 2rpx solid transparent;
+  text-align: left;
+}
+
+.pw-device-card + .pw-device-card {
+  margin-top: 24rpx;
+}
+
+.pw-device-card.is-current {
+  border-color: var(--green);
+}
+
+.pw-device-card .pw-device-icon {
+  width: 84rpx;
+  height: 84rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  flex: none;
+}
+
+.pw-device-card .pw-device-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pw-device-card .pw-name {
+  display: block;
+  margin: 0;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.pw-device-card .pw-meta {
+  display: block;
+  margin: 8rpx 0 0;
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+.pw-check {
+  margin-left: auto;
+  width: 44rpx;
+  height: 44rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--green);
+  color: #fff;
+}
+
+/* 项目 */
+.pw-project-card {
+  display: block;
+  padding: 32rpx;
+  border-radius: 40rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.pw-project-card + .pw-project-card {
+  margin-top: 24rpx;
+}
+
+.pw-project-card:active {
+  background: var(--surface-2);
+}
+
+.pw-project-top {
+  display: flex;
+  align-items: flex-start;
+  gap: 24rpx;
+}
+
+.pw-project-icon {
+  width: 80rpx;
+  height: 80rpx;
+  border-radius: 24rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
+  color: var(--ink-2);
+  flex: none;
+}
+
+.pw-project-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pw-project-name {
+  display: block;
+  margin: 0;
+  font-size: 34rpx;
+  line-height: 1.35;
+  font-weight: 600;
+  letter-spacing: -0.01em;
+}
+
+.pw-project-git {
+  display: block;
+  margin: 6rpx 0 0;
+  font-family: var(--mono);
+  font-size: 24rpx;
+  line-height: 1.45;
+  color: var(--muted);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.pw-project-meta {
+  margin-top: 24rpx;
+  padding-top: 24rpx;
+  border-top: 1rpx solid var(--line);
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  font-size: 24rpx;
+  color: var(--muted);
+}
+
+.pw-project-meta .pw-chevron {
+  margin-left: auto;
+}
+
+.pw-muted-note {
+  margin: 0 4rpx 24rpx;
+  font-size: 24rpx;
+  line-height: 1.5;
+  color: var(--muted);
+}
+
+/* 我的 */
+.pw-profile-head {
+  min-height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 4rpx 0 24rpx;
+}
+
+.pw-profile-head text {
+  font-size: 34rpx;
+  line-height: 1.4;
+  font-weight: 600;
+}
+
+.pw-profile-card {
+  width: 100%;
+  display: flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 32rpx;
+  border-radius: 40rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+  text-align: left;
+}
+
+.pw-avatar {
+  width: 104rpx;
+  height: 104rpx;
+  border-radius: 50%;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--green);
+  color: #fff;
+  font-size: 44rpx;
+  font-weight: 600;
+  flex: none;
+}
+
+.pw-profile-copy {
+  flex: 1;
+  min-width: 0;
+}
+
+.pw-profile-name {
+  display: block;
+  font-size: 34rpx;
+  line-height: 1.35;
+  font-weight: 600;
+}
+
+.pw-profile-sub {
+  display: block;
+  margin-top: 4rpx;
+  font-size: 26rpx;
+  color: var(--muted);
+}
+
+.pw-settings-card {
+  background: var(--surface);
+  border-radius: 40rpx;
+  overflow: hidden;
+  box-shadow: var(--shadow-1);
+}
+
+.pw-settings-card + .pw-settings-card {
+  margin-top: 24rpx;
+}
+
+.pw-settings-card .pw-row {
+  min-height: 116rpx;
+}
+
+.pw-settings-card .pw-row-title {
+  font-size: 30rpx;
+}
+
+.pw-settings-card .pw-row-value {
+  font-size: 26rpx;
+}
+
+.pw-danger-row {
+  justify-content: center;
+  color: var(--red);
+  font-weight: 500;
+}
+
+.pw-danger-row .pw-row-title {
+  color: var(--red);
+  text-align: center;
+  flex: none;
+}
+
+/* 通用按钮 */
+.pw-btn {
+  min-height: 96rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 16rpx;
+  padding: 0 32rpx;
+  border-radius: 999rpx;
+  font-size: 30rpx;
+  font-weight: 600;
+}
+
+.pw-btn.is-primary {
+  background: var(--primary);
+  color: #fff;
+}
+
+.pw-btn.is-primary:active {
+  background: var(--primary-press);
+}
+
+.pw-btn.is-ghost {
+  background: var(--surface-2);
+  color: var(--ink);
+}
+
+.pw-btn.is-block {
+  width: 100%;
+}
+
+.pw-btn[disabled] {
+  background: var(--line-strong);
+  color: var(--muted);
+}
