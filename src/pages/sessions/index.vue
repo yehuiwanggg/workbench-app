@@ -29,7 +29,9 @@ interface RecentSession {
   running?: boolean
 }
 
-const recent = computed<RecentSession[]>(() => sessions.value.slice(0, 20).map((item) => ({
+const activeProject = ref('')
+
+const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
   id: item.id,
   title: item.title || '未命名会话',
   project: projectName(item.cwd),
@@ -37,17 +39,24 @@ const recent = computed<RecentSession[]>(() => sessions.value.slice(0, 20).map((
   running: item.running,
 })))
 
+// 选中某个项目后只显示该项目的会话历史，点同一项目再点一次恢复全部。
+const recent = computed<RecentSession[]>(() => {
+  const list = activeProject.value === ''
+    ? rows.value
+    : rows.value.filter((item) => item.project === activeProject.value)
+  return list.slice(0, 20)
+})
+
 const projects = computed(() => {
   const counts = new Map<string, number>()
   for (const item of sessions.value) {
     const name = projectName(item.cwd)
     counts.set(name, (counts.get(name) ?? 0) + 1)
   }
-  return Array.from(counts.entries()).map(([name, count]) => ({
-    id: name,
-    name,
-    meta: `${count} 个会话`,
-  }))
+  // 会话最多的项目排前面，避免最常用的项目被挤到横向滚动的最右侧。
+  return Array.from(counts.entries())
+    .sort((a, b) => b[1] - a[1])
+    .map(([name, count]) => ({ id: name, name, count, meta: `${count} 个会话` }))
 })
 
 onShow(() => {
@@ -98,6 +107,10 @@ function openSession(item: RecentSession): void {
   uni.navigateTo({ url: `/pages/session/index?id=${encodeURIComponent(item.id)}` })
 }
 
+function selectProject(name: string): void {
+  activeProject.value = activeProject.value === name ? '' : name
+}
+
 function openDevice(): void {
   uni.navigateTo({ url: '/pages/device/index' })
 }
@@ -138,9 +151,33 @@ function toast(title: string): void {
         <text>{{ busy ? '正在新建…' : '新建会话' }}</text>
       </view>
 
+      <template v-if="projects.length > 0">
+        <view class="pw-section-head">
+          <text class="pw-section-title">项目</text>
+          <view class="pw-section-action" role="button" @tap="openProjects">全部</view>
+        </view>
+        <scroll-view scroll-x class="project-strip" :show-scrollbar="false">
+          <view class="project-strip-inner">
+            <view
+              v-for="item in projects"
+              :key="item.id"
+              class="project-chip"
+              :class="{ 'is-active': activeProject === item.name }"
+              role="button"
+              @tap="selectProject(item.name)"
+            >
+              <AppIcon name="folder" :size="18" :tone="activeProject === item.name ? 'green' : 'faint'" />
+              <text class="project-chip-name">{{ item.name }}</text>
+              <text class="project-chip-count">{{ item.count }}</text>
+            </view>
+          </view>
+        </scroll-view>
+      </template>
+
       <view class="pw-section-head">
-        <text class="pw-section-title">最近</text>
-        <text class="pw-section-count">{{ recent.length }}</text>
+        <text class="pw-section-title">{{ activeProject || '会话历史' }}</text>
+        <view v-if="activeProject" class="pw-section-action" role="button" @tap="selectProject(activeProject)">清除</view>
+        <text v-else class="pw-section-count">{{ recent.length }}</text>
       </view>
 
       <view v-if="loading" class="cw-empty">正在读取会话…</view>
@@ -164,25 +201,60 @@ function toast(title: string): void {
           <text v-if="item.running" class="pw-row-state">运行中</text>
         </view>
       </view>
-
-      <template v-if="projects.length > 0">
-        <view class="pw-section-head">
-          <text class="pw-section-title">项目</text>
-          <view class="pw-section-action" role="button" @tap="openProjects">全部</view>
-        </view>
-
-        <view class="pw-list-card">
-          <view v-for="item in projects" :key="item.id" class="pw-row" role="button" @tap="openProjects">
-            <view class="pw-row-icon"><AppIcon name="folder" :size="20" tone="green" /></view>
-            <view class="pw-row-main">
-              <text class="pw-row-title">{{ item.name }}</text>
-              <text class="pw-row-sub">{{ item.meta }}</text>
-            </view>
-            <AppIcon name="chevron-right" :size="16" tone="faint" />
-          </view>
-        </view>
-      </template>
     </view>
     <AppTabbar active="sessions" />
   </view>
 </template>
+
+<style scoped lang="scss">
+/* scroll-view 必须给显式高度，否则 App 端会撑成一大块空白。 */
+.project-strip {
+  width: 100%;
+  height: 96rpx;
+  flex: none;
+  white-space: nowrap;
+  margin: 0 0 8rpx;
+}
+
+.project-strip-inner {
+  display: inline-flex;
+  align-items: center;
+  height: 96rpx;
+  gap: 16rpx;
+  padding: 0 2rpx;
+}
+
+.project-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 10rpx;
+  height: 88rpx;
+  padding: 0 24rpx;
+  white-space: nowrap;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.project-chip.is-active {
+  border-color: rgba(47, 107, 79, 0.28);
+  background: var(--green-soft);
+}
+
+.project-chip-name {
+  white-space: nowrap;
+  max-width: 300rpx;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  font-size: 27rpx;
+  font-weight: 550;
+  color: var(--ink);
+}
+
+.project-chip-count {
+  font-size: 24rpx;
+  color: var(--muted);
+}
+</style>
