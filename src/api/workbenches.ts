@@ -18,3 +18,16 @@ export function confirmPairing(input: {
     body: input,
   })
 }
+
+/** 只凭 6 位配对码确认：由控制面在账号名下的待确认配对里匹配工作台。 */
+export function confirmPairingByCode(input: {
+  code: string
+  deviceName: string
+  devicePublicKey: DevicePublicKey
+}): Promise<PairingResult> {
+  return request<PairingResult>({
+    path: '/cp/v1/pair/confirm-code',
+    method: 'POST',
+    body: input,
+  })
+}

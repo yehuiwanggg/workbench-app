@@ -4,8 +4,8 @@ import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
-import { listWorkbenches } from '@/api/workbenches'
-import { loadPairing } from '@/services/device-identity'
+import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
+import { detectDeviceName, loadOrCreateDeviceIdentity, loadPairing, savePairing } from '@/services/device-identity'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { workbenchLabel, getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
@@ -66,6 +66,65 @@ function saveRename(item: WorkbenchSummary | null): void {
 }
 
 const editing = computed(() => items.value.find((item) => item.id === editingId.value) ?? null)
+
+// 新增工作台只认电脑端显示的 6 位配对码：手机不必先在列表里找到那台机器，
+// 控制面会在账号名下的待确认配对里按码匹配。
+const adding = ref(false)
+const codeDraft = ref('')
+const deviceDraft = ref('')
+const addBusy = ref(false)
+const addError = ref('')
+
+const canAdd = computed(
+  () => /^\d{6}$/.test(codeDraft.value) && deviceDraft.value.trim().length > 0 && !addBusy.value,
+)
+
+function openAdd(): void {
+  adding.value = true
+  codeDraft.value = ''
+  deviceDraft.value = detectDeviceName()
+  addError.value = ''
+}
+
+function cancelAdd(): void {
+  if (addBusy.value) return
+  adding.value = false
+  addError.value = ''
+}
+
+function onCodeInput(event: Event): void {
+  const detail = (event as unknown as { detail: { value: string } }).detail
+  codeDraft.value = detail.value.replace(/\D/g, '').slice(0, 6)
+}
+
+async function submitAdd(): Promise<void> {
+  if (!canAdd.value) return
+  addBusy.value = true
+  addError.value = ''
+  try {
+    const paired = await confirmPairingByCode({
+      code: codeDraft.value,
+      deviceName: deviceDraft.value.trim(),
+      devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
+    })
+    savePairing({
+      deviceId: paired.device.id,
+      deviceName: paired.device.name,
+      workbenchId: paired.workbench.id,
+      workbenchName: paired.workbench.name,
+      pairedAt: new Date().toISOString(),
+    })
+    adding.value = false
+    uni.showToast({ title: '已添加工作台', icon: 'none' })
+    // 落点和卡片上的「配对」保持一致：配对完直接进会话列表。
+    uni.reLaunch({ url: '/pages/sessions/index' })
+  } catch (value) {
+    addError.value =
+      value instanceof ApiError || value instanceof Error ? value.message : '添加失败，请稍后再试'
+  } finally {
+    addBusy.value = false
+  }
+}
 
 async function load(): Promise<void> {
   if (!session.signedIn) {
@@ -132,7 +191,12 @@ onPullDownRefresh(async () => {
           <text class="pw-eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
           <text class="pw-page-title">工作台</text>
         </view>
-        <view class="avatar" @tap="openProfile">{{ initial }}</view>
+        <view class="head-actions">
+          <view class="pw-icon-btn is-surface" role="button" aria-label="添加工作台" @tap="openAdd">
+            <AppIcon name="plus" :size="20" tone="ink" />
+          </view>
+          <view class="avatar" @tap="openProfile">{{ initial }}</view>
+        </view>
       </view>
 
       <view v-if="loading" class="list">
@@ -158,8 +222,8 @@ onPullDownRefresh(async () => {
           <view class="empty-stand" />
         </view>
         <text class="state-title">还没有工作台</text>
-        <text class="state-text">在电脑端登录同一账号，开启手机远程后会出现在这里。</text>
-        <button class="btn btn-ghost state-btn" @tap="load">刷新</button>
+        <text class="state-text">在电脑端登录同一账号并开启手机远程，再用配对码添加。</text>
+        <button class="btn btn-primary state-btn" @tap="openAdd">添加工作台</button>
       </view>
 
       <view v-else class="list">
@@ -220,6 +284,41 @@ onPullDownRefresh(async () => {
       </view>
     </view>
 
+    <view v-if="adding" class="alias-mask" @tap="cancelAdd">
+      <view class="alias-sheet" @tap.stop>
+        <text class="alias-title">添加工作台</text>
+        <input
+          class="alias-input"
+          type="number"
+          :value="codeDraft"
+          :maxlength="6"
+          placeholder="电脑上显示的 6 位配对码"
+          focus
+          confirm-type="done"
+          @input="onCodeInput"
+        />
+        <input
+          v-model="deviceDraft"
+          class="alias-input"
+          :maxlength="32"
+          placeholder="设备名称"
+          confirm-type="done"
+        />
+        <text v-if="addError" class="alias-error">{{ addError }}</text>
+        <view class="alias-actions">
+          <view class="alias-btn" role="button" @tap="cancelAdd">取消</view>
+          <view
+            class="alias-btn is-primary"
+            :class="{ 'is-disabled': !canAdd }"
+            role="button"
+            @tap="submitAdd"
+          >
+            {{ addBusy ? '添加中…' : '添加' }}
+          </view>
+        </view>
+      </view>
+    </view>
+
     <AppTabbar active="workbenches" floating />
   </view>
 </template>
@@ -241,6 +340,12 @@ onPullDownRefresh(async () => {
   display: flex;
   flex-direction: column;
   gap: 12rpx;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
 }
 
 .avatar {
@@ -418,6 +523,16 @@ onPullDownRefresh(async () => {
   background: var(--primary);
   color: #ffffff;
   font-weight: 600;
+}
+
+.alias-btn.is-disabled {
+  opacity: 0.45;
+}
+
+.alias-error {
+  font-size: 24rpx;
+  color: #b4453a;
+  margin-top: -8rpx;
 }
 
 .state-block {
