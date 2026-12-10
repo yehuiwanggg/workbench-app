@@ -2,6 +2,7 @@
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
 import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
@@ -189,8 +190,9 @@ onPullDownRefresh(async () => {
 </script>
 
 <template>
-  <view class="screen workbench-screen">
-    <view class="safe-top page-pad">
+  <view class="pw-screen">
+    <AppStatusBar />
+    <view class="pw-page with-tabbar">
       <view class="pw-page-head top-row">
         <view class="top-copy">
           <text class="pw-eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
@@ -321,15 +323,11 @@ onPullDownRefresh(async () => {
       </view>
     </view>
 
-    <AppTabbar active="workbenches" floating />
+    <AppTabbar active="workbenches" />
   </view>
 </template>
 
 <style scoped lang="scss">
-.workbench-screen {
-  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
-}
-
 .top-row {
   display: flex;
   align-items: flex-end;

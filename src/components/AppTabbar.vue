@@ -3,9 +3,9 @@ import AppIcon from './AppIcon.vue'
 
 type TabKey = 'sessions' | 'projects' | 'workbenches' | 'profile'
 
-// floating：页面是整页滚动（不是「固定高度 + 内部滚动」）时，tabbar 必须脱离文档流贴底，
-// 否则会跟着内容停在半页处。
-const props = defineProps<{ active: TabKey; floating?: boolean }>()
+// 四个一级页面统一成「pw-screen 竖向 flex + pw-page 自己滚动」，tabbar 作为 flex 末尾的固定高度块，
+// 不遮挡内容、也不跟着列表滚走。
+const props = defineProps<{ active: TabKey }>()
 
 // 四个一级入口在所有页面保持一致，避免不同页面出现不同 tab 组合、用户找不到入口。
 const tabs: { key: TabKey; label: string; icon: string; path: string }[] = [
@@ -22,7 +22,7 @@ function go(tab: (typeof tabs)[number]): void {
 </script>
 
 <template>
-  <view class="pw-tabbar" :class="{ 'is-floating': floating }">
+  <view class="pw-tabbar">
     <view
       v-for="tab in tabs"
       :key="tab.key"
@@ -47,23 +47,16 @@ function go(tab: (typeof tabs)[number]): void {
 .pw-tabbar {
   flex: none;
   height: 112rpx;
-  margin: 0 24rpx calc(14rpx + env(safe-area-inset-bottom));
+  /* 底下留出安全区，四个页面统一用 24rpx 侧边距，和工作台/项目卡片对齐。 */
+  margin: 8rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
   padding: 8rpx;
   display: flex;
   align-items: stretch;
   gap: 4rpx;
   border: 1rpx solid rgba(255, 255, 255, 0.9);
   border-radius: 34rpx;
-  background: rgba(255, 255, 255, 0.94);
+  background: rgba(255, 255, 255, 0.72);
   box-shadow: var(--shadow-float);
-}
-
-.pw-tabbar.is-floating {
-  position: fixed;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(14rpx + env(safe-area-inset-bottom));
-  z-index: 20;
 }
 
 .pw-tab {
