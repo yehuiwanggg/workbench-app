@@ -39,7 +39,7 @@ function showsGroup(index: number): boolean {
           <AppIcon name="x" :size="18" :stroke-width="2" tone="ink2" />
         </view>
       </view>
-      <scroll-view class="ck-body" scroll-y>
+      <view class="ck-body">
         <view v-if="options.length === 0" class="ck-empty">暂无可选项</view>
         <template v-for="(option, index) in options" :key="option.value">
           <text v-if="showsGroup(index)" class="ck-group">{{ option.group }}</text>
@@ -62,7 +62,7 @@ function showsGroup(index: number): boolean {
             />
           </view>
         </template>
-      </scroll-view>
+      </view>
     </view>
   </view>
 </template>
@@ -91,21 +91,28 @@ function showsGroup(index: number): boolean {
   position: absolute;
   left: 0;
   right: 0;
-  bottom: 0;
-  max-height: 70vh;
+  /* 像一张浮起来的卡片而不是贴着屏幕底边：底部留出安全区，列表末尾不会被裁成一条线。 */
+  bottom: calc(24rpx + env(safe-area-inset-bottom));
+  max-height: 74vh;
   display: flex;
   flex-direction: column;
-  padding: 20rpx 28rpx calc(28rpx + env(safe-area-inset-bottom));
-  border-radius: 48rpx 48rpx 0 0;
+  padding: 20rpx 28rpx 28rpx;
+  border-radius: 40rpx;
   background: var(--surface);
   box-shadow: 0 -24rpx 80rpx rgba(18, 24, 21, 0.16);
   animation: ck-in 180ms ease-out;
 }
 
-/* 模型数量可能远超一屏，列表必须在 sheet 内部滚动，不能把底部选项顶出屏幕。 */
+/* 模型数量可能远超一屏，列表必须在 sheet 内部滚动，不能把底部选项顶出屏幕。
+ * 用普通 view + overflow 而不是 scroll-view：app-vue 里 scroll-view 只给 flex 高度时
+ * 不会真正滚动（实测滑不动、后面的模型看不到）。 */
 .ck-body {
   flex: 1;
   min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
+  padding-bottom: 8rpx;
 }
 
 .ck-group {
