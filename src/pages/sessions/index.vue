@@ -11,7 +11,7 @@ import {
   type GatewaySession,
 } from '@/api/gateway'
 import { useSession } from '@/stores/session'
-import { loadPairing } from '@/services/device-identity'
+import { currentBinding } from '@/services/bindings'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -77,7 +77,7 @@ async function load(): Promise<void> {
     workbenchName.value = workbenchLabel(
       health.workbench.id,
       health.workbench.name,
-      loadPairing()?.workbenchId ?? '',
+      currentBinding()?.id ?? '',
     )
     sessions.value = list
   } catch (cause) {
@@ -88,11 +88,11 @@ async function load(): Promise<void> {
   }
 }
 
-/** 网关护栏的 401 文案里带「令牌」，只有这种情况值得引导去填写。 */
-const tokenIssue = computed(() => error.value.includes('令牌'))
+/** 没有绑定工作台时重试没有意义，直接给配对入口。 */
+const needPairing = computed(() => error.value.includes('配对'))
 
-function openProfile(): void {
-  uni.reLaunch({ url: '/pages/profile/index' })
+function openWorkbenches(): void {
+  uni.reLaunch({ url: '/pages/workbenches/index' })
 }
 
 async function newSession(): Promise<void> {
@@ -201,15 +201,15 @@ function toast(title: string): void {
       <view v-else-if="error" class="cw-empty">
         <text>{{ error }}</text>
         <view class="pw-btn is-ghost is-block" style="margin-top: 24rpx" role="button" @tap="load">重试</view>
-        <!-- 令牌无效时重试没有意义，直接给到填写入口。 -->
+        <!-- 没配对时重试没有意义，直接给到配对入口。 -->
         <view
-          v-if="tokenIssue"
+          v-if="needPairing"
           class="pw-btn is-ghost is-block"
           style="margin-top: 16rpx"
           role="button"
-          @tap="openProfile"
+          @tap="openWorkbenches"
         >
-          填写网关令牌
+          添加工作台
         </view>
       </view>
       <view v-else-if="recent.length === 0" class="cw-empty">还没有会话</view>

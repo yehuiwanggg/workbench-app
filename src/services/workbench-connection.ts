@@ -1,8 +1,5 @@
-import { getGatewayHealth } from '@/api/gateway'
-import { listWorkbenches } from '@/api/workbenches'
-import { loadPairing } from '@/services/device-identity'
-import { workbenchLabel } from '@/services/workbench-alias'
-import type { WorkbenchSummary } from '@/types/control-plane'
+import { getGatewayHealthFor } from '@/api/gateway'
+import { currentBinding, listBindings, type WorkbenchBinding } from '@/services/bindings'
 
 export interface WorkbenchConnection {
   online: boolean
@@ -14,6 +11,7 @@ export interface WorkbenchConnection {
 /** 原生网络错误带 request:fail 之类的英文前缀，直接铺到界面上用户看不懂。 */
 export function describeConnectionError(cause: unknown): string {
   const message = cause instanceof Error ? cause.message : ''
+  if (/not_bound/.test(message)) return '还没有配对工作台，先添加一台'
   if (/request:fail|Failed to connect|timeout|network/i.test(message)) {
     return '无法连接本机工作台，请确认电脑端在运行'
   }
@@ -21,58 +19,64 @@ export function describeConnectionError(cause: unknown): string {
 }
 
 /**
- * 工作台是否可操作：网关可达只是第一层，桌面 bridge 没起来时同样建不了会话、
+ * 当前绑定工作台是否可操作：网关可达只是第一层，桌面 bridge 没起来时同样建不了会话、
  * 发不了消息。会话、项目、工作台、会话详情四处统一用这个判断，
  * 避免一处显示在线、另一处显示离线。
  */
 export async function checkWorkbenchConnection(): Promise<WorkbenchConnection> {
+  const binding = currentBinding()
+  if (!binding) {
+    return { online: false, id: '', name: '', error: '还没有配对工作台，先添加一台' }
+  }
   try {
-    const health = await getGatewayHealth()
+    const health = await getGatewayHealthFor(binding)
     return {
       online: health.bridge.available,
-      id: health.workbench.id,
-      name: workbenchLabel(
-        health.workbench.id,
-        health.workbench.name,
-        loadPairing()?.workbenchId ?? '',
-      ),
+      id: health.workbench.id || binding.id,
+      name: binding.name,
       error: health.bridge.available ? '' : health.bridge.error || '桌面工作台没有响应',
     }
   } catch (cause) {
     return {
       online: false,
-      id: '',
-      name: '',
-      error: cause instanceof Error ? cause.message : '无法连接本机工作台',
+      id: binding.id,
+      name: binding.name,
+      error: describeConnectionError(cause),
     }
   }
 }
-export interface WorkbenchListResult {
-  items: WorkbenchSummary[]
-  /** true 表示列表里只有网关报上来的本机工作台，控制面还没登记过这台机器。 */
-  localOnly: boolean
+
+export interface BoundWorkbenchRow {
+  binding: WorkbenchBinding
+  online: boolean
+  error: string
 }
 
 /**
- * 工作台列表的取数口径：控制面优先，控制面为空时补上网关报上来的本机工作台。
- * 手机登录的可能是新部署的控制面，桌面还没在那边注册；这时候会话、项目都已经能用，
- * 工作台页却显示「还没有工作台」，三处状态就对不上。
+ * 工作台页的数据只来自本机绑定：没有绑定就没有可用的工作台，
+ * 也不再拿控制面列表来充数（控制面里登记过什么，跟这台手机能不能用没有关系）。
  */
-export async function listWorkbenchesWithGateway(): Promise<WorkbenchListResult> {
-  const [remote, link] = await Promise.all([listWorkbenches(), checkWorkbenchConnection()])
-  if (remote.length > 0 || !link.id) return { items: remote, localOnly: false }
-  const now = new Date().toISOString()
-  return {
-    items: [
-      {
-        id: link.id,
-        name: link.name,
-        version: null,
-        online: link.online,
-        lastSeenAt: now,
-        createdAt: now,
-      },
-    ],
-    localOnly: true,
-  }
+export async function listBoundWorkbenches(): Promise<BoundWorkbenchRow[]> {
+  const bindings = listBindings()
+  const rows = await Promise.all(
+    bindings.map(async (binding) => {
+      try {
+        const health = await getGatewayHealthFor(binding)
+        return {
+          binding,
+          online: health.bridge.available,
+          error: health.bridge.available ? '' : health.bridge.error || '桌面工作台没有响应',
+        }
+      } catch (cause) {
+        return { binding, online: false, error: describeConnectionError(cause) }
+      }
+    }),
+  )
+  const current = currentBinding()
+  // 当前绑定的机器排在最前，切过去的时候不用再找。
+  return rows.sort((a, b) => {
+    if (a.binding.id === current?.id) return -1
+    if (b.binding.id === current?.id) return 1
+    return 0
+  })
 }

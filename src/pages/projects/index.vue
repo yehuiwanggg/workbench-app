@@ -5,7 +5,7 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
-import { loadPairing } from '@/services/device-identity'
+import { currentBinding } from '@/services/bindings'
 import { groupSessionsByProject, type SessionProject } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -38,7 +38,7 @@ async function load(): Promise<void> {
     workbenchName.value = workbenchLabel(
       health.workbench.id,
       health.workbench.name,
-      loadPairing()?.workbenchId ?? '',
+      currentBinding()?.id ?? '',
     )
     sessions.value = list
   } catch (cause) {

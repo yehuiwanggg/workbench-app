@@ -65,13 +65,6 @@
       }
     },
     {
-      "path": "pages/pair/index",
-      "style": {
-        "navigationBarTitleText": "配对",
-        "navigationStyle": "custom"
-      }
-    },
-    {
       "path": "pages/profile/index",
       "style": {
         "navigationBarTitleText": "我的",

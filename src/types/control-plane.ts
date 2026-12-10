@@ -32,7 +32,8 @@ export interface DevicePublicKey {
 export interface PairingResult {
   pairingGrant: string
   grantExpiresIn: number
-  workbench: { id: string; name: string }
+  /** gatewayUrl 由桌面端心跳上报；没上报过时为空，配对后无法直接连网关。 */
+  workbench: { id: string; name: string; gatewayUrl: string | null }
   device: { id: string; name: string }
   scopes: string[]
 }

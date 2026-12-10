@@ -4,7 +4,6 @@ import type { DevicePublicKey } from '@/types/control-plane'
 import { secureRandomBytes } from '@/services/secure-random'
 
 const IDENTITY_KEY = 'workbench.device-identity.v1'
-const PAIRING_KEY = 'workbench.pairing.v1'
 
 export interface DeviceIdentity {
   publicKey: DevicePublicKey
@@ -12,13 +11,6 @@ export interface DeviceIdentity {
   privateKey: string
 }
 
-export interface StoredPairing {
-  deviceId: string
-  deviceName: string
-  workbenchId: string
-  workbenchName: string
-  pairedAt: string
-}
 
 function toBase64Url(bytes: Uint8Array): string {
   const alphabet = 'ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_'
@@ -69,11 +61,3 @@ export function detectDeviceName(): string {
   }
 }
 
-export function loadPairing(): StoredPairing | null {
-  const value = uni.getStorageSync(PAIRING_KEY) as StoredPairing | ''
-  return value || null
-}
-
-export function savePairing(pairing: StoredPairing): void {
-  uni.setStorageSync(PAIRING_KEY, pairing)
-}

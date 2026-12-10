@@ -20,7 +20,7 @@ import {
   setGatewaySessionPermission,
   type GatewayTimelineItem,
 } from '@/api/gateway'
-import { loadPairing } from '@/services/device-identity'
+import { currentBinding } from '@/services/bindings'
 import { checkWorkbenchConnection, describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
@@ -158,7 +158,7 @@ async function load(): Promise<void> {
       subtitle.value = `${workbenchLabel(
       health.workbench.id,
       health.workbench.name,
-      loadPairing()?.workbenchId ?? '',
+      currentBinding()?.id ?? '',
     )} · ${projectName(summary?.cwd || '')}`
       currentModel.value = summary?.model ?? null
       permissionCurrent.value = summary?.permission ?? ''

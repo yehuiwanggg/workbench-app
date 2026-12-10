@@ -1,4 +1,4 @@
-import { getGatewayToken, getGatewayUrl } from '@/services/token-store'
+import { currentBinding, normalizeGatewayUrl, type WorkbenchBinding } from '@/services/bindings'
 
 export class GatewayError extends Error {
   readonly code: string
@@ -70,23 +70,29 @@ interface RequestOptions {
   body?: Record<string, unknown>
 }
 
-export function gatewayBaseUrl(): string {
-  const raw = getGatewayUrl().trim().replace(/\/+$/, '')
-  if (raw === '') return 'http://127.0.0.1:8791/remote-gateway'
-  return raw.endsWith('/remote-gateway') ? raw : `${raw}/remote-gateway`
+/** 所有工作台请求都打到当前绑定的那台机器；没有绑定就不发请求。 */
+export function gatewayBaseUrl(binding: WorkbenchBinding | null = currentBinding()): string {
+  return binding ? normalizeGatewayUrl(binding.gatewayUrl) : ''
 }
 
-function request<T>(options: RequestOptions): Promise<T> {
-  const token = getGatewayToken()
+function request<T>(
+  options: RequestOptions,
+  binding: WorkbenchBinding | null = currentBinding(),
+): Promise<T> {
+  if (!binding) {
+    return Promise.reject(
+      new GatewayError(0, { code: 'not_bound', message: '还没有配对工作台，先添加一台' }),
+    )
+  }
   return new Promise<T>((resolve, reject) => {
     uni.request({
-      url: `${gatewayBaseUrl()}${options.path}`,
+      url: `${gatewayBaseUrl(binding)}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
       timeout: 15_000,
       header: {
         'content-type': 'application/json',
-        ...(token ? { authorization: `Bearer ${token}` } : {}),
+        authorization: `Bearer ${binding.deviceToken}`,
       },
       success: (response) => {
         const payload = response.data as { ok?: boolean; error?: { code?: string; message?: string } } | null
@@ -108,6 +114,11 @@ function request<T>(options: RequestOptions): Promise<T> {
 
 export function getGatewayHealth(): Promise<GatewayHealth> {
   return request<GatewayHealth>({ path: '/health' })
+}
+
+/** 工作台列表要同时探测多台机器，允许显式指定绑定。 */
+export function getGatewayHealthFor(binding: WorkbenchBinding): Promise<GatewayHealth> {
+  return request<GatewayHealth>({ path: '/health' }, binding)
 }
 
 export async function listGatewaySessions(): Promise<GatewaySession[]> {

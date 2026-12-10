@@ -6,22 +6,27 @@ import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
 import { confirmPairingByCode } from '@/api/workbenches'
-import { detectDeviceName, loadOrCreateDeviceIdentity, loadPairing, savePairing } from '@/services/device-identity'
+import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
-  checkWorkbenchConnection,
-  listWorkbenchesWithGateway,
-  type WorkbenchConnection,
+  currentBinding,
+  exchangeDeviceToken,
+  setCurrentBinding,
+  upsertBinding,
+} from '@/services/bindings'
+import {
+  describeConnectionError,
+  listBoundWorkbenches,
+  type BoundWorkbenchRow,
 } from '@/services/workbench-connection'
-import type { WorkbenchSummary } from '@/types/control-plane'
-import { workbenchLabel, getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
-import { relativeTime } from '@/utils/format'
+import { getWorkbenchAlias, setWorkbenchAlias, workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 
 const session = useSession()
-const items = ref<WorkbenchSummary[]>([])
+const rows = ref<BoundWorkbenchRow[]>([])
 const loading = ref(true)
 const error = ref('')
 const loadedOnce = ref(false)
+const currentId = ref(currentBinding()?.id ?? '')
 
 const greeting = computed(() => {
   const hour = new Date().getHours()
@@ -36,25 +41,7 @@ const initial = computed(() => {
   return name.slice(0, 1).toUpperCase()
 })
 
-const onlineCount = computed(() => items.value.filter((item) => isOnline(item)).length)
-
-/**
- * 当前配对的这台机器以本机网关为准：手机能不能用它，取决于网关和桌面 bridge，
- * 而不是控制面最后一次心跳。其余工作台仍按控制面的心跳时间展示。
- */
-const link = ref<WorkbenchConnection | null>(null)
-const pairedId = ref(loadPairing()?.workbenchId ?? '')
-// 列表只来自网关时（控制面还没登记这台机器），卡片动作显示「使用中」而不是「配对」。
-const localOnly = ref(false)
-
-function isOnline(item: WorkbenchSummary): boolean {
-  if (item.id === pairedId.value && link.value !== null) return link.value.online
-  return item.online
-}
-
-async function refreshLink(): Promise<void> {
-  link.value = await checkWorkbenchConnection()
-}
+const onlineCount = computed(() => rows.value.filter((row) => row.online).length)
 
 // 备注存在本地存储里，不是响应式数据；保存后 +1 让卡片名称重新计算一次。
 const aliasTick = ref(0)
@@ -63,25 +50,24 @@ const aliasTick = ref(0)
 const editingId = ref('')
 const aliasDraft = ref('')
 
-function label(item: WorkbenchSummary): string {
+function label(row: BoundWorkbenchRow): string {
   void aliasTick.value
-  return workbenchLabel(item.id, item.name)
+  return workbenchLabel(row.binding.id, row.binding.name, currentId.value)
 }
 
-function isEditing(item: WorkbenchSummary): boolean {
-  return editingId.value === item.id
+function isEditing(row: BoundWorkbenchRow): boolean {
+  return editingId.value === row.binding.id
 }
 
 /** 状态行拼成一整段文本：<text> 里再嵌 <text> 时 app-plus 会换行，拆行后单行省略失效。 */
-function metaText(item: WorkbenchSummary): string {
-  if (isOnline(item)) return '正在运行'
-  if (item.id === pairedId.value && link.value !== null) return '本机网关未连接'
-  return `上次在线 ${relativeTime(item.lastSeenAt)}`
+function metaText(row: BoundWorkbenchRow): string {
+  if (row.online) return '正在运行'
+  return row.error || '没有响应'
 }
 
-function openRename(item: WorkbenchSummary): void {
-  editingId.value = item.id
-  aliasDraft.value = getWorkbenchAlias([item.id, item.name])
+function openRename(row: BoundWorkbenchRow): void {
+  editingId.value = row.binding.id
+  aliasDraft.value = getWorkbenchAlias([row.binding.id, row.binding.name])
 }
 
 function cancelRename(): void {
@@ -89,14 +75,14 @@ function cancelRename(): void {
   aliasDraft.value = ''
 }
 
-function saveRename(item: WorkbenchSummary | null): void {
-  if (!item) return
-  setWorkbenchAlias([item.id, item.name], aliasDraft.value)
+function saveRename(row: BoundWorkbenchRow | null): void {
+  if (!row) return
+  setWorkbenchAlias([row.binding.id, row.binding.name], aliasDraft.value)
   aliasTick.value += 1
   cancelRename()
 }
 
-const editing = computed(() => items.value.find((item) => item.id === editingId.value) ?? null)
+const editing = computed(() => rows.value.find((row) => isEditing(row)) ?? null)
 
 // 新增工作台只认电脑端显示的 6 位配对码：手机不必先在列表里找到那台机器，
 // 控制面会在账号名下的待确认配对里按码匹配。
@@ -133,26 +119,40 @@ async function submitAdd(): Promise<void> {
   addBusy.value = true
   addError.value = ''
   try {
+    const deviceName = deviceDraft.value.trim()
     const paired = await confirmPairingByCode({
       code: codeDraft.value,
-      deviceName: deviceDraft.value.trim(),
+      deviceName,
       devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
     })
-    savePairing({
-      deviceId: paired.device.id,
-      deviceName: paired.device.name,
-      workbenchId: paired.workbench.id,
-      workbenchName: paired.workbench.name,
+    const gatewayUrl = paired.workbench.gatewayUrl
+    if (!gatewayUrl) {
+      addError.value = '这台工作台还没有上报网关地址，先确认电脑端在线并开启手机远程'
+      return
+    }
+    // 配对凭证只有 2 分钟有效期，拿到后立刻换成网关的长期设备令牌。
+    const grant = await exchangeDeviceToken({
+      gatewayUrl,
+      pairingGrant: paired.pairingGrant,
+      deviceName,
+    })
+    upsertBinding({
+      id: paired.workbench.id,
+      name: paired.workbench.name,
+      gatewayUrl,
+      deviceToken: grant.deviceToken,
+      deviceId: grant.deviceId,
       pairedAt: new Date().toISOString(),
     })
-    pairedId.value = paired.workbench.id
+    currentId.value = paired.workbench.id
     adding.value = false
-    uni.showToast({ title: '已添加工作台', icon: 'none' })
-    // 落点和卡片上的「配对」保持一致：配对完直接进会话列表。
+    uni.showToast({ title: '已绑定工作台', icon: 'none' })
     uni.reLaunch({ url: '/pages/sessions/index' })
   } catch (value) {
     addError.value =
-      value instanceof ApiError || value instanceof Error ? value.message : '添加失败，请稍后再试'
+      value instanceof ApiError || value instanceof Error
+        ? value.message
+        : describeConnectionError(value)
   } finally {
     addBusy.value = false
   }
@@ -166,46 +166,21 @@ async function load(): Promise<void> {
   error.value = ''
   if (!loadedOnce.value) loading.value = true
   try {
-    const [result] = await Promise.all([listWorkbenchesWithGateway(), refreshLink()])
-    items.value = result.items
-    localOnly.value = result.localOnly
+    rows.value = await listBoundWorkbenches()
+    currentId.value = currentBinding()?.id ?? ''
     loadedOnce.value = true
   } catch (value) {
-    if (value instanceof ApiError && value.statusCode === 401) {
-      uni.reLaunch({ url: '/pages/login/index' })
-      return
-    }
-    error.value =
-      value instanceof Error ? value.message : '无法获取工作台列表，请检查网络后重试'
+    error.value = value instanceof Error ? value.message : '读取工作台失败，请稍后重试'
   } finally {
     loading.value = false
   }
 }
 
-function openPair(item: WorkbenchSummary): void {
-  // uni 路由会对整串 URL 再做一次 encodeURI，这里不能提前 encodeURIComponent，
-  // 否则中文名会被二次编码（H5 地址栏出现 %25E6…），App 端解析也会不一致。
-  uni.navigateTo({
-    url: `/pages/pair/index?workbenchId=${item.id}&name=${item.name}`,
-  })
-}
-
-function isPaired(item: WorkbenchSummary): boolean {
-  return item.id === (loadPairing()?.workbenchId ?? '')
-}
-
-function openWorkbench(item: WorkbenchSummary): void {
-  // 本机这一条就是当前在用的机器，点它直接回会话，不需要再配对。
-  if (localOnly.value) {
-    uni.reLaunch({ url: '/pages/sessions/index' })
-    return
-  }
-  // 已配对的工作台直接进入会话列表（这是用户真正要用的入口），未配对才去配对。
-  if (isPaired(item)) {
-    uni.reLaunch({ url: '/pages/sessions/index' })
-    return
-  }
-  openPair(item)
+function openWorkbench(row: BoundWorkbenchRow): void {
+  // 点哪台就切到哪台：手机同一时刻只跟一个工作台通信，切过去再回会话列表。
+  setCurrentBinding(row.binding.id)
+  currentId.value = row.binding.id
+  uni.reLaunch({ url: '/pages/sessions/index' })
 }
 
 function openProfile(): void {
@@ -253,7 +228,7 @@ onPullDownRefresh(async () => {
         <button class="btn btn-ghost state-btn" @tap="load">重试</button>
       </view>
 
-      <view v-else-if="items.length === 0" class="state-block">
+      <view v-else-if="rows.length === 0" class="state-block">
         <view class="empty-illustration">
           <view class="empty-screen">
             <view class="empty-line" />
@@ -262,42 +237,42 @@ onPullDownRefresh(async () => {
           <view class="empty-stand" />
         </view>
         <text class="state-title">还没有工作台</text>
-        <text class="state-text">在电脑端登录同一账号并开启手机远程，再用配对码添加。</text>
+        <text class="state-text">在电脑端「设置 → 手机远程」生成配对码，再用这里的加号添加。</text>
         <button class="btn btn-primary state-btn" @tap="openAdd">添加工作台</button>
       </view>
 
       <view v-else class="list">
         <view class="list-head">
           <text class="section-title">全部工作台</text>
-          <text class="section-count">{{ onlineCount }} / {{ items.length }} 在线</text>
+          <text class="section-count">{{ onlineCount }} / {{ rows.length }} 在线</text>
         </view>
         <view
-          v-for="item in items"
-          :key="item.id"
+          v-for="row in rows"
+          :key="row.binding.id"
           class="card wb-card"
           hover-class="wb-card-press"
-          @tap="openWorkbench(item)"
+          @tap="openWorkbench(row)"
         >
           <view class="wb-icon"><AppIcon name="monitor" :size="24" tone="green" /></view>
           <view class="wb-main">
-            <text class="wb-name">{{ label(item) }}</text>
+            <text class="wb-name">{{ label(row) }}</text>
             <view class="wb-meta-row">
-              <text class="wb-meta">{{ metaText(item) }}</text>
-              <view class="pill" :class="isOnline(item) ? 'pill-green' : 'pill-grey'">
-                <view class="dot" :class="isOnline(item) ? 'dot-online' : 'dot-offline'" />
-                {{ isOnline(item) ? '在线' : '离线' }}
+              <text class="wb-meta">{{ metaText(row) }}</text>
+              <view class="pill" :class="row.online ? 'pill-green' : 'pill-grey'">
+                <view class="dot" :class="row.online ? 'dot-online' : 'dot-offline'" />
+                {{ row.online ? '在线' : '离线' }}
               </view>
             </view>
           </view>
-          <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="openRename(item)">
+          <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="openRename(row)">
             <AppIcon name="edit" :size="16" tone="muted" />
           </view>
           <view class="wb-action">
-            <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) || localOnly }">
-              {{ localOnly ? '使用中' : isPaired(item) ? '已配对' : '配对' }}
+            <text class="wb-action-text" :class="{ 'is-paired': row.binding.id === currentId }">
+              {{ row.binding.id === currentId ? '使用中' : '切换' }}
             </text>
             <AppIcon
-              v-if="!localOnly && !isPaired(item)"
+              v-if="row.binding.id !== currentId"
               name="chevron-right"
               :size="16"
               tone="faint"
