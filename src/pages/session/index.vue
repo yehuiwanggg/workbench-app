@@ -5,13 +5,18 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
+import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import {
   cancelGatewaySession,
   getGatewayHealth,
+  getGatewayPermissionCatalog,
   getGatewaySessionState,
+  listGatewayModels,
   listGatewaySessions,
   promptGatewaySession,
   readGatewayTimeline,
+  selectGatewaySessionModel,
+  setGatewaySessionPermission,
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import { loadPairing } from '@/services/device-identity'
@@ -22,6 +27,25 @@ interface ChatItem {
   key: string
   role: 'user' | 'assistant' | 'note'
   text: string
+}
+
+/**
+ * 权限预置的中文名和一句话说明。DSH 目录给的是部署配置里的英文 name/description，
+ * 直接铺到手机界面上像一串配置项，这里按 value 换成用户能读的文案。
+ */
+const PERMISSION_LABELS: Record<string, string> = {
+  'read-only': '只读',
+  'workspace-write': '工作区写入',
+  'danger-full-access': '完全权限',
+  auto: '自动审查',
+  custom: '自定义',
+}
+
+const PERMISSION_DESCRIPTIONS: Record<string, string> = {
+  'read-only': '只能读文件和运行只读命令',
+  'workspace-write': '工作区内可写，越界操作需要审批',
+  'danger-full-access': '文件读写不受限制，也不再弹审批',
+  auto: '越界操作交给自动审查判断',
 }
 
 const session = useSession()
@@ -36,11 +60,31 @@ const sending = ref(false)
 const error = ref('')
 const anchor = ref('')
 
+const picker = ref<'' | 'model' | 'permission'>('')
+const modelOptions = ref<PickerOption[]>([])
+const permissionOptions = ref<PickerOption[]>([])
+const modelLabel = ref('默认模型')
+const permissionCurrent = ref('')
+const permissionDefault = ref<string | null>(null)
+const currentModel = ref<{ provider: string; model: string } | null>(null)
+
+const permissionLabel = computed(() => {
+  if (permissionCurrent.value === '') return '默认权限'
+  // chip 必须和下拉里的名字一致，否则用户在两个地方看到两个叫法。
+  const loaded = permissionOptions.value.find((item) => item.value === permissionCurrent.value)
+  return loaded?.label ?? PERMISSION_LABELS[permissionCurrent.value] ?? permissionCurrent.value
+})
+
+const pickerOptions = computed(() => (picker.value === 'model' ? modelOptions.value : permissionOptions.value))
+const pickerCurrent = computed(() => {
+  if (picker.value === 'permission') return permissionCurrent.value
+  const model = currentModel.value
+  return model === null ? '' : `${model.provider}\u0000${model.model}`
+})
+
 let loaded = false
 let polling = false
 let pollTimer: ReturnType<typeof setInterval> | null = null
-
-const model = computed(() => 'DeepSeek V4')
 
 onLoad((query) => {
   const raw = query as Record<string, string | undefined> | undefined
@@ -110,10 +154,14 @@ async function load(): Promise<void> {
       health.workbench.name,
       loadPairing()?.workbenchId ?? '',
     )} · ${projectName(summary?.cwd || '')}`
+      currentModel.value = summary?.model ?? null
+      permissionCurrent.value = summary?.permission ?? ''
+      refreshModelLabel()
     }
     loaded = true
     await scrollToBottom()
     startPolling()
+    void loadCatalogs()
   } catch (cause) {
     error.value = cause instanceof Error ? cause.message : '读取会话失败'
   } finally {
@@ -150,6 +198,118 @@ function stopPolling(): void {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
+  }
+}
+
+function toast(titleText: string): void {
+  uni.showToast({ title: titleText, icon: 'none' })
+}
+
+function refreshModelLabel(): void {
+  const model = currentModel.value
+  if (model === null) {
+    modelLabel.value = '默认模型'
+    return
+  }
+  const found = modelOptions.value.find((item) => item.value === `${model.provider}\u0000${model.model}`)
+  modelLabel.value = found ? found.label : model.model
+}
+
+/**
+ * 目录一次取回缓存住：模型目录会走一次上游探测，权限目录跟着插件挂载变化，
+ * 都不适合在每次开下拉时现拉。
+ */
+async function loadCatalogs(): Promise<void> {
+  const tasks: Array<Promise<unknown>> = []
+  if (modelOptions.value.length === 0) {
+    tasks.push(listGatewayModels().then((models) => {
+      modelOptions.value = models.map((item) => ({
+        value: `${item.provider}\u0000${item.model}`,
+        label: item.name,
+        // 模型按 provider 分组，组标题显示一次，避免每行都重复一遍 provider 名。
+        ...(item.providerName ? { group: item.providerName } : {}),
+      }))
+      refreshModelLabel()
+    }).catch(() => {
+      // 模型目录拉不到不影响聊天，打开下拉时会再试一次。
+    }))
+  }
+  if (permissionOptions.value.length === 0) {
+    tasks.push(getGatewayPermissionCatalog().then((catalog) => {
+      permissionDefault.value = catalog.defaultPreset
+      permissionOptions.value = catalog.options.map((option) => ({
+        value: option.value,
+        label: PERMISSION_LABELS[option.value] ?? option.name,
+        ...(PERMISSION_DESCRIPTIONS[option.value] ? { description: PERMISSION_DESCRIPTIONS[option.value] } : {}),
+      }))
+    }).catch(() => {
+      // 权限插件没挂载时目录为空，下拉里会显示空提示。
+    }))
+  }
+  await Promise.all(tasks)
+}
+
+async function openPicker(kind: 'model' | 'permission'): Promise<void> {
+  picker.value = kind
+  const empty = kind === 'model' ? modelOptions.value.length === 0 : permissionOptions.value.length === 0
+  if (empty) await loadCatalogs()
+}
+
+function closePicker(): void {
+  picker.value = ''
+}
+
+async function chooseOption(value: string): Promise<void> {
+  if (picker.value === 'model') {
+    await applyModel(value)
+    return
+  }
+  if (picker.value === 'permission') {
+    await applyPermission(value)
+  }
+}
+
+async function applyModel(value: string): Promise<void> {
+  const [provider, model] = value.split('\u0000')
+  if (!provider || !model) return
+  picker.value = ''
+  try {
+    const result = await selectGatewaySessionModel(sessionId.value, { provider, model })
+    currentModel.value = { provider: result.selected.provider, model: result.selected.model }
+    refreshModelLabel()
+  } catch (cause) {
+    toast(cause instanceof Error ? cause.message : '切换模型失败')
+  }
+}
+
+/**
+ * 手机端权限和桌面完全同源：写进会话的权限事件，桌面端立刻读到同一份。
+ * 完全权限和自动审查会放宽沙箱与审批，动手前必须让用户再确认一次。
+ */
+async function applyPermission(value: string): Promise<void> {
+  picker.value = ''
+  if (value === permissionCurrent.value) return
+  if (value === 'danger-full-access' || value === 'auto') {
+    const confirmed = await new Promise<boolean>((resolve) => {
+      uni.showModal({
+        title: value === 'auto' ? '切换到自动审查？' : '切换到完全权限？',
+        content: value === 'auto'
+          ? '越界操作改由自动审查判断，不再逐条询问你。'
+          : '本机文件读写不再受沙箱限制，危险操作也不再逐条审批。',
+        confirmText: '切换',
+        cancelText: '取消',
+        confirmColor: '#b8433d',
+        success: (result) => resolve(result.confirm),
+        fail: () => resolve(false),
+      })
+    })
+    if (!confirmed) return
+  }
+  try {
+    const result = await setGatewaySessionPermission(sessionId.value, value)
+    permissionCurrent.value = result.current
+  } catch (cause) {
+    toast(cause instanceof Error ? cause.message : '切换权限失败')
   }
 }
 
@@ -242,7 +402,7 @@ function more(): void {
             <view class="cw-assistant-mark">
               <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="green" />
             </view>
-            <text>{{ model }}</text>
+            <text>{{ modelLabel }}</text>
           </view>
           <text class="cw-assistant-text">{{ item.text }}</text>
         </view>
@@ -251,6 +411,23 @@ function more(): void {
       <view id="chat-bottom" style="height: 2rpx" />
     </scroll-view>
 
-    <ChatComposer :running="running || sending" :model="model" @send="send" @stop="stop" />
+    <ChatComposer
+      :running="running || sending"
+      :model="modelLabel"
+      :permission="permissionLabel"
+      @send="send"
+      @stop="stop"
+      @pick-model="openPicker('model')"
+      @pick-permission="openPicker('permission')"
+    />
+
+    <ChatPicker
+      :visible="picker !== ''"
+      :title="picker === 'model' ? '选择模型' : '权限模式'"
+      :options="pickerOptions"
+      :current="pickerCurrent"
+      @close="closePicker"
+      @select="chooseOption"
+    />
   </view>
 </template>

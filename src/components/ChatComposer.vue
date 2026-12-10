@@ -6,11 +6,14 @@ const props = defineProps<{
   running?: boolean
   placeholder?: string
   model?: string
+  permission?: string
 }>()
 
 const emit = defineEmits<{
   send: [text: string]
   stop: []
+  pickModel: []
+  pickPermission: []
 }>()
 
 const draft = ref('')
@@ -23,10 +26,6 @@ function send(): void {
   if (!value || props.running) return
   emit('send', value)
   draft.value = ''
-}
-
-function openSettings(): void {
-  uni.navigateTo({ url: '/pages/run-settings/index' })
 }
 
 function toast(title: string): void {
@@ -71,13 +70,13 @@ function toast(title: string): void {
         <view class="cw-add" role="button" aria-label="添加附件" @tap="toast('添加附件')">
           <AppIcon name="plus" :size="15" :stroke-width="2.2" tone="ink2" />
         </view>
-        <view class="cw-chip" role="button" @tap="openSettings">
-          <text>默认权限</text>
+        <view class="cw-chip" role="button" aria-label="选择权限" @tap="emit('pickPermission')">
+          <text>{{ permission || '默认权限' }}</text>
           <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
         </view>
         <view class="cw-toolbar-right">
-          <view class="cw-chip" role="button" @tap="toast(`模型：${model || 'DeepSeek V4'}`)">
-            <text>{{ model === 'DeepSeek V4' ? 'V4' : model || 'V4' }}</text>
+          <view class="cw-chip" role="button" aria-label="选择模型" @tap="emit('pickModel')">
+            <text>{{ model || '默认模型' }}</text>
             <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
           </view>
         </view>

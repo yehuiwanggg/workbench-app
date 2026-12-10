@@ -22,6 +22,20 @@ export interface GatewaySession {
   blank: boolean
   updatedAt: number
   model: { provider: string; model: string } | null
+  permission?: string | null
+}
+
+export interface GatewayModelOption {
+  provider: string
+  providerName: string
+  model: string
+  name: string
+}
+
+export interface GatewayPermissionOption {
+  value: string
+  name: string
+  description?: string
 }
 
 export interface GatewayTimelineItem {
@@ -138,4 +152,62 @@ export function promptGatewaySession(sessionId: string, text: string): Promise<{
 
 export function cancelGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean }> {
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/cancel`, method: 'POST' })
+}
+
+/** 模型的展示名以 DSH 目录为准；这里把分组摊平成手机端一列可选模型。 */
+export async function listGatewayModels(): Promise<GatewayModelOption[]> {
+  const result = await request<{
+    ok: boolean
+    catalog?: {
+      groups: Array<{ id: string; name: string; models: Array<{ id: string; name: string }> }>
+    }
+  }>({ path: '/models' })
+  const groups = result.catalog?.groups ?? []
+  const options: GatewayModelOption[] = []
+  groups.forEach((group) => {
+    group.models.forEach((model) => {
+      options.push({
+        provider: group.id,
+        providerName: group.name,
+        model: model.id,
+        name: model.name || model.id,
+      })
+    })
+  })
+  return options
+}
+
+export async function getGatewayPermissionCatalog(): Promise<{
+  options: GatewayPermissionOption[]
+  defaultPreset: string | null
+}> {
+  const result = await request<{ ok: boolean; options?: GatewayPermissionOption[]; defaultPreset?: string | null }>({
+    path: '/permission-presets',
+  })
+  return {
+    options: Array.isArray(result.options) ? result.options : [],
+    defaultPreset: typeof result.defaultPreset === 'string' ? result.defaultPreset : null,
+  }
+}
+
+export function setGatewaySessionPermission(sessionId: string, preset: string): Promise<{
+  ok: boolean
+  current: string
+}> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/permission`,
+    method: 'POST',
+    body: { preset },
+  })
+}
+
+export function selectGatewaySessionModel(
+  sessionId: string,
+  selection: { provider: string; model: string; reasoningEffort?: string },
+): Promise<{ ok: boolean; selected: { provider: string; model: string; reasoningEffort?: string } }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/model`,
+    method: 'POST',
+    body: selection,
+  })
 }
