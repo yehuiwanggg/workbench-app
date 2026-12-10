@@ -17,6 +17,14 @@
         },
         "modules" : {},
         "distribute" : {
+            "icons" : {
+                "android" : {
+                    "hdpi" : "static/app-icons/icon-72.png",
+                    "xhdpi" : "static/app-icons/icon-96.png",
+                    "xxhdpi" : "static/app-icons/icon-144.png",
+                    "xxxhdpi" : "static/app-icons/icon-192.png"
+                }
+            },
             "android" : {
                 "usesCleartextTraffic" : true,
                 "permissions" : [
