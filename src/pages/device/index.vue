@@ -23,10 +23,10 @@ type DeviceRow = DeviceItem & { alias: string; raw: string }
 
 const session = useSession()
 const selectedId = ref('')
-const rawItems = ref<DeviceItem[]>([
-  { id: 'demo-1', name: '公司电脑', online: true, meta: '在线 · 2 分钟前', icon: 'monitor' },
-  { id: 'demo-2', name: '家里 MacBook', online: false, meta: '2 小时前在线', icon: 'laptop' },
-])
+// 这里只展示控制面返回的真实工作台；列表为空不是错误，按空态处理，不再拿原型样例兜底。
+const rawItems = ref<DeviceItem[]>([])
+const loading = ref(true)
+const error = ref('')
 
 // 备注存在本地存储里，不是响应式数据；改完后 +1 让列表重新计算一次。
 const aliasVersion = ref(0)
@@ -47,16 +47,16 @@ function normalizeSelection(): void {
   }
 }
 
-onShow(async () => {
+async function load(): Promise<void> {
   if (!session.signedIn) {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
   selectedId.value = loadPairing()?.workbenchId ?? ''
-  normalizeSelection()
+  loading.value = true
+  error.value = ''
   try {
     const list = await listWorkbenches()
-    if (!list.length) return
     rawItems.value = list.map((item: WorkbenchSummary): DeviceItem => ({
       id: item.id,
       name: item.name,
@@ -68,9 +68,19 @@ onShow(async () => {
       icon: 'monitor',
     }))
     normalizeSelection()
-  } catch {
-    // 页面阶段先用原型样例兜底，后续接会话/项目接口时再替换。
+  } catch (value) {
+    error.value = value instanceof Error ? value.message : '无法获取工作台列表，请检查网络后重试'
+  } finally {
+    loading.value = false
   }
+}
+
+function reload(): void {
+  void load()
+}
+
+onShow(() => {
+  void load()
 })
 
 function back(): void {
@@ -118,29 +128,44 @@ function addDevice(): void {
         </view>
       </view>
 
-      <view
-        v-for="item in items"
-        :key="item.id"
-        class="pw-device-card"
-        :class="{ 'is-current': selectedId === item.id }"
-        role="button"
-        @tap="select(item)"
-      >
-        <view class="pw-device-icon"><AppIcon :name="item.icon" :size="24" tone="green" /></view>
-        <view class="pw-device-copy">
-          <text class="pw-name">{{ item.name }}</text>
-          <view class="pw-meta-row">
-            <text class="pw-meta">{{ item.meta }}</text>
-            <text v-if="item.alias" class="pw-raw">{{ item.raw }}</text>
+      <view v-if="loading" class="device-state">
+        <text class="pw-meta">正在读取工作台…</text>
+      </view>
+      <view v-else-if="error" class="device-state">
+        <text class="pw-meta">{{ error }}</text>
+        <view class="pw-btn is-ghost is-block" style="margin-top: 24rpx" role="button" @tap="reload">
+          重试
+        </view>
+      </view>
+      <view v-else-if="items.length === 0" class="device-state">
+        <text class="device-empty-title">还没有工作台</text>
+        <text class="pw-meta">在电脑端开启手机远程后，用配对码添加。</text>
+      </view>
+      <view v-else>
+        <view
+          v-for="item in items"
+          :key="item.id"
+          class="pw-device-card"
+          :class="{ 'is-current': selectedId === item.id }"
+          role="button"
+          @tap="select(item)"
+        >
+          <view class="pw-device-icon"><AppIcon :name="item.icon" :size="24" tone="green" /></view>
+          <view class="pw-device-copy">
+            <text class="pw-name">{{ item.name }}</text>
+            <view class="pw-meta-row">
+              <text class="pw-meta">{{ item.meta }}</text>
+              <text v-if="item.alias" class="pw-raw">{{ item.raw }}</text>
+            </view>
           </view>
+          <view class="pw-edit" role="button" aria-label="修改备注" @tap.stop="rename(item)">
+            <AppIcon name="edit" :size="18" tone="muted" />
+          </view>
+          <view v-if="selectedId === item.id" class="pw-check">
+            <AppIcon name="check" :size="14" :stroke-width="2.4" tone="white" />
+          </view>
+          <view v-else class="pw-offline-dot" :aria-label="item.online ? '在线' : '离线'" />
         </view>
-        <view class="pw-edit" role="button" aria-label="修改备注" @tap.stop="rename(item)">
-          <AppIcon name="edit" :size="18" tone="muted" />
-        </view>
-        <view v-if="selectedId === item.id" class="pw-check">
-          <AppIcon name="check" :size="14" :stroke-width="2.4" tone="white" />
-        </view>
-        <view v-else class="pw-offline-dot" :aria-label="item.online ? '在线' : '离线'" />
       </view>
 
       <view class="pw-btn is-ghost is-block" style="margin-top: 32rpx" role="button" @tap="addDevice">
@@ -152,6 +177,22 @@ function addDevice(): void {
 </template>
 
 <style scoped lang="scss">
+/* 空态、加载、出错共用一段：居中留白，避免列表只剩半截。 */
+.device-state {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  text-align: center;
+  gap: 16rpx;
+  padding: 120rpx 40rpx 0;
+}
+
+.device-empty-title {
+  font-size: 32rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
 /* 备注按钮只改名字，不触发整行选中，所以模板里必须 @tap.stop。 */
 .pw-edit {
   flex: none;

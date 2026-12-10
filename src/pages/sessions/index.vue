@@ -88,6 +88,13 @@ async function load(): Promise<void> {
   }
 }
 
+/** 网关护栏的 401 文案里带「令牌」，只有这种情况值得引导去填写。 */
+const tokenIssue = computed(() => error.value.includes('令牌'))
+
+function openProfile(): void {
+  uni.reLaunch({ url: '/pages/profile/index' })
+}
+
 async function newSession(): Promise<void> {
   if (busy.value) return
   // 离线时连不上网关，点了也只会在几秒后报错，直接拦住并说明原因。
@@ -194,6 +201,16 @@ function toast(title: string): void {
       <view v-else-if="error" class="cw-empty">
         <text>{{ error }}</text>
         <view class="pw-btn is-ghost is-block" style="margin-top: 24rpx" role="button" @tap="load">重试</view>
+        <!-- 令牌无效时重试没有意义，直接给到填写入口。 -->
+        <view
+          v-if="tokenIssue"
+          class="pw-btn is-ghost is-block"
+          style="margin-top: 16rpx"
+          role="button"
+          @tap="openProfile"
+        >
+          填写网关令牌
+        </view>
       </view>
       <view v-else-if="recent.length === 0" class="cw-empty">还没有会话</view>
       <view v-else class="pw-list-card">
