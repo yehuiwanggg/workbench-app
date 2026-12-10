@@ -3,7 +3,7 @@ import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
-import { listWorkbenches } from '@/api/workbenches'
+import { listWorkbenchesWithGateway } from '@/services/workbench-connection'
 import { loadPairing } from '@/services/device-identity'
 import { getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
@@ -27,6 +27,8 @@ const selectedId = ref('')
 const rawItems = ref<DeviceItem[]>([])
 const loading = ref(true)
 const error = ref('')
+// 列表只来自网关时，点这一条等于回到正在用的会话，不需要再配对。
+const localOnly = ref(false)
 
 // 备注存在本地存储里，不是响应式数据；改完后 +1 让列表重新计算一次。
 const aliasVersion = ref(0)
@@ -56,7 +58,9 @@ async function load(): Promise<void> {
   loading.value = true
   error.value = ''
   try {
-    const list = await listWorkbenches()
+    const result = await listWorkbenchesWithGateway()
+    const list = result.items
+    localOnly.value = result.localOnly
     rawItems.value = list.map((item: WorkbenchSummary): DeviceItem => ({
       id: item.id,
       name: item.name,
@@ -90,6 +94,10 @@ function back(): void {
 }
 
 function select(item: DeviceRow): void {
+  if (localOnly.value) {
+    uni.reLaunch({ url: '/pages/sessions/index' })
+    return
+  }
   selectedId.value = item.id
   uni.showToast({ title: `已切换到 ${item.name}`, icon: 'none' })
 }

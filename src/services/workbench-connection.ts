@@ -1,6 +1,8 @@
 import { getGatewayHealth } from '@/api/gateway'
+import { listWorkbenches } from '@/api/workbenches'
 import { loadPairing } from '@/services/device-identity'
 import { workbenchLabel } from '@/services/workbench-alias'
+import type { WorkbenchSummary } from '@/types/control-plane'
 
 export interface WorkbenchConnection {
   online: boolean
@@ -43,5 +45,34 @@ export async function checkWorkbenchConnection(): Promise<WorkbenchConnection> {
       name: '',
       error: cause instanceof Error ? cause.message : '无法连接本机工作台',
     }
+  }
+}
+export interface WorkbenchListResult {
+  items: WorkbenchSummary[]
+  /** true 表示列表里只有网关报上来的本机工作台，控制面还没登记过这台机器。 */
+  localOnly: boolean
+}
+
+/**
+ * 工作台列表的取数口径：控制面优先，控制面为空时补上网关报上来的本机工作台。
+ * 手机登录的可能是新部署的控制面，桌面还没在那边注册；这时候会话、项目都已经能用，
+ * 工作台页却显示「还没有工作台」，三处状态就对不上。
+ */
+export async function listWorkbenchesWithGateway(): Promise<WorkbenchListResult> {
+  const [remote, link] = await Promise.all([listWorkbenches(), checkWorkbenchConnection()])
+  if (remote.length > 0 || !link.id) return { items: remote, localOnly: false }
+  const now = new Date().toISOString()
+  return {
+    items: [
+      {
+        id: link.id,
+        name: link.name,
+        version: null,
+        online: link.online,
+        lastSeenAt: now,
+        createdAt: now,
+      },
+    ],
+    localOnly: true,
   }
 }

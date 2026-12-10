@@ -5,9 +5,13 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
-import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
+import { confirmPairingByCode } from '@/api/workbenches'
 import { detectDeviceName, loadOrCreateDeviceIdentity, loadPairing, savePairing } from '@/services/device-identity'
-import { checkWorkbenchConnection, type WorkbenchConnection } from '@/services/workbench-connection'
+import {
+  checkWorkbenchConnection,
+  listWorkbenchesWithGateway,
+  type WorkbenchConnection,
+} from '@/services/workbench-connection'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { workbenchLabel, getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
@@ -40,6 +44,8 @@ const onlineCount = computed(() => items.value.filter((item) => isOnline(item)).
  */
 const link = ref<WorkbenchConnection | null>(null)
 const pairedId = ref(loadPairing()?.workbenchId ?? '')
+// 列表只来自网关时（控制面还没登记这台机器），卡片动作显示「使用中」而不是「配对」。
+const localOnly = ref(false)
 
 function isOnline(item: WorkbenchSummary): boolean {
   if (item.id === pairedId.value && link.value !== null) return link.value.online
@@ -160,8 +166,9 @@ async function load(): Promise<void> {
   error.value = ''
   if (!loadedOnce.value) loading.value = true
   try {
-    const [list] = await Promise.all([listWorkbenches(), refreshLink()])
-    items.value = list
+    const [result] = await Promise.all([listWorkbenchesWithGateway(), refreshLink()])
+    items.value = result.items
+    localOnly.value = result.localOnly
     loadedOnce.value = true
   } catch (value) {
     if (value instanceof ApiError && value.statusCode === 401) {
@@ -188,6 +195,11 @@ function isPaired(item: WorkbenchSummary): boolean {
 }
 
 function openWorkbench(item: WorkbenchSummary): void {
+  // 本机这一条就是当前在用的机器，点它直接回会话，不需要再配对。
+  if (localOnly.value) {
+    uni.reLaunch({ url: '/pages/sessions/index' })
+    return
+  }
   // 已配对的工作台直接进入会话列表（这是用户真正要用的入口），未配对才去配对。
   if (isPaired(item)) {
     uni.reLaunch({ url: '/pages/sessions/index' })
@@ -281,10 +293,15 @@ onPullDownRefresh(async () => {
             <AppIcon name="edit" :size="16" tone="muted" />
           </view>
           <view class="wb-action">
-            <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) }">
-              {{ isPaired(item) ? '已配对' : '配对' }}
+            <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) || localOnly }">
+              {{ localOnly ? '使用中' : isPaired(item) ? '已配对' : '配对' }}
             </text>
-            <AppIcon v-if="!isPaired(item)" name="chevron-right" :size="16" tone="faint" />
+            <AppIcon
+              v-if="!localOnly && !isPaired(item)"
+              name="chevron-right"
+              :size="16"
+              tone="faint"
+            />
           </view>
         </view>
       </view>
