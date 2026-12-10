@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
+import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
@@ -146,6 +147,15 @@ function stopPolling(): void {
   }
 }
 
+/**
+ * 连续的多条 assistant 事件其实是同一轮回复被切成了多段，
+ * 只在第一段挂一次说话人标记，避免每条都重复头像和名字。
+ */
+function startsAssistantRun(index: number): boolean {
+  const prev = messages.value[index - 1]
+  return !prev || prev.role !== 'assistant'
+}
+
 async function scrollToBottom(): Promise<void> {
   anchor.value = ''
   await nextTick()
@@ -217,11 +227,17 @@ function more(): void {
     </view>
     <scroll-view v-else class="cw-scroll" scroll-y :scroll-into-view="anchor">
       <view v-if="messages.length === 0" class="cw-empty">还没有消息</view>
-      <template v-for="item in messages" :key="item.key">
+      <template v-for="(item, index) in messages" :key="item.key">
         <view v-if="item.role === 'user'" class="cw-user-row">
           <view class="cw-user-bubble">{{ item.text }}</view>
         </view>
         <view v-else-if="item.role === 'assistant'" class="cw-assistant">
+          <view v-if="startsAssistantRun(index)" class="cw-assistant-label">
+            <view class="cw-assistant-mark">
+              <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="green" />
+            </view>
+            <text>{{ model }}</text>
+          </view>
           <text class="cw-assistant-text">{{ item.text }}</text>
         </view>
         <view v-else class="cw-system-note">{{ item.text }}</view>

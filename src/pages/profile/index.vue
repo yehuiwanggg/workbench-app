@@ -162,12 +162,6 @@ function switchAccount(): void {
           <text class="pw-row-value">未加入</text>
           <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
-        <view class="pw-row" role="button" @tap="toast('外观：跟随系统')">
-          <view class="pw-row-icon"><AppIcon name="palette" :size="20" tone="green" /></view>
-          <view class="pw-row-main"><text class="pw-row-title">外观</text></view>
-          <text class="pw-row-value">跟随系统</text>
-          <AppIcon name="chevron-right" :size="16" tone="faint" />
-        </view>
         <view class="pw-row" role="button" @tap="openProjects">
           <view class="pw-row-icon"><AppIcon name="git" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">项目与 Git</text></view>
@@ -180,12 +174,14 @@ function switchAccount(): void {
           <text class="pw-row-value">0.1.0</text>
           <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
+        <view class="pw-row" role="button" @tap="switchAccount">
+          <view class="pw-row-icon"><AppIcon name="user" :size="20" tone="green" /></view>
+          <view class="pw-row-main"><text class="pw-row-title">切换账号</text></view>
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
+        </view>
       </view>
 
-      <view class="pw-settings-card" style="margin-top: 24rpx">
-        <view class="pw-row" role="button" @tap="switchAccount">
-          <view class="pw-row-main"><text class="pw-row-title" style="text-align: center">切换账号</text></view>
-        </view>
+      <view class="pw-settings-card" style="margin-top: 16rpx">
         <view class="pw-row pw-danger-row" role="button" @tap="confirmLogout">
           <text class="pw-row-title">退出登录</text>
         </view>

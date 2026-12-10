@@ -26,6 +26,20 @@ npm run check        # type-check + test + build:h5
 
 Android 打包需在 HBuilderX 中导入本目录，使用自定义基座或云打包；本机未安装 Android SDK，因此当前以 H5 完成联调。`npm run build:app` 只生成 App 资源，不产出 APK。
 
+### 真机调试（HBuilder 标准基座，秒级热更新）
+
+改动只涉及 `src/` 里的页面和组件时，不必重新打包 APK：把 `npm run build:app` 的产物直接推给已安装的 HBuilder 基座即可，约十秒看到效果。
+
+```bash
+npm run build:app
+adb push dist/build/app/. /sdcard/Android/data/io.dcloud.HBuilder/apps/HBuilder/www
+adb shell am force-stop io.dcloud.HBuilder
+adb shell am start -n io.dcloud.HBuilder/io.dcloud.PandoraEntry \
+  --es appid __UNI__99DA4AF --ez externalStorage true --ez needUpdateApp false --ez reload true
+```
+
+appid 取自 `src/manifest.json`。新增原生插件或改 `manifest.json` 的原生配置时，这条路径不适用，仍需自定义基座或云打包。
+
 ## 目录
 
 ```text
