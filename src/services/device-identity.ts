@@ -1,5 +1,7 @@
 import { p256 } from '@noble/curves/p256'
+import { numberToBytesBE } from '@noble/curves/utils'
 import type { DevicePublicKey } from '@/types/control-plane'
+import { secureRandomBytes } from '@/services/secure-random'
 
 const IDENTITY_KEY = 'workbench.device-identity.v1'
 const PAIRING_KEY = 'workbench.pairing.v1'
@@ -37,7 +39,10 @@ export function loadOrCreateDeviceIdentity(): DeviceIdentity {
   const cached = uni.getStorageSync(IDENTITY_KEY) as DeviceIdentity | ''
   if (cached && cached.publicKey && cached.privateKey) return cached
 
-  const privateKey = p256.utils.randomPrivateKey()
+  // 不能用 p256.utils.randomPrivateKey()：uni-app App 运行时没有 Web Crypto 会直接抛错。
+  // 先取 32 字节安全随机数交给 noble 归一到曲线阶内，再转回标准 32 字节私钥。
+  const scalar = p256.utils.normPrivateKeyToScalar(secureRandomBytes(32))
+  const privateKey = numberToBytesBE(scalar, 32)
   const uncompressed = p256.getPublicKey(privateKey, false)
   const identity: DeviceIdentity = {
     privateKey: toBase64Url(privateKey),
