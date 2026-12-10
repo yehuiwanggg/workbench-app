@@ -7,6 +7,7 @@ import { ApiError } from '@/api/http'
 import { listWorkbenches } from '@/api/workbenches'
 import { loadPairing } from '@/services/device-identity'
 import type { WorkbenchSummary } from '@/types/control-plane'
+import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 import { useSession } from '@/stores/session'
 
@@ -141,7 +142,7 @@ onPullDownRefresh(async () => {
           <view class="wb-icon"><AppIcon name="monitor" :size="24" tone="green" /></view>
           <view class="wb-main">
             <view class="wb-title-row">
-              <text class="wb-name">{{ item.name }}</text>
+              <text class="wb-name">{{ workbenchLabel(item.id, item.name) }}</text>
               <view class="pill" :class="item.online ? 'pill-green' : 'pill-grey'">
                 <view class="dot" :class="item.online ? 'dot-online' : 'dot-offline'" />
                 {{ item.online ? '在线' : '离线' }}

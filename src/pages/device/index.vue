@@ -1,10 +1,11 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import { listWorkbenches } from '@/api/workbenches'
 import { loadPairing } from '@/services/device-identity'
+import { getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 import { useSession } from '@/stores/session'
 import type { WorkbenchSummary } from '@/types/control-plane'
@@ -17,12 +18,26 @@ interface DeviceItem {
   icon: string
 }
 
+/** 列表展示用的行：raw 永远是机器名，name 有备注时换成备注。 */
+type DeviceRow = DeviceItem & { alias: string; raw: string }
+
 const session = useSession()
 const selectedId = ref('')
-const items = ref<DeviceItem[]>([
-  { id: 'demo-1', name: '公司电脑', online: true, meta: '在线 · 2 分钟前 · 2 个项目', icon: 'monitor' },
-  { id: 'demo-2', name: '家里 MacBook', online: false, meta: '2 小时前在线 · 1 个项目', icon: 'laptop' },
+const rawItems = ref<DeviceItem[]>([
+  { id: 'demo-1', name: '公司电脑', online: true, meta: '在线 · 2 分钟前', icon: 'monitor' },
+  { id: 'demo-2', name: '家里 MacBook', online: false, meta: '2 小时前在线', icon: 'laptop' },
 ])
+
+// 备注存在本地存储里，不是响应式数据；改完后 +1 让列表重新计算一次。
+const aliasVersion = ref(0)
+
+const items = computed<DeviceRow[]>(() => {
+  void aliasVersion.value
+  return rawItems.value.map((item) => {
+    const alias = getWorkbenchAlias(item.id)
+    return { ...item, alias, raw: item.name, name: alias || item.name }
+  })
+})
 
 function normalizeSelection(): void {
   // 配对记录可能属于另一台工作台，列表刷新后要重新落到当前可用项，避免所有行都显示未选中圆点。
@@ -41,13 +56,14 @@ onShow(async () => {
   try {
     const list = await listWorkbenches()
     if (!list.length) return
-    items.value = list.map((item: WorkbenchSummary): DeviceItem => ({
+    rawItems.value = list.map((item: WorkbenchSummary): DeviceItem => ({
       id: item.id,
       name: item.name,
       online: item.online,
+      // 设备接口没有项目数，先不展示假数据；接上项目统计后再补。
       meta: item.online
-        ? `在线 · ${relativeTime(item.lastSeenAt)} · 0 个项目`
-        : `${relativeTime(item.lastSeenAt)}在线 · 0 个项目`,
+        ? `在线 · ${relativeTime(item.lastSeenAt)}`
+        : `${relativeTime(item.lastSeenAt)}在线`,
       icon: 'monitor',
     }))
     normalizeSelection()
@@ -62,9 +78,24 @@ function back(): void {
   })
 }
 
-function select(item: DeviceItem): void {
+function select(item: DeviceRow): void {
   selectedId.value = item.id
   uni.showToast({ title: `已切换到 ${item.name}`, icon: 'none' })
+}
+
+function rename(item: DeviceRow): void {
+  uni.showModal({
+    title: '工作台备注',
+    editable: true,
+    placeholderText: '例如 我的台式机',
+    content: item.alias,
+    confirmText: '保存',
+    success: (res) => {
+      if (!res.confirm) return
+      setWorkbenchAlias(item.id, res.content ?? '')
+      aliasVersion.value += 1
+    },
+  })
 }
 
 function addDevice(): void {
@@ -97,7 +128,13 @@ function addDevice(): void {
         <view class="pw-device-icon"><AppIcon :name="item.icon" :size="24" tone="green" /></view>
         <view class="pw-device-copy">
           <text class="pw-name">{{ item.name }}</text>
-          <text class="pw-meta">{{ item.meta }}</text>
+          <view class="pw-meta-row">
+            <text class="pw-meta">{{ item.meta }}</text>
+            <text v-if="item.alias" class="pw-raw">{{ item.raw }}</text>
+          </view>
+        </view>
+        <view class="pw-edit" role="button" aria-label="修改备注" @tap.stop="rename(item)">
+          <AppIcon name="edit" :size="18" tone="muted" />
         </view>
         <view v-if="selectedId === item.id" class="pw-check">
           <AppIcon name="check" :size="14" :stroke-width="2.4" tone="white" />
@@ -112,3 +149,46 @@ function addDevice(): void {
     </view>
   </view>
 </template>
+
+<style scoped lang="scss">
+/* 备注按钮只改名字，不触发整行选中，所以模板里必须 @tap.stop。 */
+.pw-edit {
+  flex: none;
+  width: 64rpx;
+  height: 64rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  background: var(--surface-2);
+}
+
+.pw-device-card .pw-name {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+/* 状态和机器名各占一段：机器名太长时自己省略，不能把「在线 · 刚刚」挤成半个字换行。 */
+.pw-meta-row {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  margin-top: 6rpx;
+  min-width: 0;
+}
+
+.pw-meta-row .pw-meta {
+  margin: 0;
+  flex: none;
+}
+
+.pw-raw {
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-size: 24rpx;
+  color: var(--faint);
+}
+</style>

@@ -11,6 +11,7 @@ import {
   type GatewaySession,
 } from '@/api/gateway'
 import { useSession } from '@/stores/session'
+import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 
 const session = useSession()
@@ -78,7 +79,7 @@ async function load(): Promise<void> {
   try {
     const [health, list] = await Promise.all([getGatewayHealth(), listGatewaySessions()])
     connected.value = health.bridge.available
-    workbenchName.value = health.workbench.name || '本机工作台'
+    workbenchName.value = workbenchLabel(health.workbench.id, health.workbench.name)
     sessions.value = list
   } catch (cause) {
     connected.value = false
