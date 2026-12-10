@@ -34,7 +34,8 @@ const aliasVersion = ref(0)
 const items = computed<DeviceRow[]>(() => {
   void aliasVersion.value
   return rawItems.value.map((item) => {
-    const alias = getWorkbenchAlias(item.id)
+    // 备注同时按服务端 id 和机器名存，两个键任一命中都算同一台机器。
+    const alias = getWorkbenchAlias([item.id, item.name])
     return { ...item, alias, raw: item.name, name: alias || item.name }
   })
 })
@@ -92,7 +93,7 @@ function rename(item: DeviceRow): void {
     confirmText: '保存',
     success: (res) => {
       if (!res.confirm) return
-      setWorkbenchAlias(item.id, res.content ?? '')
+      setWorkbenchAlias([item.id, item.raw], res.content ?? '')
       aliasVersion.value += 1
     },
   })

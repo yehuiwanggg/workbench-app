@@ -34,9 +34,12 @@ Android 打包需在 HBuilderX 中导入本目录，使用自定义基座或云�
 npm run build:app
 adb push dist/build/app/. /sdcard/Android/data/io.dcloud.HBuilder/apps/HBuilder/www
 adb shell am force-stop io.dcloud.HBuilder
+sleep 2
 adb shell am start -n io.dcloud.HBuilder/io.dcloud.PandoraEntry \
   --es appid __UNI__99DA4AF --ez externalStorage true --ez needUpdateApp false --ez reload true
 ```
+
+`am force-stop` 后要等进程真正退出再 `am start`；两个命令连着执行时，启动意图可能被尚未退干净的旧进程接住，页面还是上一版资源，看起来像「改了没生效」。
 
 appid 取自 `src/manifest.json`。新增原生插件或改 `manifest.json` 的原生配置时，这条路径不适用，仍需自定义基座或云打包。
 
@@ -48,7 +51,7 @@ src/
   components/  AppIcon、AppStatusBar、AppTabbar、ChatHeader、ChatComposer
   api/         控制面请求层（http/auth/workbenches）
   stores/      session 会话状态
-  services/    token-store、device-identity（P-256 密钥对）
+  services/    token-store、device-identity（P-256 密钥对）、workbench-alias（本机备注）
   types/       控制面 DTO
   utils/       时间格式化等纯函数
   styles/      app/mobile/chat 三套全局样式与设计令牌

@@ -5,6 +5,8 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
+import { loadPairing } from '@/services/device-identity'
+import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 
 interface ProjectItem {
@@ -51,7 +53,11 @@ async function load(): Promise<void> {
   try {
     const [health, list] = await Promise.all([getGatewayHealth(), listGatewaySessions()])
     connected.value = health.bridge.available
-    workbenchName.value = health.workbench.name || '本机工作台'
+    workbenchName.value = workbenchLabel(
+      health.workbench.id,
+      health.workbench.name,
+      loadPairing()?.workbenchId ?? '',
+    )
     sessions.value = list
   } catch (cause) {
     connected.value = false

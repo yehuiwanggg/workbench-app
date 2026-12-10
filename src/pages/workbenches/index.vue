@@ -7,7 +7,7 @@ import { ApiError } from '@/api/http'
 import { listWorkbenches } from '@/api/workbenches'
 import { loadPairing } from '@/services/device-identity'
 import type { WorkbenchSummary } from '@/types/control-plane'
-import { workbenchLabel } from '@/services/workbench-alias'
+import { workbenchLabel, getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 import { useSession } from '@/stores/session'
 
@@ -31,6 +31,41 @@ const initial = computed(() => {
 })
 
 const onlineCount = computed(() => items.value.filter((item) => item.online).length)
+
+// 备注存在本地存储里，不是响应式数据；保存后 +1 让卡片名称重新计算一次。
+const aliasTick = ref(0)
+
+// 备注编辑用一个轻量浮层，不用 showModal：原生弹窗的 content 会当正文显示，没法预填输入框。
+const editingId = ref('')
+const aliasDraft = ref('')
+
+function label(item: WorkbenchSummary): string {
+  void aliasTick.value
+  return workbenchLabel(item.id, item.name)
+}
+
+function isEditing(item: WorkbenchSummary): boolean {
+  return editingId.value === item.id
+}
+
+function openRename(item: WorkbenchSummary): void {
+  editingId.value = item.id
+  aliasDraft.value = getWorkbenchAlias([item.id, item.name])
+}
+
+function cancelRename(): void {
+  editingId.value = ''
+  aliasDraft.value = ''
+}
+
+function saveRename(item: WorkbenchSummary | null): void {
+  if (!item) return
+  setWorkbenchAlias([item.id, item.name], aliasDraft.value)
+  aliasTick.value += 1
+  cancelRename()
+}
+
+const editing = computed(() => items.value.find((item) => item.id === editingId.value) ?? null)
 
 async function load(): Promise<void> {
   if (!session.signedIn) {
@@ -142,7 +177,7 @@ onPullDownRefresh(async () => {
           <view class="wb-icon"><AppIcon name="monitor" :size="24" tone="green" /></view>
           <view class="wb-main">
             <view class="wb-title-row">
-              <text class="wb-name">{{ workbenchLabel(item.id, item.name) }}</text>
+              <text class="wb-name">{{ label(item) }}</text>
               <view class="pill" :class="item.online ? 'pill-green' : 'pill-grey'">
                 <view class="dot" :class="item.online ? 'dot-online' : 'dot-offline'" />
                 {{ item.online ? '在线' : '离线' }}
@@ -153,12 +188,34 @@ onPullDownRefresh(async () => {
               <text v-if="item.version"> · v{{ item.version }}</text>
             </text>
           </view>
+          <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="openRename(item)">
+            <AppIcon name="edit" :size="16" tone="muted" />
+          </view>
           <view class="wb-action">
             <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) }">
               {{ isPaired(item) ? '已配对' : '配对' }}
             </text>
             <AppIcon v-if="!isPaired(item)" name="chevron-right" :size="16" tone="faint" />
           </view>
+        </view>
+      </view>
+    </view>
+
+    <view v-if="editing" class="alias-mask" @tap="cancelRename">
+      <view class="alias-sheet" @tap.stop>
+        <text class="alias-title">工作台备注</text>
+        <input
+          v-model="aliasDraft"
+          class="alias-input"
+          :maxlength="24"
+          placeholder="例如 我的台式机"
+          focus
+          confirm-type="done"
+          @confirm="saveRename(editing)"
+        />
+        <view class="alias-actions">
+          <view class="alias-btn" role="button" @tap="cancelRename">取消</view>
+          <view class="alias-btn is-primary" role="button" @tap="saveRename(editing)">保存</view>
         </view>
       </view>
     </view>
@@ -275,6 +332,18 @@ onPullDownRefresh(async () => {
   line-height: 1.4;
 }
 
+/* 备注按钮只改名字，不触发整行进入会话，所以模板里必须 @tap.stop。 */
+.wb-edit {
+  flex: none;
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  background: var(--surface-2);
+}
+
 .wb-action {
   display: flex;
   align-items: center;
@@ -290,6 +359,64 @@ onPullDownRefresh(async () => {
 
 .wb-action-text.is-paired {
   color: var(--green);
+  font-weight: 600;
+}
+
+/* 备注编辑浮层：底部弹出，避免原生弹窗把备注当正文显示。 */
+.alias-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 30;
+  display: flex;
+  align-items: flex-end;
+  background: rgba(18, 24, 21, 0.28);
+}
+
+.alias-sheet {
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  gap: 24rpx;
+  padding: 36rpx 36rpx calc(36rpx + env(safe-area-inset-bottom));
+  border-radius: 32rpx 32rpx 0 0;
+  background: var(--surface);
+}
+
+.alias-title {
+  font-size: 30rpx;
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.alias-input {
+  height: 96rpx;
+  padding: 0 24rpx;
+  border-radius: 20rpx;
+  background: var(--surface-2);
+  font-size: 30rpx;
+  color: var(--ink);
+}
+
+.alias-actions {
+  display: flex;
+  gap: 20rpx;
+}
+
+.alias-btn {
+  flex: 1;
+  height: 88rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 999rpx;
+  background: var(--surface-2);
+  font-size: 29rpx;
+  color: var(--ink-2);
+}
+
+.alias-btn.is-primary {
+  background: var(--primary);
+  color: #ffffff;
   font-weight: 600;
 }
 

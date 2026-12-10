@@ -14,6 +14,8 @@ import {
   readGatewayTimeline,
   type GatewayTimelineItem,
 } from '@/api/gateway'
+import { loadPairing } from '@/services/device-identity'
+import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 
 interface ChatItem {
@@ -103,7 +105,11 @@ async function load(): Promise<void> {
       const [health, sessions] = meta
       const summary = sessions.find((item) => item.id === sessionId.value)
       title.value = summary?.title || '新会话'
-      subtitle.value = `${health.workbench.name || '本机工作台'} · ${projectName(summary?.cwd || '')}`
+      subtitle.value = `${workbenchLabel(
+      health.workbench.id,
+      health.workbench.name,
+      loadPairing()?.workbenchId ?? '',
+    )} · ${projectName(summary?.cwd || '')}`
     }
     loaded = true
     await scrollToBottom()
