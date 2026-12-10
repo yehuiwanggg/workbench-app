@@ -48,6 +48,11 @@ function isEditing(item: WorkbenchSummary): boolean {
   return editingId.value === item.id
 }
 
+/** 状态行拼成一整段文本：<text> 里再嵌 <text> 时 app-plus 会换行，拆行后单行省略失效。 */
+function metaText(item: WorkbenchSummary): string {
+  return item.online ? '正在运行' : `上次在线 ${relativeTime(item.lastSeenAt)}`
+}
+
 function openRename(item: WorkbenchSummary): void {
   editingId.value = item.id
   aliasDraft.value = getWorkbenchAlias([item.id, item.name])
@@ -240,17 +245,14 @@ onPullDownRefresh(async () => {
         >
           <view class="wb-icon"><AppIcon name="monitor" :size="24" tone="green" /></view>
           <view class="wb-main">
-            <view class="wb-title-row">
-              <text class="wb-name">{{ label(item) }}</text>
+            <text class="wb-name">{{ label(item) }}</text>
+            <view class="wb-meta-row">
+              <text class="wb-meta">{{ metaText(item) }}</text>
               <view class="pill" :class="item.online ? 'pill-green' : 'pill-grey'">
                 <view class="dot" :class="item.online ? 'dot-online' : 'dot-offline'" />
                 {{ item.online ? '在线' : '离线' }}
               </view>
             </view>
-            <text class="wb-meta">
-              {{ item.online ? '正在运行' : `上次在线 ${relativeTime(item.lastSeenAt)}` }}
-              <text v-if="item.version"> · v{{ item.version }}</text>
-            </text>
           </view>
           <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="openRename(item)">
             <AppIcon name="edit" :size="16" tone="muted" />
@@ -416,13 +418,8 @@ onPullDownRefresh(async () => {
   min-width: 0;
 }
 
-.wb-title-row {
-  display: flex;
-  align-items: center;
-  gap: 16rpx;
-}
-
 .wb-name {
+  min-width: 0;
   font-size: 32rpx;
   font-weight: 600;
   line-height: 1.4;
@@ -431,10 +428,23 @@ onPullDownRefresh(async () => {
   white-space: nowrap;
 }
 
+.wb-meta-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12rpx;
+  min-width: 0;
+}
+
 .wb-meta {
+  flex: 1;
+  min-width: 0;
   font-size: 23rpx;
   color: var(--muted);
   line-height: 1.4;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 /* 备注按钮只改名字，不触发整行进入会话，所以模板里必须 @tap.stop。 */
