@@ -8,6 +8,7 @@ import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import {
   cancelGatewaySession,
+  GatewayError,
   getGatewayHealth,
   getGatewayPermissionCatalog,
   getGatewaySessionState,
@@ -20,6 +21,7 @@ import {
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import { loadPairing } from '@/services/device-identity'
+import { checkWorkbenchConnection, describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 
@@ -59,6 +61,8 @@ const loading = ref(true)
 const sending = ref(false)
 const error = ref('')
 const anchor = ref('')
+// 能否操作这台工作台：头部在线点、输入框和两个 chip 都看这一个状态。
+const online = ref(true)
 
 const picker = ref<'' | 'model' | 'permission'>('')
 const modelOptions = ref<PickerOption[]>([])
@@ -106,6 +110,7 @@ onShow(() => {
     void refresh()
     startPolling()
   }
+  void refreshConnection()
 })
 
 onHide(stopPolling)
@@ -147,6 +152,7 @@ async function load(): Promise<void> {
     running.value = state.running
     if (meta) {
       const [health, sessions] = meta
+      online.value = health.bridge.available
       const summary = sessions.find((item) => item.id === sessionId.value)
       title.value = summary?.title || '新会话'
       subtitle.value = `${workbenchLabel(
@@ -163,7 +169,7 @@ async function load(): Promise<void> {
     startPolling()
     void loadCatalogs()
   } catch (cause) {
-    error.value = cause instanceof Error ? cause.message : '读取会话失败'
+    error.value = describeConnectionError(cause)
   } finally {
     loading.value = false
   }
@@ -215,6 +221,11 @@ function refreshModelLabel(): void {
   modelLabel.value = found ? found.label : model.model
 }
 
+async function refreshConnection(): Promise<void> {
+  const connection = await checkWorkbenchConnection()
+  online.value = connection.online
+}
+
 /**
  * 目录一次取回缓存住：模型目录会走一次上游探测，权限目录跟着插件挂载变化，
  * 都不适合在每次开下拉时现拉。
@@ -250,6 +261,11 @@ async function loadCatalogs(): Promise<void> {
 }
 
 async function openPicker(kind: 'model' | 'permission'): Promise<void> {
+  // 切换模型/权限都要写回桌面端，离线时做不了，直接给原因而不是打开一个空面板。
+  if (!online.value) {
+    toast('工作台离线，暂时不能修改')
+    return
+  }
   picker.value = kind
   const empty = kind === 'model' ? modelOptions.value.length === 0 : permissionOptions.value.length === 0
   if (empty) await loadCatalogs()
@@ -330,6 +346,11 @@ async function scrollToBottom(): Promise<void> {
 
 async function send(text: string): Promise<void> {
   if (sending.value) return
+  // 离线时先把话拦住，不然要等十几秒超时才知道发不出去。
+  if (!online.value) {
+    toast('工作台离线，暂时不能发送')
+    return
+  }
   sending.value = true
   const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text }
   messages.value = [...messages.value, optimistic]
@@ -340,6 +361,8 @@ async function send(text: string): Promise<void> {
     await refresh(true)
   } catch (cause) {
     messages.value = messages.value.filter((item) => item.key !== optimistic.key)
+    // 网关连不上时同步把输入区置灰，用户不用反复点发送试。
+    if (cause instanceof GatewayError && cause.statusCode === 0) online.value = false
     uni.showToast({ title: cause instanceof Error ? cause.message : '发送失败', icon: 'none' })
   } finally {
     sending.value = false
@@ -380,7 +403,7 @@ function more(): void {
     <ChatHeader
       :title="title"
       :subtitle="subtitle"
-      :online="true"
+      :online="online"
       @back="back"
       @device="openDevice"
       @more="more"
@@ -413,6 +436,7 @@ function more(): void {
 
     <ChatComposer
       :running="running || sending"
+      :offline="!online"
       :model="modelLabel"
       :permission="permissionLabel"
       @send="send"

@@ -6,15 +6,10 @@ import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
 import { loadPairing } from '@/services/device-identity'
+import { groupSessionsByProject, type SessionProject } from '@/services/session-projects'
+import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
-
-interface ProjectItem {
-  id: string
-  name: string
-  path: string
-  count: number
-}
 
 const session = useSession()
 const sessions = ref<GatewaySession[]>([])
@@ -23,21 +18,8 @@ const connected = ref(false)
 const loading = ref(true)
 const error = ref('')
 
-const projects = computed<ProjectItem[]>(() => {
-  const grouped = new Map<string, number>()
-  for (const item of sessions.value) {
-    const cwd = item.cwd || ''
-    grouped.set(cwd, (grouped.get(cwd) ?? 0) + 1)
-  }
-  return Array.from(grouped.entries())
-    .filter(([cwd]) => cwd !== '')
-    .map(([cwd, count]) => ({
-      id: cwd,
-      name: cwd.split(/[\\/]/).filter(Boolean).pop() || cwd,
-      path: cwd,
-      count,
-    }))
-})
+// 和会话页共用同一份聚合，项目数、会话数两处一致。
+const projects = computed<SessionProject[]>(() => groupSessionsByProject(sessions.value))
 
 onShow(() => {
   if (!session.signedIn) {
@@ -61,7 +43,7 @@ async function load(): Promise<void> {
     sessions.value = list
   } catch (cause) {
     connected.value = false
-    error.value = cause instanceof Error ? cause.message : '无法连接本机工作台'
+    error.value = describeConnectionError(cause)
   } finally {
     loading.value = false
   }
@@ -71,7 +53,7 @@ function openProjects(): void {
   uni.reLaunch({ url: '/pages/sessions/index' })
 }
 
-function openProject(_item: ProjectItem): void {
+function openProject(_item: SessionProject): void {
   uni.reLaunch({ url: '/pages/sessions/index' })
 }
 
@@ -96,7 +78,7 @@ function toast(title: string): void {
 
       <view class="pw-device-line" role="button" @tap="load">
         <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-        <AppIcon name="monitor" :size="18" tone="green" />
+        <AppIcon name="monitor" :size="18" :tone="connected ? 'green' : 'faint'" />
         <text>{{ workbenchName }}</text>
         <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
       </view>
@@ -115,7 +97,7 @@ function toast(title: string): void {
               <text class="pw-project-name">{{ item.name }}</text>
               <text class="pw-project-git">{{ item.path }}</text>
             </view>
-            <text class="pw-badge is-ok">已连接</text>
+            <text class="pw-badge" :class="connected ? 'is-ok' : 'is-warn'">{{ connected ? '已连接' : '离线' }}</text>
           </view>
           <view class="pw-project-meta">
             <text>{{ item.count }} 个会话</text>

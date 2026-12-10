@@ -7,6 +7,7 @@ import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
 import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
 import { detectDeviceName, loadOrCreateDeviceIdentity, loadPairing, savePairing } from '@/services/device-identity'
+import { checkWorkbenchConnection, type WorkbenchConnection } from '@/services/workbench-connection'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { workbenchLabel, getWorkbenchAlias, setWorkbenchAlias } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
@@ -31,7 +32,23 @@ const initial = computed(() => {
   return name.slice(0, 1).toUpperCase()
 })
 
-const onlineCount = computed(() => items.value.filter((item) => item.online).length)
+const onlineCount = computed(() => items.value.filter((item) => isOnline(item)).length)
+
+/**
+ * 当前配对的这台机器以本机网关为准：手机能不能用它，取决于网关和桌面 bridge，
+ * 而不是控制面最后一次心跳。其余工作台仍按控制面的心跳时间展示。
+ */
+const link = ref<WorkbenchConnection | null>(null)
+const pairedId = ref(loadPairing()?.workbenchId ?? '')
+
+function isOnline(item: WorkbenchSummary): boolean {
+  if (item.id === pairedId.value && link.value !== null) return link.value.online
+  return item.online
+}
+
+async function refreshLink(): Promise<void> {
+  link.value = await checkWorkbenchConnection()
+}
 
 // 备注存在本地存储里，不是响应式数据；保存后 +1 让卡片名称重新计算一次。
 const aliasTick = ref(0)
@@ -51,7 +68,9 @@ function isEditing(item: WorkbenchSummary): boolean {
 
 /** 状态行拼成一整段文本：<text> 里再嵌 <text> 时 app-plus 会换行，拆行后单行省略失效。 */
 function metaText(item: WorkbenchSummary): string {
-  return item.online ? '正在运行' : `上次在线 ${relativeTime(item.lastSeenAt)}`
+  if (isOnline(item)) return '正在运行'
+  if (item.id === pairedId.value && link.value !== null) return '本机网关未连接'
+  return `上次在线 ${relativeTime(item.lastSeenAt)}`
 }
 
 function openRename(item: WorkbenchSummary): void {
@@ -120,6 +139,7 @@ async function submitAdd(): Promise<void> {
       workbenchName: paired.workbench.name,
       pairedAt: new Date().toISOString(),
     })
+    pairedId.value = paired.workbench.id
     adding.value = false
     uni.showToast({ title: '已添加工作台', icon: 'none' })
     // 落点和卡片上的「配对」保持一致：配对完直接进会话列表。
@@ -140,7 +160,8 @@ async function load(): Promise<void> {
   error.value = ''
   if (!loadedOnce.value) loading.value = true
   try {
-    items.value = await listWorkbenches()
+    const [list] = await Promise.all([listWorkbenches(), refreshLink()])
+    items.value = list
     loadedOnce.value = true
   } catch (value) {
     if (value instanceof ApiError && value.statusCode === 401) {
@@ -250,9 +271,9 @@ onPullDownRefresh(async () => {
             <text class="wb-name">{{ label(item) }}</text>
             <view class="wb-meta-row">
               <text class="wb-meta">{{ metaText(item) }}</text>
-              <view class="pill" :class="item.online ? 'pill-green' : 'pill-grey'">
-                <view class="dot" :class="item.online ? 'dot-online' : 'dot-offline'" />
-                {{ item.online ? '在线' : '离线' }}
+              <view class="pill" :class="isOnline(item) ? 'pill-green' : 'pill-grey'">
+                <view class="dot" :class="isOnline(item) ? 'dot-online' : 'dot-offline'" />
+                {{ isOnline(item) ? '在线' : '离线' }}
               </view>
             </view>
           </view>

@@ -116,6 +116,12 @@
   flex: none;
 }
 
+/* 离线时状态点退成灰色，不再保留表示「在线」的绿色光晕。 */
+.pw-online-dot.is-offline {
+  background: var(--faint);
+  box-shadow: 0 0 0 5rpx rgba(18, 24, 21, 0.06);
+}
+
 .pw-offline-dot {
   width: 14rpx;
   height: 14rpx;
@@ -143,6 +149,23 @@
 .pw-new-session:active {
   background: var(--primary-press);
   transform: scale(0.99);
+}
+
+/* 工作台离线时主操作不可点：颜色退成中性，文案同时换成离线提示。 */
+.pw-new-session.is-disabled {
+  background: var(--surface-3);
+  box-shadow: none;
+  color: var(--muted);
+}
+
+.pw-new-session.is-disabled:active {
+  background: var(--surface-3);
+  transform: none;
+}
+
+.pw-new-session.is-disabled .pw-plus {
+  background: rgba(18, 24, 21, 0.08);
+  color: var(--faint);
 }
 
 .pw-plus {

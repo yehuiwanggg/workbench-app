@@ -12,6 +12,8 @@ import {
 } from '@/api/gateway'
 import { useSession } from '@/stores/session'
 import { loadPairing } from '@/services/device-identity'
+import { groupSessionsByProject, projectName } from '@/services/session-projects'
+import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 
@@ -27,6 +29,7 @@ interface RecentSession {
   id: string
   title: string
   project: string
+  cwd: string
   time: string
   running?: boolean
 }
@@ -37,6 +40,7 @@ const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
   id: item.id,
   title: item.title || '未命名会话',
   project: projectName(item.cwd),
+  cwd: item.cwd,
   time: relativeTime(item.updatedAt ? new Date(item.updatedAt).toISOString() : null),
   running: item.running,
 })))
@@ -45,21 +49,16 @@ const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
 const recent = computed<RecentSession[]>(() => {
   const list = activeProject.value === ''
     ? rows.value
-    : rows.value.filter((item) => item.project === activeProject.value)
+    : rows.value.filter((item) => item.cwd === activeProject.value)
   return list.slice(0, 20)
 })
 
-const projects = computed(() => {
-  const counts = new Map<string, number>()
-  for (const item of sessions.value) {
-    const name = projectName(item.cwd)
-    counts.set(name, (counts.get(name) ?? 0) + 1)
-  }
-  // 会话最多的项目排前面，避免最常用的项目被挤到横向滚动的最右侧。
-  return Array.from(counts.entries())
-    .sort((a, b) => b[1] - a[1])
-    .map(([name, count]) => ({ id: name, name, count, meta: `${count} 个会话` }))
-})
+// 项目以工作目录为身份，和项目页共用同一份聚合，两处项目数不会再对不上。
+const projects = computed(() => groupSessionsByProject(sessions.value))
+
+const activeName = computed(
+  () => projects.value.find((item) => item.id === activeProject.value)?.name ?? '',
+)
 
 onShow(() => {
   if (!session.signedIn) {
@@ -68,11 +67,6 @@ onShow(() => {
   }
   void load()
 })
-
-function projectName(cwd: string): string {
-  const parts = cwd.split(/[\\/]/).filter(Boolean)
-  return parts[parts.length - 1] || '本机'
-}
 
 async function load(): Promise<void> {
   loading.value = true
@@ -88,7 +82,7 @@ async function load(): Promise<void> {
     sessions.value = list
   } catch (cause) {
     connected.value = false
-    error.value = cause instanceof Error ? cause.message : '无法连接本机工作台'
+    error.value = describeConnectionError(cause)
   } finally {
     loading.value = false
   }
@@ -96,6 +90,11 @@ async function load(): Promise<void> {
 
 async function newSession(): Promise<void> {
   if (busy.value) return
+  // 离线时连不上网关，点了也只会在几秒后报错，直接拦住并说明原因。
+  if (!connected.value) {
+    toast('工作台离线，暂时不能新建会话')
+    return
+  }
   busy.value = true
   try {
     const result = await createGatewaySession()
@@ -113,8 +112,8 @@ function openSession(item: RecentSession): void {
   uni.navigateTo({ url: `/pages/session/index?id=${encodeURIComponent(item.id)}` })
 }
 
-function selectProject(name: string): void {
-  activeProject.value = activeProject.value === name ? '' : name
+function selectProject(id: string): void {
+  activeProject.value = activeProject.value === id ? '' : id
 }
 
 function openDevice(): void {
@@ -146,15 +145,20 @@ function toast(title: string): void {
 
       <view class="pw-device-line" role="button" @tap="openDevice">
         <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-        <AppIcon name="monitor" :size="18" tone="green" />
+        <AppIcon name="monitor" :size="18" :tone="connected ? 'green' : 'faint'" />
         <text>{{ workbenchName }}</text>
         <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
         <AppIcon name="chevron-down" :size="18" tone="faint" />
       </view>
 
-      <view class="pw-new-session" role="button" @tap="newSession">
+      <view
+        class="pw-new-session"
+        :class="{ 'is-disabled': !connected }"
+        role="button"
+        @tap="newSession"
+      >
         <view class="pw-plus"><AppIcon name="plus" :size="15" :stroke-width="2.2" tone="white" /></view>
-        <text>{{ busy ? '正在新建…' : '新建会话' }}</text>
+        <text>{{ busy ? '正在新建…' : connected ? '新建会话' : '工作台离线' }}</text>
       </view>
 
       <template v-if="projects.length > 0">
@@ -168,11 +172,11 @@ function toast(title: string): void {
               v-for="item in projects"
               :key="item.id"
               class="project-chip"
-              :class="{ 'is-active': activeProject === item.name }"
+              :class="{ 'is-active': activeProject === item.id }"
               role="button"
-              @tap="selectProject(item.name)"
+              @tap="selectProject(item.id)"
             >
-              <AppIcon name="folder" :size="18" :tone="activeProject === item.name ? 'green' : 'faint'" />
+              <AppIcon name="folder" :size="18" :tone="activeProject === item.id ? 'green' : 'faint'" />
               <text class="project-chip-name">{{ item.name }}</text>
               <text class="project-chip-count">{{ item.count }}</text>
             </view>
@@ -181,7 +185,7 @@ function toast(title: string): void {
       </template>
 
       <view class="pw-section-head">
-        <text class="pw-section-title">{{ activeProject || '会话历史' }}</text>
+        <text class="pw-section-title">{{ activeName || '会话历史' }}</text>
         <view v-if="activeProject" class="pw-section-action" role="button" @tap="selectProject(activeProject)">清除</view>
         <text v-else class="pw-section-count">{{ recent.length }}</text>
       </view>
