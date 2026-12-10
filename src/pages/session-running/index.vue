@@ -83,15 +83,15 @@ function more(): void {
       <view class="cw-tools">
         <view class="cw-tool">
           <view class="cw-tool-head">
-            <view class="cw-tool-icon"><AppIcon name="file" :size="14" /></view>
+            <view class="cw-tool-icon"><AppIcon name="file" :size="14" tone="muted" /></view>
             <text class="cw-tool-name">读取 lib/auth/device-token.ts</text>
-            <view class="cw-tool-status"><AppIcon name="check" :size="13" :stroke-width="2" /></view>
+            <view class="cw-tool-status"><AppIcon name="check" :size="13" :stroke-width="2" tone="green" /></view>
           </view>
         </view>
 
         <view class="cw-tool">
           <view class="cw-tool-head">
-            <view class="cw-tool-icon"><AppIcon name="search" :size="14" /></view>
+            <view class="cw-tool-icon"><AppIcon name="search" :size="14" tone="muted" /></view>
             <text class="cw-tool-name">搜索 refreshToken.rotate</text>
             <text class="cw-tool-status">12 处</text>
           </view>
@@ -99,13 +99,13 @@ function more(): void {
 
         <view class="cw-tool" :class="{ 'is-open': toolOpen }">
           <view class="cw-tool-head" role="button" @tap="toolOpen = !toolOpen">
-            <view class="cw-tool-icon"><AppIcon name="terminal" :size="14" /></view>
+            <view class="cw-tool-icon"><AppIcon name="terminal" :size="14" tone="muted" /></view>
             <text class="cw-tool-name">运行 npm test -- device-auth</text>
             <view class="cw-tool-status" :class="{ 'is-running': !stopped }">
               <view v-if="!stopped" class="cw-spinner cw-spinner-sm" />
               <text>{{ stopped ? '已停止' : '运行中' }}</text>
             </view>
-            <AppIcon name="chevron-down" :size="14" :stroke-width="1.8" />
+            <AppIcon name="chevron-down" :size="14" :stroke-width="1.8" tone="faint" />
           </view>
           <view v-if="toolOpen" class="cw-tool-body">
             <pre class="cw-tool-output">$ npm test -- device-auth

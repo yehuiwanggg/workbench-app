@@ -121,20 +121,20 @@ function toast(title: string): void {
           <text class="pw-page-title">会话</text>
         </view>
         <view class="pw-icon-btn is-surface" role="button" aria-label="刷新会话" @tap="load">
-          <AppIcon name="search" :size="24" />
+          <AppIcon name="refresh" :size="22" :stroke-width="2" tone="ink2" />
         </view>
       </view>
 
       <view class="pw-device-line" role="button" @tap="openDevice">
         <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-        <AppIcon name="monitor" :size="18" />
+        <AppIcon name="monitor" :size="18" tone="green" />
         <text>{{ workbenchName }}</text>
         <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
-        <AppIcon name="chevron-down" :size="18" />
+        <AppIcon name="chevron-down" :size="18" tone="faint" />
       </view>
 
       <view class="pw-new-session" role="button" @tap="newSession">
-        <view class="pw-plus"><AppIcon name="plus" :size="15" :stroke-width="2.2" /></view>
+        <view class="pw-plus"><AppIcon name="plus" :size="15" :stroke-width="2.2" tone="white" /></view>
         <text>{{ busy ? '正在新建…' : '新建会话' }}</text>
       </view>
 
@@ -173,12 +173,12 @@ function toast(title: string): void {
 
         <view class="pw-list-card">
           <view v-for="item in projects" :key="item.id" class="pw-row" role="button" @tap="openProjects">
-            <view class="pw-row-icon"><AppIcon name="folder" :size="20" /></view>
+            <view class="pw-row-icon"><AppIcon name="folder" :size="20" tone="green" /></view>
             <view class="pw-row-main">
               <text class="pw-row-title">{{ item.name }}</text>
               <text class="pw-row-sub">{{ item.meta }}</text>
             </view>
-            <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+            <AppIcon name="chevron-right" :size="16" tone="faint" />
           </view>
         </view>
       </template>

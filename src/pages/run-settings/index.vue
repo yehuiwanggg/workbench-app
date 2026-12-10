@@ -42,7 +42,7 @@ function toast(title: string): void {
       <view class="cw-sheet-head">
         <text>任务运行设置</text>
         <view class="pw-icon-btn" role="button" aria-label="关闭" @tap="back">
-          <AppIcon name="x" :size="20" />
+          <AppIcon name="x" :size="20" :stroke-width="2" tone="ink2" />
         </view>
       </view>
 
@@ -52,22 +52,22 @@ function toast(title: string): void {
           <view class="pw-online-dot" style="width: 12rpx; height: 12rpx" />
           <text>公司电脑</text>
         </view>
-        <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        <AppIcon name="chevron-right" :size="16" tone="faint" />
       </view>
       <view class="cw-sheet-row" role="button" @tap="toast('分组：yurun-zc-app')">
         <text class="cw-sheet-label">分组</text>
         <text class="cw-sheet-value">yurun-zc-app</text>
-        <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        <AppIcon name="chevron-right" :size="16" tone="faint" />
       </view>
       <view class="cw-sheet-row" role="button" @tap="toast('权限模式：默认权限')">
         <text class="cw-sheet-label">权限模式</text>
         <text class="cw-sheet-value">默认权限</text>
-        <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        <AppIcon name="chevron-right" :size="16" tone="faint" />
       </view>
       <view class="cw-sheet-row" role="button" @tap="toast('模型：DeepSeek V4')">
         <text class="cw-sheet-label">模型</text>
         <text class="cw-sheet-value">DeepSeek V4</text>
-        <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        <AppIcon name="chevron-right" :size="16" tone="faint" />
       </view>
 
       <view class="pw-btn is-primary is-block" style="margin-top: 32rpx" role="button" @tap="back">

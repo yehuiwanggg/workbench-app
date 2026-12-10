@@ -7,9 +7,9 @@ import AppIcon from './AppIcon.vue'
   <view class="pw-statusbar" aria-hidden="true">
     <text class="pw-status-time">9:41</text>
     <view class="pw-status-icons">
-      <AppIcon name="signal" :size="15" :stroke-width="2" />
-      <AppIcon name="wifi" :size="15" :stroke-width="2" />
-      <AppIcon name="battery" :size="15" :stroke-width="2" />
+      <AppIcon name="signal" :size="15" :stroke-width="2" tone="ink" />
+      <AppIcon name="wifi" :size="15" :stroke-width="2" tone="ink" />
+      <AppIcon name="battery" :size="15" :stroke-width="2" tone="ink" />
     </view>
   </view>
   <!-- #endif -->

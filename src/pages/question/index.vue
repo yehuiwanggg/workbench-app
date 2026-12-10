@@ -115,10 +115,10 @@ function more(): void {
           </view>
           <view class="cw-qhead-actions">
             <view class="cw-qicon" role="button" aria-label="收起问题" @tap="minimize">
-              <AppIcon name="chevron-down" :size="16" />
+              <AppIcon name="chevron-down" :size="16" tone="muted" />
             </view>
             <view class="cw-qicon" role="button" aria-label="放弃问题" @tap="closeQuestion">
-              <AppIcon name="x" :size="16" />
+              <AppIcon name="x" :size="16" :stroke-width="2" tone="ink2" />
             </view>
           </view>
         </view>
@@ -145,7 +145,7 @@ function more(): void {
             </view>
 
             <view class="cw-custom-row">
-              <view class="cw-custom-icon"><AppIcon name="plus" :size="13" :stroke-width="2" /></view>
+              <view class="cw-custom-icon"><AppIcon name="plus" :size="13" :stroke-width="2" tone="green" /></view>
               <input
                 class="cw-custom-input"
                 type="text"
@@ -161,11 +161,11 @@ function more(): void {
         <view class="cw-qfooter">
           <view class="cw-pager">
             <view class="cw-qicon" role="button" aria-label="上一题">
-              <AppIcon name="chevron-left" :size="16" />
+              <AppIcon name="chevron-left" :size="16" tone="ink2" />
             </view>
             <text class="cw-progress">1 / 2</text>
             <view class="cw-qicon" role="button" aria-label="下一题" @tap="pagerNext">
-              <AppIcon name="chevron-right" :size="16" />
+              <AppIcon name="chevron-right" :size="16" tone="ink2" />
             </view>
           </view>
           <view class="cw-qactions">

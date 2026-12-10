@@ -99,6 +99,25 @@ function confirmLogout(): void {
     },
   })
 }
+
+function switchAccount(): void {
+  // 切换账号必须先清掉本地登录态，否则登录页 onShow 会立刻把用户弹回会话页。
+  uni.showModal({
+    title: '切换账号',
+    content: '当前账号会退出登录，本机的配对关系仍然保留。',
+    confirmText: '切换',
+    success: async (res) => {
+      if (!res.confirm || busy.value) return
+      busy.value = true
+      try {
+        await signOut()
+        uni.reLaunch({ url: '/pages/login/index' })
+      } finally {
+        busy.value = false
+      }
+    },
+  })
+}
 </script>
 
 <template>
@@ -113,56 +132,58 @@ function confirmLogout(): void {
           <text class="pw-profile-name">{{ displayName }}</text>
           <text class="pw-profile-sub">个人空间</text>
         </view>
-        <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+        <AppIcon name="chevron-right" :size="16" tone="white" />
       </view>
 
       <view class="pw-settings-card" style="margin-top: 24rpx">
         <view class="pw-row" role="button" @tap="editGateway">
-          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
-          <view class="pw-row-main"><text class="pw-row-title">本机网关</text></view>
-          <text class="pw-row-value">{{ gatewayUrl }}</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <view class="pw-row-icon"><AppIcon name="server" :size="20" tone="green" /></view>
+          <view class="pw-row-main">
+            <text class="pw-row-title">本机网关</text>
+            <text class="pw-row-sub">{{ gatewayUrl }}</text>
+          </view>
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="editGatewayToken">
-          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="key" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">网关令牌</text></view>
           <text class="pw-row-value">{{ gatewayToken ? '已设置' : '未设置' }}</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="openDevice">
-          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="monitor" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">工作台</text></view>
           <text class="pw-row-value">{{ workbenchValue }}</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="toast('团队与公司')">
-          <view class="pw-row-icon"><AppIcon name="team" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="team" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">团队与公司</text></view>
           <text class="pw-row-value">未加入</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="toast('外观：跟随系统')">
-          <view class="pw-row-icon"><AppIcon name="palette" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="palette" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">外观</text></view>
           <text class="pw-row-value">跟随系统</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="openProjects">
-          <view class="pw-row-icon"><AppIcon name="git" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="git" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">项目与 Git</text></view>
           <text class="pw-row-value">3 个项目</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
         <view class="pw-row" role="button" @tap="toast('Workbench 0.1.0')">
-          <view class="pw-row-icon"><AppIcon name="info" :size="20" /></view>
+          <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="green" /></view>
           <view class="pw-row-main"><text class="pw-row-title">关于 Workbench</text></view>
           <text class="pw-row-value">0.1.0</text>
-          <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+          <AppIcon name="chevron-right" :size="16" tone="faint" />
         </view>
       </view>
 
       <view class="pw-settings-card" style="margin-top: 24rpx">
-        <view class="pw-row" role="button" @tap="toast('切换账号')">
+        <view class="pw-row" role="button" @tap="switchAccount">
           <view class="pw-row-main"><text class="pw-row-title" style="text-align: center">切换账号</text></view>
         </view>
         <view class="pw-row pw-danger-row" role="button" @tap="confirmLogout">

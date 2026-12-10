@@ -84,13 +84,13 @@ function toast(title: string): void {
           <text class="pw-page-title">项目</text>
         </view>
         <view class="pw-icon-btn is-surface" role="button" aria-label="添加项目" @tap="toast('项目由桌面端工作区管理')">
-          <AppIcon name="plus" :size="24" />
+          <AppIcon name="plus" :size="22" :stroke-width="2" tone="ink2" />
         </view>
       </view>
 
       <view class="pw-device-line" role="button" @tap="load">
         <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-        <AppIcon name="monitor" :size="18" />
+        <AppIcon name="monitor" :size="18" tone="green" />
         <text>{{ workbenchName }}</text>
         <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
       </view>
@@ -104,7 +104,7 @@ function toast(title: string): void {
       <view v-else class="pw-list-card">
         <view v-for="item in projects" :key="item.id" class="pw-project-card" role="button" @tap="openProject(item)">
           <view class="pw-project-top">
-            <view class="pw-project-icon"><AppIcon name="folder" :size="22" /></view>
+            <view class="pw-project-icon"><AppIcon name="folder" :size="22" tone="green" /></view>
             <view class="pw-project-copy">
               <text class="pw-project-name">{{ item.name }}</text>
               <text class="pw-project-git">{{ item.path }}</text>
@@ -114,7 +114,7 @@ function toast(title: string): void {
           <view class="pw-project-meta">
             <text>{{ item.count }} 个会话</text>
             <text>{{ workbenchName }}</text>
-            <AppIcon name="chevron-right" :size="16" class="pw-chevron" />
+            <AppIcon name="chevron-right" :size="16" tone="faint" />
           </view>
         </view>
       </view>

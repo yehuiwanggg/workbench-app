@@ -78,7 +78,7 @@ function addDevice(): void {
     <view class="pw-page">
       <view class="pw-page-head">
         <view class="pw-icon-btn is-surface" role="button" aria-label="返回" @tap="back">
-          <AppIcon name="arrow-left" :size="20" />
+          <AppIcon name="arrow-left" :size="20" :stroke-width="2" tone="ink" />
         </view>
         <view style="flex: 1; padding-left: 8rpx">
           <text class="pw-eyebrow">切换设备</text>
@@ -94,19 +94,19 @@ function addDevice(): void {
         role="button"
         @tap="select(item)"
       >
-        <view class="pw-device-icon"><AppIcon :name="item.icon" :size="24" /></view>
+        <view class="pw-device-icon"><AppIcon :name="item.icon" :size="24" tone="green" /></view>
         <view class="pw-device-copy">
           <text class="pw-name">{{ item.name }}</text>
           <text class="pw-meta">{{ item.meta }}</text>
         </view>
         <view v-if="selectedId === item.id" class="pw-check">
-          <AppIcon name="check" :size="14" :stroke-width="2.4" />
+          <AppIcon name="check" :size="14" :stroke-width="2.4" tone="white" />
         </view>
         <view v-else class="pw-offline-dot" :aria-label="item.online ? '在线' : '离线'" />
       </view>
 
       <view class="pw-btn is-ghost is-block" style="margin-top: 32rpx" role="button" @tap="addDevice">
-        <AppIcon name="plus" :size="18" />
+        <AppIcon name="plus" :size="18" tone="green" />
         <text>添加工作台</text>
       </view>
     </view>

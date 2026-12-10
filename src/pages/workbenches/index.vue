@@ -1,7 +1,8 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import { onPullDownRefresh, onShow } from '@dcloudio/uni-app'
-import BottomTabs from '@/components/BottomTabs.vue'
+import AppIcon from '@/components/AppIcon.vue'
+import AppTabbar from '@/components/AppTabbar.vue'
 import { ApiError } from '@/api/http'
 import { listWorkbenches } from '@/api/workbenches'
 import { loadPairing } from '@/services/device-identity'
@@ -65,7 +66,11 @@ function isPaired(item: WorkbenchSummary): boolean {
 }
 
 function openWorkbench(item: WorkbenchSummary): void {
-  if (isPaired(item)) return
+  // 已配对的工作台直接进入会话列表（这是用户真正要用的入口），未配对才去配对。
+  if (isPaired(item)) {
+    uni.reLaunch({ url: '/pages/sessions/index' })
+    return
+  }
   openPair(item)
 }
 
@@ -86,10 +91,10 @@ onPullDownRefresh(async () => {
 <template>
   <view class="screen workbench-screen">
     <view class="safe-top page-pad">
-      <view class="top-row">
+      <view class="pw-page-head top-row">
         <view class="top-copy">
-          <text class="eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
-          <text class="title-xl">工作台</text>
+          <text class="pw-eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
+          <text class="pw-page-title">工作台</text>
         </view>
         <view class="avatar" @tap="openProfile">{{ initial }}</view>
       </view>
@@ -133,6 +138,7 @@ onPullDownRefresh(async () => {
           hover-class="wb-card-press"
           @tap="openWorkbench(item)"
         >
+          <view class="wb-icon"><AppIcon name="monitor" :size="24" tone="green" /></view>
           <view class="wb-main">
             <view class="wb-title-row">
               <text class="wb-name">{{ item.name }}</text>
@@ -150,19 +156,19 @@ onPullDownRefresh(async () => {
             <text class="wb-action-text" :class="{ 'is-paired': isPaired(item) }">
               {{ isPaired(item) ? '已配对' : '配对' }}
             </text>
-            <view v-if="!isPaired(item)" class="chevron" />
+            <AppIcon v-if="!isPaired(item)" name="chevron-right" :size="16" tone="faint" />
           </view>
         </view>
       </view>
     </view>
 
-    <BottomTabs active="workbenches" />
+    <AppTabbar active="workbenches" floating />
   </view>
 </template>
 
 <style scoped lang="scss">
 .workbench-screen {
-  padding-bottom: calc(150rpx + env(safe-area-inset-bottom));
+  padding-bottom: calc(168rpx + env(safe-area-inset-bottom));
 }
 
 .top-row {
@@ -226,6 +232,17 @@ onPullDownRefresh(async () => {
 
 .wb-card-press {
   transform: scale(0.99);
+}
+
+.wb-icon {
+  flex: none;
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 22rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--surface-2);
 }
 
 .wb-main {

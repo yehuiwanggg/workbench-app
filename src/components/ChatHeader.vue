@@ -17,18 +17,18 @@ const emit = defineEmits<{
 <template>
   <view class="cw-head">
     <view class="cw-back" role="button" aria-label="返回" @tap="emit('back')">
-      <AppIcon name="arrow-left" :size="19" :stroke-width="2" />
+      <AppIcon name="arrow-left" :size="19" :stroke-width="2" tone="ink" />
     </view>
     <view class="cw-headtext">
       <text class="cw-title">{{ title }}</text>
       <view class="cw-sub" role="button" @tap="emit('device')">
         <view v-if="online !== false" class="cw-online" />
         <text>{{ subtitle }}</text>
-        <AppIcon name="chevron-down" :size="11" :stroke-width="2" />
+        <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
       </view>
     </view>
     <view class="cw-more" role="button" aria-label="更多" @tap="emit('more')">
-      <AppIcon name="more" :size="19" />
+      <AppIcon name="more" :size="19" tone="muted" />
     </view>
   </view>
 </template>

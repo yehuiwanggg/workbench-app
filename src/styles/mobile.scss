@@ -263,6 +263,11 @@
 }
 
 .pw-row-value {
+  /* 值可能是一整条网关地址，必须限宽省略，否则会把左侧标题挤没。 */
+  max-width: 44%;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
   font-size: 26rpx;
   color: var(--muted);
   white-space: nowrap;

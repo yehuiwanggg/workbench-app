@@ -47,22 +47,22 @@ function toast(title: string): void {
       </view>
       <view class="cw-toolbar">
         <view class="cw-add" role="button" aria-label="添加附件" @tap="toast('添加附件')">
-          <AppIcon name="plus" :size="15" :stroke-width="2.2" />
+          <AppIcon name="plus" :size="15" :stroke-width="2.2" tone="ink2" />
         </view>
         <view class="cw-chip" role="button" @tap="openSettings">
           <text>默认权限</text>
-          <AppIcon name="chevron-down" :size="11" :stroke-width="2" />
+          <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
         </view>
         <view class="cw-toolbar-right">
           <view class="cw-chip" role="button" @tap="toast(`模型：${model || 'DeepSeek V4'}`)">
             <text>{{ model === 'DeepSeek V4' ? 'V4' : model || 'V4' }}</text>
-            <AppIcon name="chevron-down" :size="11" :stroke-width="2" />
+            <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
           </view>
           <view v-if="running" class="cw-stop" role="button" aria-label="停止运行" @tap="emit('stop')">
-            <AppIcon name="stop" :size="12" />
+            <AppIcon name="stop" :size="12" tone="white" />
           </view>
           <view v-else class="cw-send" role="button" aria-label="发送" @tap="send">
-            <AppIcon name="arrow-up" :size="17" :stroke-width="2.4" />
+            <AppIcon name="arrow-up" :size="17" :stroke-width="2.4" tone="white" />
           </view>
         </view>
       </view>
