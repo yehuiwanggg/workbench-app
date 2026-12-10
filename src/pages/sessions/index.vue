@@ -46,12 +46,12 @@ const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
 })))
 
 // 选中某个项目后只显示该项目的会话历史，点同一项目再点一次恢复全部。
-const recent = computed<RecentSession[]>(() => {
-  const list = activeProject.value === ''
+// 不截断：projects 的计数来自同一份数据，截断会让「项目 21 个」和列表行数对不上。
+const recent = computed<RecentSession[]>(() => (
+  activeProject.value === ''
     ? rows.value
     : rows.value.filter((item) => item.cwd === activeProject.value)
-  return list.slice(0, 20)
-})
+))
 
 // 项目以工作目录为身份，和项目页共用同一份聚合，两处项目数不会再对不上。
 const projects = computed(() => groupSessionsByProject(sessions.value))
