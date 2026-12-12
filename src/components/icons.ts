@@ -52,6 +52,7 @@ const ICONS: Record<string, string> = {
   minus: '<path d="M5 12h14"/>',
   x: '<path d="m6 6 12 12M18 6 6 18"/>',
   check: '<path d="m5 12.5 4.5 4.5L19 7"/>',
+  checklist: '<path d="M4 6.4 5.2 7.6 7.6 5.3"/><path d="M4 12.4 5.2 13.6 7.6 11.3"/><path d="M4 18.4 5.2 19.6 7.6 17.3"/><path d="M10.5 7h9M10.5 13h9M10.5 19h9"/>',
   more:
     '<circle cx="5" cy="12" r="1.35" fill="{c}" stroke="none"/><circle cx="12" cy="12" r="1.35" fill="{c}" stroke="none"/><circle cx="19" cy="12" r="1.35" fill="{c}" stroke="none"/>',
   folder:

@@ -27,17 +27,6 @@ export interface GatewaySession {
   permission?: string | null
 }
 
-/** 当前会话直接发起的子代理任务；底部任务卡片的数据源。 */
-export interface GatewayTask {
-  id: string
-  title: string
-  label?: string
-  name?: string
-  running: boolean
-  createdAt: number
-  updatedAt: number
-}
-
 /** 文件先上传换 receiptId，prompt 只携带这个轻量凭证。 */
 export interface GatewayPromptAttachment {
   name: string
@@ -219,13 +208,18 @@ export async function listGatewaySessions(): Promise<GatewaySession[]> {
   return Array.isArray(result.items) ? result.items : []
 }
 
-/** 底部任务卡片：只返回正在运行的子任务，结束的卡片自然消失。 */
-export async function listGatewayTasks(sessionId: string, timeoutMs?: number): Promise<GatewayTask[]> {
-  const result = await request<{ ok: boolean; tasks?: GatewayTask[] }>({
-    path: `/sessions/${encodeURIComponent(sessionId)}/tasks`,
+/** 会话底部的任务清单（DSH todo 投影）：整个列表一把替换，状态只有三种。 */
+export interface GatewayTodo {
+  content: string
+  status: 'pending' | 'in_progress' | 'completed'
+}
+
+export async function listGatewayTodos(sessionId: string, timeoutMs?: number): Promise<GatewayTodo[]> {
+  const result = await request<{ ok: boolean; todos?: GatewayTodo[] }>({
+    path: `/sessions/${encodeURIComponent(sessionId)}/todos`,
     ...(timeoutMs === undefined ? {} : { timeoutMs }),
   })
-  return Array.isArray(result.tasks) ? result.tasks : []
+  return Array.isArray(result.todos) ? result.todos : []
 }
 
 export function createGatewaySession(workspaceId?: string): Promise<{
