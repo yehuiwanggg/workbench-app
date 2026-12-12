@@ -10,7 +10,7 @@ import {
 import { currentBinding } from '@/services/bindings'
 import { probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
-import { describeConnectionError } from '@/services/workbench-connection'
+import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 import type { TabKey } from '@/types/navigation'
@@ -146,7 +146,7 @@ async function newSession(): Promise<void> {
     if (id === '') throw new Error('工作台没有返回会话 id')
     emit('openSession', id)
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : '新建失败')
+    toast(errorText(cause, '新建失败'))
   } finally {
     busy.value = false
   }
@@ -216,7 +216,7 @@ async function removeSession(item: RecentSession): Promise<void> {
     sessions.value = sessions.value.filter((session) => session.id !== item.id)
     toast('已删除聊天')
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : '删除失败')
+    toast(errorText(cause, '删除失败'))
   } finally {
     deletingId.value = ''
   }

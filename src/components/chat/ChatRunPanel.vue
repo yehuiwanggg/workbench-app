@@ -55,6 +55,8 @@ function stepIcon(step: RunStepView): string {
 }
 
 const hasSteps = computed(() => (props.run?.steps.length ?? 0) > 0)
+/** 整轮结束后，个别工具事件可能没收到结果（桥只按事件流归一），不能再转圈。 */
+const isRunning = computed(() => props.run?.running === true)
 
 function toggle(): void {
   if (!hasSteps.value) return
@@ -109,15 +111,21 @@ function toggleStep(step: RunStepView): void {
           @tap="toggleStep(step)"
         >
           <view class="cw-run-state" :class="`is-${step.status}`">
-            <view v-if="step.status === 'running'" class="cw-run-spinner" aria-hidden="true" />
+            <view v-if="step.status === 'running' && isRunning" class="cw-run-spinner" aria-hidden="true" />
             <AppIcon
-              v-else-if="step.kind !== 'reasoning' && step.kind !== 'note'"
+              v-else-if="step.kind === 'reasoning' || step.kind === 'note'"
+              :name="stepIcon(step)"
+              :size="12"
+              :stroke-width="2"
+              tone="muted"
+            />
+            <AppIcon
+              v-else
               name="check"
               :size="11"
               :stroke-width="2.2"
               :tone="step.status === 'error' ? 'red' : 'success'"
             />
-            <AppIcon v-else :name="stepIcon(step)" :size="12" :stroke-width="2" tone="muted" />
           </view>
           <text class="cw-run-step-label">{{ step.label }}</text>
           <text class="cw-run-step-summary">{{ step.summary }}</text>

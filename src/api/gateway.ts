@@ -246,19 +246,23 @@ export function readGatewayTimeline(
 export function promptGatewaySession(
   sessionId: string,
   text: string,
-  attachment?: GatewayPromptAttachment,
+  attachments: GatewayPromptAttachment[] = [],
 ): Promise<{ ok: boolean; accepted: boolean; requestId: string }> {
-  // 文件消息把文件名写进文本段，时间线刷新后仍能看到附件名；
+  // 文件消息把每个文件名写进文本段，时间线刷新后仍能看到附件名；
   // 桥接端识别到这段「[文件] 名称」后不会再补一条裸的 [文件]。
-  const label = attachment
-    ? `${text !== '' ? `${text}\n` : ''}[文件] ${attachment.name}`
-    : text
+  const labels = attachments.map((attachment) => `[文件] ${attachment.name}`)
+  const label = [text, ...labels].filter((line) => line !== '').join('\n')
   const content: Array<Record<string, string>> = [{ type: 'text', text: label }]
-  if (attachment) content.push({ type: 'file', receiptId: attachment.receiptId })
+  for (const attachment of attachments) {
+    content.push({ type: 'file', receiptId: attachment.receiptId })
+  }
   return request({
     path: `/sessions/${encodeURIComponent(sessionId)}/prompt`,
     method: 'POST',
     body: { content, mode: 'queue' },
+    // 桥接端最长会等 30 秒拿 DSH 的受理结果，App 的默认 15 秒会先超时，
+    // 让用户看到一条“超时”但其实桌面端已经受理。
+    timeoutMs: 60_000,
   })
 }
 
@@ -364,6 +368,8 @@ export function answerGatewayAttention(
     path: `/attentions/${encodeURIComponent(attentionId)}/answer`,
     method: 'POST',
     body: { answers },
+    // 中继链路会排队，默认 15 秒容易在桌面端还在处理时就判超时。
+    timeoutMs: 30_000,
   })
 }
 
@@ -375,6 +381,7 @@ export function decideGatewayAttention(
     path: `/attentions/${encodeURIComponent(attentionId)}/decide`,
     method: 'POST',
     body: { decision },
+    timeoutMs: 30_000,
   })
 }
 

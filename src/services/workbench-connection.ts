@@ -19,6 +19,19 @@ export function describeConnectionError(cause: unknown): string {
 }
 
 /**
+ * Toast 用的错误文案：uni.request 超时/中断会带 `request:fail abort statusCode:-1 timeout`
+ * 这种机器文本，公网中继慢的时候很常见，不能原样弹给用户。
+ */
+export function errorText(cause: unknown, fallback = '操作失败，请稍后重试'): string {
+  const message = cause instanceof Error ? cause.message.trim() : ''
+  if (message === '') return fallback
+  if (/request:fail|statusCode:-1|timeout|abort|Failed to connect|network/i.test(message)) {
+    return '网络有点慢，请稍后重试'
+  }
+  return message
+}
+
+/**
  * 当前绑定工作台是否可操作：网关可达只是第一层，桌面 bridge 没起来时同样建不了会话、
  * 发不了消息。会话、项目、工作台、会话详情四处统一用这个判断，
  * 避免一处显示在线、另一处显示离线。

@@ -37,9 +37,10 @@ import {
   type GatewayAnswer,
   type GatewayAttention,
   type GatewayModelOption,
+  type GatewayPromptAttachment,
   type GatewayTimelineItem,
 } from '@/api/gateway'
-import { readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
+import { MAX_ATTACHMENTS, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
 import {
   followGatewaySession,
   type GatewayAssistantStreamFrame,
@@ -48,7 +49,7 @@ import {
 } from '@/api/gateway-follow'
 import { currentBinding, isRelayGateway } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
-import { describeConnectionError } from '@/services/workbench-connection'
+import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import {
@@ -93,6 +94,9 @@ const loading = ref(true)
 const sending = ref(false)
 const error = ref('')
 const anchor = ref('')
+// 补历史时不用 scroll-into-view 跳回去（会先闪一下再跳），改成量出新增内容高度后
+// 直接把 scroll-top 补偿到原来的消息位置。
+const scrollTopValue = ref(0)
 // 流式输出时用瞬时贴底，只有用户主动回到底部（点「最新」、发送消息）才带动画。
 const scrollAnimated = ref(false)
 // 用户往上翻历史时不抢滚动位置；回到底部后恢复自动跟随。
@@ -923,7 +927,7 @@ async function submitQuestion(answers: GatewayAnswer[]): Promise<void> {
     void refresh(true)
   } catch (cause) {
     attention.value = current
-    toast(cause instanceof Error ? cause.message : '提交失败，请重试')
+    toast(errorText(cause, '提交失败，请重试'))
   } finally {
     answering.value = false
   }
@@ -943,7 +947,7 @@ async function submitApproval(decision: 'allow' | 'reject' | 'cancel'): Promise<
     void refresh(true)
   } catch (cause) {
     attention.value = current
-    toast(cause instanceof Error ? cause.message : '提交失败，请重试')
+    toast(errorText(cause, '提交失败，请重试'))
   } finally {
     answering.value = false
   }
@@ -1120,7 +1124,7 @@ async function applyModelSelection(provider: string, model: string, reasoningEff
     }
     refreshModelLabel()
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : '切换模型失败')
+    toast(errorText(cause, '切换模型失败'))
   }
 }
 
@@ -1151,7 +1155,7 @@ async function applyPermission(value: string): Promise<void> {
     const result = await setGatewaySessionPermission(sessionId.value, value)
     permissionCurrent.value = result.current
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : '切换权限失败')
+    toast(errorText(cause, '切换权限失败'))
   }
 }
 
@@ -1234,10 +1238,11 @@ async function loadHistory(): Promise<void> {
   }
   loadingHistory.value = true
   // 工具行不再单独渲染，锚点必须落在真正有 DOM 的 user/assistant 上，
-  // 否则补历史后 scroll-into-view 找不到元素，位置会跳。
+  // 否则补历史后找不到元素，位置会跳。
   const anchorKey = messages.value.find(
     (item) => item.role === 'user' || (item.role === 'assistant' && item.text !== ''),
   )?.key
+  const anchorId = anchorKey ? messageElementId(anchorKey) : ''
   try {
     const page = await readGatewayTimeline(sessionId.value, {
       maxMessages: 30,
@@ -1250,15 +1255,42 @@ async function loadHistory(): Promise<void> {
       hasMoreHistory.value = false
       return
     }
+    // 记录插入前锚点消息在视口里的位置，插入后再量一次，把滚动位置补回原处；
+    // 这样读者视线里那条消息不会动，也不会出现先跳到最旧、再跳回来的闪屏。
+    const beforeTop = anchorId !== '' ? await elementTopOf(anchorId) : null
     messages.value = [...unique, ...messages.value]
     hasMoreHistory.value = page.hasMore === true
     await nextTick()
-    if (anchorKey) anchor.value = messageElementId(anchorKey)
+    if (anchorId !== '' && beforeTop !== null) {
+      const afterTop = await elementTopOf(anchorId)
+      if (afterTop !== null) {
+        const delta = afterTop - beforeTop
+        if (Math.abs(delta) > 1) {
+          const target = Math.max(0, lastScrollTop + delta)
+          scrollAnimated.value = false
+          scrollTopValue.value = target
+          lastScrollTop = target
+        }
+      }
+    }
   } catch (cause) {
-    toast(cause instanceof Error ? cause.message : '加载历史失败')
+    toast(errorText(cause, '加载历史失败'))
   } finally {
     loadingHistory.value = false
   }
+}
+
+/** 量一个消息节点在视口里的 top；节点还没渲染时返回 null。 */
+function elementTopOf(elementId: string): Promise<number | null> {
+  return new Promise((resolve) => {
+    uni.createSelectorQuery()
+      .select(`#${elementId}`)
+      .boundingClientRect((result) => {
+        const rect = Array.isArray(result) ? result[0] : result
+        resolve(rect && typeof rect.top === 'number' ? rect.top : null)
+      })
+      .exec()
+  })
 }
 
 function onScrollToUpper(): void {
@@ -1266,7 +1298,7 @@ function onScrollToUpper(): void {
   if (hasMoreHistory.value) void loadHistory()
 }
 
-async function send(text: string, attachment?: PickedAttachment): Promise<void> {
+async function send(text: string, attachments: PickedAttachment[] = []): Promise<void> {
   if (sending.value) return
   // 离线时先把话拦住，不然要等十几秒超时才知道发不出去。
   if (!online.value) {
@@ -1274,24 +1306,21 @@ async function send(text: string, attachment?: PickedAttachment): Promise<void> 
     return
   }
   sending.value = true
-  const displayText = attachment
-    ? `${text}${text !== '' ? '\n' : ''}[文件] ${attachment.name}`
-    : text
+  const files = attachments.slice(0, MAX_ATTACHMENTS)
+  const displayText = [text, ...files.map((file) => `[文件] ${file.name}`)]
+    .filter((line) => line !== '')
+    .join('\n')
   const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text: displayText }
   messages.value = [...messages.value, optimistic]
   await pinToBottom(true)
   try {
-    let receiptId: string | undefined
-    if (attachment) {
-      const data = await readAttachmentBase64(attachment)
-      const uploaded = await uploadGatewayAttachment(sessionId.value, attachment.name, data)
-      receiptId = uploaded.receiptId
+    const receipts: GatewayPromptAttachment[] = []
+    for (const file of files) {
+      const data = await readAttachmentBase64(file)
+      const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data)
+      receipts.push({ name: file.name, receiptId: uploaded.receiptId })
     }
-    await promptGatewaySession(
-      sessionId.value,
-      text,
-      attachment && receiptId ? { name: attachment.name, receiptId } : undefined,
-    )
+    await promptGatewaySession(sessionId.value, text, receipts)
     running.value = true
     // 立刻刷一次拿到服务端排队/开始事件，比等下一轮轮询更跟手。
     await new Promise((resolve) => setTimeout(resolve, 180))
@@ -1303,7 +1332,7 @@ async function send(text: string, attachment?: PickedAttachment): Promise<void> 
       online.value = false
       scheduleConnectionProbe()
     }
-    uni.showToast({ title: cause instanceof Error ? cause.message : '发送失败', icon: 'none' })
+    uni.showToast({ title: errorText(cause, '发送失败'), icon: 'none' })
   } finally {
     sending.value = false
   }
@@ -1316,7 +1345,7 @@ async function stop(): Promise<void> {
     stopPolling()
     await refresh(true)
   } catch (cause) {
-    uni.showToast({ title: cause instanceof Error ? cause.message : '停止失败', icon: 'none' })
+    uni.showToast({ title: errorText(cause, '停止失败'), icon: 'none' })
   }
 }
 
@@ -1423,6 +1452,7 @@ function more(): void {
         class="cw-scroll"
         scroll-y
         :scroll-into-view="anchor"
+        :scroll-top="scrollTopValue"
         :scroll-with-animation="scrollAnimated"
         :lower-threshold="24"
         :upper-threshold="80"

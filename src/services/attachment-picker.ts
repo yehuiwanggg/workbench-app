@@ -9,6 +9,8 @@ export interface PickedAttachment {
 }
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+/** 一次最多带几个文件；再多对桥和手机内存都不友好。 */
+export const MAX_ATTACHMENTS = 9
 
 interface ChooseFileResult {
   tempFiles?: Array<{ path?: string; name?: string; size?: number; file?: File }>
@@ -22,34 +24,41 @@ type ChooseFile = (options: {
   fail: (error: { errMsg?: string }) => void
 }) => void
 
-function pickH5File(): Promise<PickedAttachment> {
+function pickH5Files(): Promise<PickedAttachment[]> {
   const chooseFile = (uni as unknown as { chooseFile?: ChooseFile }).chooseFile
   if (typeof chooseFile !== 'function') return Promise.reject(new Error('当前环境不支持选择文件'))
   return new Promise((resolve, reject) => {
     chooseFile({
-      count: 1,
+      count: MAX_ATTACHMENTS,
       type: 'all',
       success: (result) => {
-        const picked = result.tempFiles?.[0]
-        const path = picked?.path ?? result.tempFilePaths?.[0] ?? ''
-        const name = picked?.name ?? nameFromPath(path)
-        const size = Number(picked?.size ?? picked?.file?.size ?? 0)
-        if (size > MAX_ATTACHMENT_BYTES) {
-          reject(new Error('文件超过 20 MB 上限'))
-          return
+        const picked = result.tempFiles ?? []
+        const files: PickedAttachment[] = []
+        for (const item of picked) {
+          const path = item.path ?? ''
+          const name = item.name ?? nameFromPath(path)
+          const size = Number(item.size ?? item.file?.size ?? 0)
+          if (size > MAX_ATTACHMENT_BYTES) {
+            reject(new Error(`「${name || '文件'}」超过 20 MB 上限`))
+            return
+          }
+          if (item.file || path !== '') files.push({ name: name || 'attachment', size, path, file: item.file })
         }
-        if (!picked?.file && path === '') {
-          reject(new Error('没有拿到文件'))
-          return
+        // 个别浏览器只回 tempFilePaths，没有 tempFiles。
+        if (files.length === 0) {
+          for (const path of result.tempFilePaths ?? []) {
+            if (path !== '') files.push({ name: nameFromPath(path), size: 0, path })
+          }
         }
-        resolve({ name: name || 'attachment', size, path, file: picked?.file })
+        if (files.length === 0) reject(new Error('没有拿到文件'))
+        else resolve(files.slice(0, MAX_ATTACHMENTS))
       },
       fail: (error) => reject(new Error(pickErrorMessage(error?.errMsg))),
     })
   })
 }
 
-function pickAppFile(): Promise<PickedAttachment> {
+function pickAppFiles(): Promise<PickedAttachment[]> {
   return new Promise((resolve, reject) => {
     const plusApi = (globalThis as { plus?: any }).plus
     if (!plusApi?.android || !plusApi?.io) {
@@ -61,6 +70,8 @@ function pickAppFile(): Promise<PickedAttachment> {
     const intent = new Intent('android.intent.action.GET_CONTENT')
     intent.setType('*/*')
     intent.addCategory('android.intent.category.OPENABLE')
+    // 系统文件选择器默认单选；多选要显式打开 EXTRA_ALLOW_MULTIPLE。
+    intent.putExtra('android.intent.extra.ALLOW_MULTIPLE', true)
     const requestCode = 0x5742
     const previous = activity.onActivityResult
     let settled = false
@@ -80,35 +91,74 @@ function pickAppFile(): Promise<PickedAttachment> {
         return
       }
       try {
-        const uri = data.getData()
-        const uriText = String(uri?.toString() ?? '')
-        const resolver = activity.getContentResolver()
-        const info = readOpenableInfo(plusApi, resolver, uri, uriText)
-        let path = info.path
-        if (path === '' && uriText !== '') {
+        const uris = collectResultUris(data)
+        if (uris.length === 0) {
+          finish(() => reject(new Error('已取消选择')))
+          return
+        }
+        const files: PickedAttachment[] = []
+        let firstError: Error | null = null
+        for (const uri of uris.slice(0, MAX_ATTACHMENTS)) {
           try {
-            path = plusApi.io.convertLocalFileSystemURL(uriText)
-          } catch {
-            path = ''
+            files.push(attachmentFromUri(plusApi, activity, uri))
+          } catch (error) {
+            // 一个文件读失败不拖累其它文件；全都失败时再把第一条错误抛出去。
+            firstError ??= error instanceof Error ? error : new Error('选择文件失败')
           }
         }
-        // 取不到 DISPLAY_NAME 时用 URI 末段兜底；卓易通等兼容层会在 query 上直接失败。
-        const name = info.name || attachmentNameFromUri(uriText)
-        if (path === '' && uriText === '') {
-          finish(() => reject(new Error('无法访问所选文件')))
+        if (files.length === 0) {
+          finish(() => reject(new Error(pickAppErrorMessage(firstError))))
           return
         }
-        if (info.size > MAX_ATTACHMENT_BYTES) {
-          finish(() => reject(new Error('文件超过 20 MB 上限')))
-          return
-        }
-        finish(() => resolve({ name: name || 'attachment', size: info.size, path, uri: uriText }))
+        finish(() => resolve(files))
       } catch (error) {
         finish(() => reject(new Error(pickAppErrorMessage(error))))
       }
     }
     activity.startActivityForResult(intent, requestCode)
   })
+}
+
+/** 多选时文件在 ClipData 里，单选才是 data.getData()。 */
+function collectResultUris(data: any): any[] {
+  const uris: any[] = []
+  try {
+    const clip = typeof data?.getClipData === 'function' ? data.getClipData() : null
+    if (clip && typeof clip.getItemCount === 'function') {
+      const count = Math.min(Number(clip.getItemCount()) || 0, MAX_ATTACHMENTS)
+      for (let index = 0; index < count; index += 1) {
+        const uri = clip.getItemAt(index)?.getUri?.()
+        if (uri) uris.push(uri)
+      }
+    }
+  } catch {
+    // 兼容层可能没有 ClipData，退回单选的 getData()。
+  }
+  if (uris.length === 0) {
+    const single = typeof data?.getData === 'function' ? data.getData() : null
+    if (single) uris.push(single)
+  }
+  return uris
+}
+
+/** 把一个 SAF URI 变成可读附件：元数据拿不到时用 URI 末段和本地路径兜底。 */
+function attachmentFromUri(plusApi: any, activity: any, uri: any): PickedAttachment {
+  const uriText = String(uri?.toString?.() ?? '')
+  const resolver = activity.getContentResolver()
+  const info = readOpenableInfo(plusApi, resolver, uri, uriText)
+  let path = info.path
+  if (path === '' && uriText !== '') {
+    try {
+      path = plusApi.io.convertLocalFileSystemURL(uriText)
+    } catch {
+      path = ''
+    }
+  }
+  // 取不到 DISPLAY_NAME 时用 URI 末段兜底；卓易通等兼容层会在 query 上直接失败。
+  const name = info.name || attachmentNameFromUri(uriText)
+  if (path === '' && uriText === '') throw new Error('无法访问所选文件')
+  if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(`「${name}」超过 20 MB 上限`)
+  return { name: name || 'attachment', size: info.size, path, uri: uriText }
 }
 
 /** 取不到 DISPLAY_NAME 时用 URI 末段兜底；content://document/... 的末段通常就是文件名。 */
@@ -192,12 +242,12 @@ function openContentStream(plusApi: any, resolver: any, uriText: string): any {
   }
 }
 
-export function chooseAttachment(): Promise<PickedAttachment> {
+export function chooseAttachments(): Promise<PickedAttachment[]> {
   // #ifdef APP-PLUS
-  return pickAppFile()
+  return pickAppFiles()
   // #endif
   // #ifndef APP-PLUS
-  return pickH5File()
+  return pickH5Files()
   // #endif
 }
 

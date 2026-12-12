@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { chooseAttachment, type PickedAttachment } from '@/services/attachment-picker'
+import { chooseAttachments, MAX_ATTACHMENTS, type PickedAttachment } from '@/services/attachment-picker'
 
 const props = defineProps<{
   running?: boolean
@@ -13,14 +13,14 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  send: [text: string, attachment?: PickedAttachment]
+  send: [text: string, attachments?: PickedAttachment[]]
   stop: []
   pickModel: []
   pickPermission: []
 }>()
 
 const draft = ref('')
-const attachment = ref<PickedAttachment | null>(null)
+const attachments = ref<PickedAttachment[]>([])
 const attaching = ref(false)
 // auto-height 在 App 端会把内部容器撑到全高、盖住下面的模型/权限行，
 // 这里改成按行数自己算高度：最多 6 行，再多就在输入框内部滚动。
@@ -39,21 +39,33 @@ function onLineChange(event: Event): void {
 // 文字和附件至少有一样才让发送键亮起；运行中不允许再发。
 const canSend = computed(
   () =>
-    (draft.value.trim().length > 0 || attachment.value !== null) &&
+    (draft.value.trim().length > 0 || attachments.value.length > 0) &&
     !props.running &&
     !props.offline &&
     !attaching.value,
 )
+
+const canAddMore = computed(() => attachments.value.length < MAX_ATTACHMENTS)
 
 const placeholderText = computed(
   () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…'),
 )
 
 async function attach(): Promise<void> {
-  if (props.offline || attaching.value) return
+  if (props.offline || attaching.value || !canAddMore.value) return
   attaching.value = true
   try {
-    attachment.value = await chooseAttachment()
+    const picked = await chooseAttachments()
+    const merged = [...attachments.value]
+    for (const file of picked) {
+      // 同一个文件重复选中时不叠加，按名称+大小去重。
+      const duplicated = merged.some((item) => item.name === file.name && item.size === file.size)
+      if (!duplicated && merged.length < MAX_ATTACHMENTS) merged.push(file)
+    }
+    attachments.value = merged
+    if (attachments.value.length >= MAX_ATTACHMENTS && picked.length > 0) {
+      toast(`一次最多带 ${MAX_ATTACHMENTS} 个文件`)
+    }
   } catch (error) {
     const message = error instanceof Error ? error.message : '选择文件失败'
     if (message !== '已取消选择') toast(message)
@@ -62,8 +74,8 @@ async function attach(): Promise<void> {
   }
 }
 
-function removeAttachment(): void {
-  attachment.value = null
+function removeAttachment(index: number): void {
+  attachments.value = attachments.value.filter((_item, itemIndex) => itemIndex !== index)
 }
 
 function fileSize(bytes: number): string {
@@ -78,10 +90,10 @@ function send(): void {
     return
   }
   const value = draft.value.trim()
-  if ((!value && !attachment.value) || props.running || attaching.value) return
-  emit('send', value, attachment.value ?? undefined)
+  if ((!value && attachments.value.length === 0) || props.running || attaching.value) return
+  emit('send', value, attachments.value.length > 0 ? [...attachments.value] : undefined)
   draft.value = ''
-  attachment.value = null
+  attachments.value = []
   lineCount.value = 1
 }
 
@@ -147,20 +159,22 @@ function toast(title: string): void {
           <AppIcon name="arrow-up" :size="18" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
         </view>
       </view>
-      <view v-if="attachment" class="cw-attachment">
-        <AppIcon name="file" :size="15" :stroke-width="1.8" tone="muted" />
-        <text class="cw-attachment-name">{{ attachment.name }}</text>
-        <text v-if="fileSize(attachment.size)" class="cw-attachment-size">{{ fileSize(attachment.size) }}</text>
-        <view class="cw-attachment-remove" role="button" aria-label="移除文件" @tap="removeAttachment">
-          <AppIcon name="x" :size="12" :stroke-width="2" tone="muted" />
+      <view v-if="attachments.length > 0" class="cw-attachment-list">
+        <view v-for="(file, index) in attachments" :key="`${file.name}-${file.size}-${index}`" class="cw-attachment">
+          <AppIcon name="file" :size="15" :stroke-width="1.8" tone="muted" />
+          <text class="cw-attachment-name">{{ file.name }}</text>
+          <text v-if="fileSize(file.size)" class="cw-attachment-size">{{ fileSize(file.size) }}</text>
+          <view class="cw-attachment-remove" role="button" aria-label="移除文件" @tap="removeAttachment(index)">
+            <AppIcon name="x" :size="12" :stroke-width="2" tone="muted" />
+          </view>
         </view>
       </view>
       <view class="cw-toolbar">
         <view
           class="cw-add"
-          :class="{ 'is-disabled': offline || attaching }"
+          :class="{ 'is-disabled': offline || attaching || !canAddMore }"
           role="button"
-          aria-label="选择文件"
+          :aria-label="canAddMore ? '选择文件' : `最多 ${MAX_ATTACHMENTS} 个文件`"
           @tap="attach"
         >
           <AppIcon v-if="!attaching" name="plus" :size="16" :stroke-width="2.2" tone="muted" />
@@ -282,12 +296,19 @@ function toast(title: string): void {
   box-shadow: 0 6rpx 16rpx rgba(22, 119, 255, 0.28);
 }
 
+.cw-attachment-list {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  min-width: 0;
+  margin: 2rpx 0 4rpx;
+}
+
 .cw-attachment {
   display: flex;
   align-items: center;
   gap: 8rpx;
   min-width: 0;
-  margin: 2rpx 0 4rpx;
   padding: 8rpx 10rpx 8rpx 12rpx;
   border-radius: 14rpx;
   background: var(--surface-2);

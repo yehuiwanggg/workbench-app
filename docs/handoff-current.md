@@ -24,6 +24,11 @@
 - 在线状态：会话页和列表页统一走 `services/connection-status.ts`（并发合并、单次失败重试一次、1.5s 缓存）；离线后 5 秒自动重探，任一状态请求成功立即恢复绿点，单次抖动不再把在线点打成灰。
 - 连接：中继地址（`/cp/v1/gateway/`）下不再建立 SSE —— 中继是请求/响应长轮询，follow 会被整包缓冲、25 秒后才以错误结束并占住一条桌面端通道；改为轮询（运行中 1 秒、空闲 2 秒）。
 - 输入框：`auto-height` 在 App 端会把 textarea 内部容器撑到全高、盖住下面的模型/权限行；关掉 auto-height，改按 `@linechange` 的行数自己算高度（最多 6 行），超出部分在输入框内部滚动。
+- 附件：一次可选/发送多个文件（SAF `EXTRA_ALLOW_MULTIPLE` + ClipData，H5 `chooseFile` count 9），最多 9 个；每个文件单独上传换 receipt，prompt 的 content 里带多条 file part（桥本来就支持多个 receipt）。
+- 错误文案：`errorText()` 统一把 `request:fail abort statusCode:-1 timeout` 这类网络错误换成「网络有点慢，请稍后重试」；prompt 超时从 15 秒放宽到 60 秒（桥最多等 30 秒），回答/授权请求放宽到 30 秒。
+- 执行摘要：整轮结束后即使个别工具事件没收到结果，也不再显示转圈（面板按 `run.running` 决定是否转圈）。
+- 补历史：改为量锚点消息前后的视口位置，用 `scroll-top` 补偿，不再用 `scroll-into-view` 跳回（会先跳到最旧再跳回来，闪一下）。
+- 桌面桥：`normalizeEvent` 只把 `source.kind === 'user'` 的 user/message 当作用户消息；项目记忆、时间上下文、技能目录、后台任务结果等注入内容不再变成手机上的用户气泡，也不会把执行过程切到错误的一轮。桌面端需要重启一次 DSH 才生效。
 - 版本 0.1.4（104）：为在线更新准备，打包走 HBuilderX 云端证书（包名 `com.workbench.remote`）。
 
 ## 运行
