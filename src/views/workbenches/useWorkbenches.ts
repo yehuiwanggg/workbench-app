@@ -1,13 +1,17 @@
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/http'
-import { confirmPairingByCode } from '@/api/workbenches'
+import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
 import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
   currentBinding,
   exchangeDeviceToken,
+  isRelayGateway,
+  listBindings,
+  normalizeGatewayUrl,
   setCurrentBinding,
   upsertBinding,
 } from '@/services/bindings'
+import { getServerUrl } from '@/services/token-store'
 import {
   describeConnectionError,
   listBoundWorkbenches,
@@ -115,8 +119,13 @@ export function useWorkbenches() {
         return false
       }
       // 配对凭证只有 2 分钟有效期，拿到后立刻换成网关的长期设备令牌。
+      // 控制面会优先给隧道地址（能走 SSE），失败时用中继地址回退。
+      const relayGatewayUrl = paired.workbench.relayGatewayUrl
+        ? normalizeGatewayUrl(paired.workbench.relayGatewayUrl)
+        : undefined
       const grant = await exchangeDeviceToken({
         gatewayUrl,
+        relayGatewayUrl,
         pairingGrant: paired.pairingGrant,
         deviceName,
       })
@@ -124,6 +133,7 @@ export function useWorkbenches() {
         id: paired.workbench.id,
         name: paired.workbench.name,
         gatewayUrl: grant.gatewayUrl || gatewayUrl,
+        relayGatewayUrl,
         deviceToken: grant.deviceToken,
         deviceId: grant.deviceId,
         pairedAt: new Date().toISOString(),
@@ -142,6 +152,32 @@ export function useWorkbenches() {
     }
   }
 
+  /**
+ * 旧绑定存的是控制面中继地址；控制面改成优先下发隧道地址后，这里静默升级，
+ * 老用户不用重新配对就能拿到 SSE 直连。失败时保持原地址。
+ */
+  async function upgradeRelayBindings(): Promise<void> {
+    const bindings = listBindings().filter((item) => isRelayGateway(item.gatewayUrl))
+    if (bindings.length === 0) return
+    try {
+      const workbenches = await listWorkbenches()
+      const reported = new Map(workbenches.map((item) => [item.id, item.gatewayUrl ?? '']))
+      const server = getServerUrl().replace(/\/+$/, '')
+      for (const binding of bindings) {
+        const tunnel = normalizeGatewayUrl(reported.get(binding.id) ?? '')
+        // 只升级到隧道地址；控制面还没上报时保持中继。
+        if (tunnel === '' || isRelayGateway(tunnel)) continue
+        upsertBinding({
+          ...binding,
+          gatewayUrl: tunnel,
+          relayGatewayUrl: `${server}/cp/v1/gateway/${binding.id}/remote-gateway`,
+        })
+      }
+    } catch {
+      // 控制面不可达时保持现有中继绑定，不影响本地探活。
+    }
+  }
+
   async function load(): Promise<void> {
     if (inFlight) return
     inFlight = true
@@ -149,6 +185,7 @@ export function useWorkbenches() {
     error.value = ''
     if (!loadedOnce.value) loading.value = true
     try {
+      await upgradeRelayBindings()
       const list = await listBoundWorkbenches()
       if (token !== loadToken) return
       rows.value = list

@@ -17,6 +17,8 @@ export interface WorkbenchSummary {
   id: string
   name: string
   version: string | null
+  /** 桌面端心跳上报的网关地址；控制面已改为优先给隧道直连地址。 */
+  gatewayUrl?: string | null
   online: boolean
   lastSeenAt: string | null
   createdAt: string
@@ -32,8 +34,8 @@ export interface DevicePublicKey {
 export interface PairingResult {
   pairingGrant: string
   grantExpiresIn: number
-  /** gatewayUrl 由桌面端心跳上报；没上报过时为空，配对后无法直接连网关。 */
-  workbench: { id: string; name: string; gatewayUrl: string | null }
+  /** gatewayUrl 是优先下发的隧道地址；relayGatewayUrl 是控制面中继，隧道不通时回退。 */
+  workbench: { id: string; name: string; gatewayUrl: string | null; relayGatewayUrl?: string | null }
   device: { id: string; name: string }
   scopes: string[]
 }

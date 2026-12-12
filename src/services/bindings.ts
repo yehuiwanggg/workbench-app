@@ -13,8 +13,10 @@ const CURRENT_KEY = 'workbench.current-binding.v2'
 export interface WorkbenchBinding {
   id: string
   name: string
-  /** 完整网关地址，已带 /remote-gateway。 */
+  /** 完整网关地址，已带 /remote-gateway。优先是隧道直连地址（可走 SSE）。 */
   gatewayUrl: string
+  /** 控制面中继地址；隧道地址连不上时回退用，仍是轮询链路。 */
+  relayGatewayUrl?: string
   deviceToken: string
   deviceId: string
   pairedAt: string
@@ -170,17 +172,20 @@ function requestDeviceToken(base: string, input: {
   })
 }
 
-/** 用配对凭证换取设备令牌；局域网地址不通时自动尝试控制面公网网关。 */
+/** 用配对凭证换取设备令牌；优先隧道直连地址，连不上时自动回退控制面中继。 */
 export async function exchangeDeviceToken(input: {
   gatewayUrl: string
+  relayGatewayUrl?: string
   pairingGrant: string
   deviceName: string
 }): Promise<DeviceSessionGrant> {
   const base = normalizeGatewayUrl(input.gatewayUrl)
   if (base === '') throw new Error('这台工作台没有上报网关地址')
+  const relay = input.relayGatewayUrl ? normalizeGatewayUrl(input.relayGatewayUrl) : ''
   const candidates = [base]
+  if (relay && relay !== base) candidates.push(relay)
   const fallback = publicGatewayFallback(base)
-  if (fallback && fallback !== base) candidates.push(fallback)
+  if (fallback && !candidates.includes(fallback)) candidates.push(fallback)
   let lastError: unknown = null
   for (const candidate of candidates) {
     try {
