@@ -1,6 +1,42 @@
 import type { ApiErrorBody, SessionPayload } from '@/types/control-plane'
 import { clearAuth, getSession, saveAuth } from '@/services/token-store'
 
+/** 控制面请求的最长等待时间：工作台重连时服务端可能短暂无响应，不能让请求一直挂着。 */
+const REQUEST_TIMEOUT_MS = 12_000
+/** 幂等请求失败后的重试间隔（加抖动，避免并发请求同时重试再次撞上限流窗口）。 */
+const RETRY_DELAY_MIN_MS = 400
+const RETRY_DELAY_MAX_MS = 600
+/** 0 表示网络层失败；其余是限流或网关/服务端临时不可用，幂等请求值得再试一次。 */
+const RETRYABLE_STATUS_CODES = new Set([0, 429, 502, 503, 504])
+
+/**
+ * 登录、刷新、注册、登出等鉴权接口会改变服务端状态、重复计数或触发风控，
+ * 即使调用方显式声明 retryable 也不能自动重试。
+ */
+const NON_RETRYABLE_AUTH_PATHS = [
+  '/cp/v1/auth/login',
+  '/cp/v1/auth/refresh',
+  '/cp/v1/auth/register',
+  '/cp/v1/auth/logout',
+]
+
+export type RequestMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+
+/** 重试判定只依赖路径、方法和显式标记，单测可以直接构造。 */
+export interface RetryRequestOptions {
+  path: string
+  method?: RequestMethod
+  /** 非 GET 请求只有在显式声明可安全重试后才会自动重试。 */
+  retryable?: boolean
+}
+
+export interface RequestOptions extends RetryRequestOptions {
+  body?: Record<string, unknown>
+  auth?: boolean
+  /** 内部刷新令牌时跳过自动刷新，避免递归。 */
+  skipRefresh?: boolean
+}
+
 export class ApiError extends Error {
   readonly code: string
   readonly statusCode: number
@@ -28,13 +64,34 @@ export class ApiError extends Error {
   }
 }
 
-interface RequestOptions {
-  path: string
-  method?: 'GET' | 'POST' | 'PUT' | 'DELETE'
-  body?: Record<string, unknown>
-  auth?: boolean
-  /** 内部刷新令牌时跳过自动刷新，避免递归。 */
-  skipRefresh?: boolean
+function isAuthEndpoint(path: string): boolean {
+  const pathname = path.split('?')[0] ?? ''
+  return NON_RETRYABLE_AUTH_PATHS.some(
+    (authPath) => pathname === authPath || pathname.startsWith(`${authPath}/`),
+  )
+}
+
+/**
+ * 判断一次失败是否值得原样重试一次。
+ * 只有幂等请求参与：GET 天然幂等，其他方法要靠 retryable 显式声明；
+ * 鉴权接口与 4xx 业务错误不重试，避免重复提交或掩盖真实错误。
+ */
+export function shouldRetryRequest(error: unknown, options: RetryRequestOptions): boolean {
+  const method = options.method ?? 'GET'
+  if (method !== 'GET' && options.retryable !== true) return false
+  if (isAuthEndpoint(options.path)) return false
+  if (!(error instanceof ApiError)) return false
+  return RETRYABLE_STATUS_CODES.has(error.statusCode)
+}
+
+function retryDelayMs(): number {
+  return RETRY_DELAY_MIN_MS + Math.floor(Math.random() * (RETRY_DELAY_MAX_MS - RETRY_DELAY_MIN_MS + 1))
+}
+
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
 }
 
 let refreshPromise: Promise<boolean> | null = null
@@ -45,6 +102,7 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
       url: `${getSession().serverUrl.replace(/\/+$/, '')}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
+      timeout: REQUEST_TIMEOUT_MS,
       header: {
         'content-type': 'application/json',
         ...(token ? { authorization: `Bearer ${token}` } : {}),
@@ -84,6 +142,23 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
   })
 }
 
+/** 幂等请求失败时自动重试一次；重试仍失败则抛出首次错误，保持对外文案稳定。 */
+async function requestWithRetry<T>(options: RequestOptions, token: string): Promise<T> {
+  try {
+    return await rawRequest<T>(options, token)
+  } catch (error) {
+    if (!shouldRetryRequest(error, options)) throw error
+    await delay(retryDelayMs())
+    try {
+      // 等待期间可能刚好完成了令牌刷新，重试前重新读取一次，避免继续用旧令牌。
+      const retryToken = options.auth === false ? '' : getSession().accessToken
+      return await rawRequest<T>(options, retryToken)
+    } catch {
+      throw error
+    }
+  }
+}
+
 async function refreshAccessToken(): Promise<boolean> {
   const { refreshToken } = getSession()
   if (!refreshToken) return false
@@ -108,7 +183,7 @@ export async function request<T>(options: RequestOptions): Promise<T> {
   const auth = options.auth !== false
   const token = auth ? getSession().accessToken : ''
   try {
-    return await rawRequest<T>(options, token)
+    return await requestWithRetry<T>(options, token)
   } catch (error) {
     if (
       auth &&
@@ -121,7 +196,7 @@ export async function request<T>(options: RequestOptions): Promise<T> {
       })
       const refreshed = await refreshPromise
       if (refreshed) {
-        return rawRequest<T>(options, getSession().accessToken)
+        return requestWithRetry<T>(options, getSession().accessToken)
       }
     }
     throw error

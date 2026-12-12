@@ -29,6 +29,11 @@
 - 执行摘要：整轮结束后即使个别工具事件没收到结果，也不再显示转圈（面板按 `run.running` 决定是否转圈）。
 - 补历史：改为量锚点消息前后的视口位置，用 `scroll-top` 补偿，不再用 `scroll-into-view` 跳回（会先跳到最旧再跳回来，闪一下）。
 - 桌面桥：`normalizeEvent` 只把 `source.kind === 'user'` 的 user/message 当作用户消息；项目记忆、时间上下文、技能目录、后台任务结果等注入内容不再变成手机上的用户气泡，也不会把执行过程切到错误的一轮。桌面端需要重启一次 DSH 才生效。
+- 附件读取：`plus.android` 桥拿到的 `InputStream`/cursor 不保证暴露 `close()`，统一走 `closeQuietly`（直接调不到就 `plus.android.invoke`），单/多选发送都不再抛 `i.close is not a function`；`content://` 里编码的 `raw:`/`primary:` 路径会先还原成真实路径再读，`msf:` 这类文档 id 不硬拼路径；多选结果改走 `ClipData` 的 invoke 兜底（部分兼容层直接拿不到）。
+- 会话列表：桥为每个会话补 `lastReplyAt`（最后一次 `turn/end`，回退 `assistant/message`，带缓存、单次最多补算 40 个）；App 按它排序，运行中置顶显示「进行中」，其它显示「X 分钟前」。
+- 补历史：`hasMoreHistory` 只按用户轮次判断（`hasEarlier`），工具/思考/提示条不再被当成「还有历史」；进入会话定位完成后 400ms 内不响应 `scrolltoupper`，不会一进去就自动补一页。
+- 服务器链路：`api/http.ts` 请求加 12 秒超时、GET/可重试错误自动重试一次（鉴权接口不重试）；手动检查更新失败 800ms 后重试一次；网关轮询 `state` 用 8 秒、`timeline` 用 12 秒超时，避免中继挂起请求长时间占用连接。
+- 草稿：输入框按 `sessionId` 缓存文本和附件元数据（300ms 防抖、7 天过期、发送后清空），退出再进会话能恢复。
 - 版本 0.1.4（104）：为在线更新准备，打包走 HBuilderX 云端证书（包名 `com.workbench.remote`）。
 
 ## 运行

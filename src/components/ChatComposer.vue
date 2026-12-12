@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import { chooseAttachments, MAX_ATTACHMENTS, type PickedAttachment } from '@/services/attachment-picker'
+import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
 
 const props = defineProps<{
   running?: boolean
@@ -10,6 +11,8 @@ const props = defineProps<{
   placeholder?: string
   model?: string
   permission?: string
+  /** 当前会话 id；传了才按会话缓存草稿，没传（如运行中页）就完全不读写存储。 */
+  sessionId?: string
 }>()
 
 const emit = defineEmits<{
@@ -50,6 +53,124 @@ const canAddMore = computed(() => attachments.value.length < MAX_ATTACHMENTS)
 const placeholderText = computed(
   () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…'),
 )
+
+/* ---------------- 草稿按会话缓存 ---------------- */
+
+/** 打字时每敲一下都写盘太费；停顿 300ms 再落一次。 */
+const DRAFT_SAVE_DELAY = 300
+let draftTimer: ReturnType<typeof setTimeout> | null = null
+/** 恢复草稿期间挂起自动保存：程序写入不算用户编辑。 */
+let restoringDraft = false
+
+function currentSessionId(): string {
+  return (props.sessionId ?? '').trim()
+}
+
+/**
+ * 附件里的 File 既不能序列化、跨页面也活不下来，草稿只留能重建列表的元数据；
+ * 恢复时 file 留空，App 端发消息靠 path / uri 读取。
+ */
+function toDraftAttachment(file: PickedAttachment): DraftAttachment {
+  const attachment: DraftAttachment = { name: file.name, size: file.size, path: file.path }
+  if (file.uri) attachment.uri = file.uri
+  return attachment
+}
+
+function snapshotDraft(): ComposerDraft {
+  return {
+    text: draft.value,
+    attachments: attachments.value.map(toDraftAttachment),
+    savedAt: Date.now(),
+  }
+}
+
+function stopDraftTimer(): void {
+  if (draftTimer === null) return
+  clearTimeout(draftTimer)
+  draftTimer = null
+}
+
+function hasDraftContent(): boolean {
+  return draft.value.trim() !== '' || attachments.value.length > 0
+}
+
+/**
+ * 立刻把当前输入写进指定会话的草稿（默认当前会话）。
+ * 空内容时反过来清掉旧草稿，免得走的时候留下一个过期空壳。
+ */
+function flushDraft(sessionId = currentSessionId()): void {
+  stopDraftTimer()
+  if (sessionId === '') return
+  if (!hasDraftContent()) {
+    clearDraft(sessionId)
+    return
+  }
+  saveDraft(sessionId, snapshotDraft())
+}
+
+function scheduleSave(): void {
+  // sessionId 为空时不写：运行中页/旧调用方没传会话 id，不该产生无主草稿。
+  if (currentSessionId() === '') return
+  stopDraftTimer()
+  draftTimer = setTimeout(() => {
+    draftTimer = null
+    flushDraft()
+  }, DRAFT_SAVE_DELAY)
+}
+
+function restoreDraft(sessionId: string): void {
+  const cached = sessionId === '' ? null : readDraft(sessionId)
+  // 恢复是程序写入，不是用户编辑：先挂起自动保存，等这一轮响应式刷新跑完再解除。
+  // 否则刚读出来的内容会被原样写回去，白白刷新 savedAt，让 7 天过期判断失效。
+  restoringDraft = true
+  draft.value = cached?.text ?? ''
+  attachments.value = (cached?.attachments ?? []).map((file) => {
+    const picked: PickedAttachment = { name: file.name, size: file.size, path: file.path }
+    if (file.uri) picked.uri = file.uri
+    return picked
+  })
+  // 恢复长文本时要按换行数把输入框撑开；上限和手动输入一致，避免盖住下面的工具栏。
+  const lines = draft.value === '' ? 1 : draft.value.split('\n').length
+  lineCount.value = Math.min(MAX_INPUT_LINES, Math.max(1, lines))
+  void nextTick(() => {
+    restoringDraft = false
+  })
+}
+
+watch([draft, attachments], () => {
+  if (restoringDraft) return
+  scheduleSave()
+})
+
+watch(
+  () => props.sessionId,
+  (sessionId, previousSessionId) => {
+    const next = (sessionId ?? '').trim()
+    const previous = (previousSessionId ?? '').trim()
+    if (previous !== '') {
+      // 切换会话前先把上一会话还没落盘的内容存好，否则防抖计时器会把旧内容写到新会话键上。
+      flushDraft(previous)
+    } else {
+      stopDraftTimer()
+      // 会话 id 是异步拿到的（先打字、后拿到 id）：这段输入属于刚进入的会话，
+      // 直接挂到新键上，不能被存储里的旧草稿覆盖掉。
+      if (next !== '' && hasDraftContent()) {
+        saveDraft(next, snapshotDraft())
+        return
+      }
+    }
+    restoreDraft(next)
+  },
+)
+
+onMounted(() => {
+  restoreDraft(currentSessionId())
+})
+
+// 直接离开页面时（如返回上一页）不会再触发 sessionId 变化，这里兜底补存最后一次输入。
+onBeforeUnmount(() => {
+  flushDraft()
+})
 
 async function attach(): Promise<void> {
   if (props.offline || attaching.value || !canAddMore.value) return
@@ -92,9 +213,12 @@ function send(): void {
   const value = draft.value.trim()
   if ((!value && attachments.value.length === 0) || props.running || attaching.value) return
   emit('send', value, attachments.value.length > 0 ? [...attachments.value] : undefined)
+  // 内容已经交给父级发送：清空输入并立刻删草稿，避免下次进会话又冒出已发出的内容。
+  stopDraftTimer()
   draft.value = ''
   attachments.value = []
   lineCount.value = 1
+  if (currentSessionId() !== '') clearDraft(currentSessionId())
 }
 
 /** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */

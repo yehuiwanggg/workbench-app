@@ -46,12 +46,29 @@ let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressPoint: { x: number; y: number } | null = null
 let suppressOpen = false
 
-const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
+/** 排序与展示都用「最后一轮回复完成时间」；运行中的会话排最前，没有回复就退回提问时间。 */
+function sessionStamp(item: GatewaySession): number {
+  if (item.running) return Number.MAX_SAFE_INTEGER
+  return item.lastReplyAt ?? item.updatedAt ?? 0
+}
+
+function sessionTimeText(item: GatewaySession): string {
+  if (item.running) return '进行中'
+  const stamp = item.lastReplyAt ?? item.updatedAt
+  if (!stamp) return '—'
+  return relativeTime(new Date(stamp).toISOString())
+}
+
+const orderedSessions = computed<GatewaySession[]>(() => (
+  [...sessions.value].sort((a, b) => sessionStamp(b) - sessionStamp(a))
+))
+
+const rows = computed<RecentSession[]>(() => orderedSessions.value.map((item) => ({
   id: item.id,
   title: item.title || '未命名会话',
   project: projectName(item.cwd),
   cwd: item.cwd,
-  time: relativeTime(item.updatedAt ? new Date(item.updatedAt).toISOString() : null),
+  time: sessionTimeText(item),
   running: item.running,
 })))
 
@@ -67,7 +84,7 @@ const recent = computed<RecentSession[]>(() => (
     : rows.value.filter((item) => item.cwd === activeProject.value)
 ))
 
-const projects = computed(() => groupSessionsByProject(sessions.value))
+const projects = computed(() => groupSessionsByProject(orderedSessions.value))
 const activeName = computed(() => projects.value.find((item) => item.id === activeProject.value)?.name ?? '')
 
 /** 没有绑定工作台时重试没有意义，直接给配对入口。 */

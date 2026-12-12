@@ -104,6 +104,9 @@ const stickToBottom = ref(true)
 const showJump = ref(false)
 // 首屏只展示最新 3 条；到顶继续下拉时再按 beforeSeq 往前补历史。
 const hasMoreHistory = ref(false)
+// 首次进入会话会把列表定位到最新消息，过程中 scroll-view 可能回一次"到顶"；
+// 这个标记保证只有定位完成后的真实上滑才触发自动补历史。
+const historyReady = ref(false)
 const loadingHistory = ref(false)
 // 能否操作这台工作台：头部在线点、输入框和两个 chip 都看这一个状态。
 const online = ref(true)
@@ -482,7 +485,26 @@ function recordCompletedRuns(items: GatewayTimelineItem[]): void {
   }
 }
 
-function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: number; shown: number } {
+interface ApplyTimelineResult {
+  total: number
+  shown: number
+  /** 截断之外还有更早的对话轮次；工具、思考、提示条不算轮次。 */
+  hasEarlier: boolean
+}
+
+/**
+ * 只按「用户消息」切轮次：思考、工具调用、提示条再多，也不该被当成"还有更早历史"。
+ */
+function limitToLastTurns(items: ChatItem[], turns: number): { kept: ChatItem[]; hasEarlier: boolean } {
+  const userIndexes: number[] = []
+  items.forEach((item, index) => {
+    if (item.role === 'user') userIndexes.push(index)
+  })
+  if (userIndexes.length <= turns) return { kept: items, hasEarlier: false }
+  return { kept: items.slice(userIndexes[userIndexes.length - turns]), hasEarlier: true }
+}
+
+function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTimelineResult {
   recordCompletedRuns(items)
   const next = toChatItems(items)
   const current = messages.value.filter((item) => !item.key.startsWith('local-'))
@@ -497,16 +519,19 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: 
     byKey.set(item.key, item)
   }
   const merged = mergeAdjacentAssistants(Array.from(byKey.values()))
-  const limited = limitLatest > 0 && merged.length > limitLatest ? merged.slice(-limitLatest) : merged
+  const { kept: limited, hasEarlier } = limitLatest > 0
+    ? limitToLastTurns(merged, limitLatest)
+    : { kept: merged, hasEarlier: false }
   // 服务端时间线偶尔比本地乐观消息晚一拍；在它回显前保留本地那条，避免发送后气泡闪一下消失。
   const pending = messages.value.filter((item) => item.key.startsWith('local-'))
   const echoed = new Set(limited.filter((item) => item.role === 'user').map((item) => item.text))
   messages.value = [...limited, ...pending.filter((item) => !echoed.has(item.text))]
-  return { total: merged.length, shown: limited.length }
+  return { total: merged.length, shown: limited.length, hasEarlier }
 }
 
 async function load(): Promise<void> {
   loading.value = true
+  historyReady.value = false
   error.value = ''
   try {
     const [state, timeline, summaries] = await Promise.all([
@@ -515,7 +540,7 @@ async function load(): Promise<void> {
       listGatewaySessions().catch(() => null),
     ])
     const applied = applyTimeline(timeline.items, 3)
-    hasMoreHistory.value = timeline.hasMore === true || applied.total > applied.shown
+    hasMoreHistory.value = timeline.hasMore === true || applied.hasEarlier
     cursor.value = timeline.cursor ?? state.cursor
     running.value = state.running
     if (summaries) {
@@ -532,6 +557,10 @@ async function load(): Promise<void> {
     void loadCatalogs()
     // 首次进入会话默认停在最新消息处，属于用户主动姿态，直接重新贴底。
     await pinToBottom()
+    // 定位完成前 scroll-view 会先停在顶部，等一帧再允许自动补历史。
+    setTimeout(() => {
+      if (!loading.value) historyReady.value = true
+    }, 400)
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
@@ -545,10 +574,12 @@ async function refresh(force = false): Promise<void> {
   if (!loaded || polling) return
   polling = true
   try {
-    const state = await getGatewaySessionState(sessionId.value)
+    // 中继离线时请求会挂在服务端排队（最长 25–30 秒）；轮询用短超时快速失败，
+    // 不让一条状态请求长时间占住 App 到服务器的连接。
+    const state = await getGatewaySessionState(sessionId.value, 8_000)
     const changed = force || state.cursor !== cursor.value
     if (changed) {
-      const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30 })
+      const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000 })
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? state.cursor
       if (stickToBottom.value) await autoScrollToBottom()
@@ -673,7 +704,7 @@ function handleAssistantStream(frame: GatewayAssistantStreamFrame): void {
 function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
   const compact = messages.value.length <= 3 && hasMoreHistory.value
   const applied = applyTimeline(snapshot.items, compact ? 3 : 0)
-  hasMoreHistory.value = snapshot.hasMore || applied.total > applied.shown
+  hasMoreHistory.value = snapshot.hasMore || applied.hasEarlier
   const current = cursor.value ?? 0
   cursor.value = Math.max(current, snapshot.cursor)
   if (snapshot.items.length > 0) loading.value = false
@@ -1294,7 +1325,8 @@ function elementTopOf(elementId: string): Promise<number | null> {
 }
 
 function onScrollToUpper(): void {
-  // 到顶后继续向下拉：自动补更早的一页，不需要用户点按钮。
+  // 只认用户自己的上滑：进入会话时的定位、轮询重排都不该自动补一页历史。
+  if (!historyReady.value || loading.value) return
   if (hasMoreHistory.value) void loadHistory()
 }
 
@@ -1547,6 +1579,7 @@ function more(): void {
     <ChatComposer
       :running="running || sending"
       :offline="!online"
+      :session-id="sessionId"
       :model="modelLabel"
       :permission="permissionLabel"
       @send="send"

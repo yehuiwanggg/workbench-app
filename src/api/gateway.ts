@@ -21,6 +21,8 @@ export interface GatewaySession {
   running: boolean
   blank: boolean
   updatedAt: number
+  /** 最后一轮回复结束的时间；桥还没算出来时缺省，客户端退回 updatedAt。 */
+  lastReplyAt?: number
   model: { provider: string; model: string; reasoningEffort?: string } | null
   permission?: string | null
 }
@@ -132,6 +134,8 @@ export interface GatewayTimelinePage {
 export interface GatewayTimelineOptions {
   maxMessages?: number
   beforeSeq?: number
+  /** 中继离线时请求会挂到服务端排队超时；轮询用短超时，避免占着通道。 */
+  timeoutMs?: number
 }
 
 export interface GatewayHealth {
@@ -221,9 +225,13 @@ export function archiveGatewaySession(sessionId: string): Promise<{ ok: boolean;
   })
 }
 
-export async function getGatewaySessionState(sessionId: string): Promise<{ ok: boolean; sessionId: string } & GatewaySessionState> {
+export async function getGatewaySessionState(
+  sessionId: string,
+  timeoutMs?: number,
+): Promise<{ ok: boolean; sessionId: string } & GatewaySessionState> {
   const result = await request<{ ok: boolean; state?: GatewaySessionState } & GatewaySessionState>({
     path: `/sessions/${encodeURIComponent(sessionId)}/state`,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
   })
   // 桥接端 state 端点返回 { ok, state }，统一成页面直接可用的扁平结构。
   if (result.state) return { ok: result.ok, ...result.state }
@@ -240,7 +248,10 @@ export function readGatewayTimeline(
   if (typeof options !== 'number' && Number.isSafeInteger(options.beforeSeq)) {
     query.push(`beforeSeq=${options.beforeSeq}`)
   }
-  return request({ path: `/sessions/${encodeURIComponent(sessionId)}/timeline?${query.join('&')}` })
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/timeline?${query.join('&')}`,
+    ...(typeof options !== 'number' && options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
+  })
 }
 
 export function promptGatewaySession(

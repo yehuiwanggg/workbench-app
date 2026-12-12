@@ -17,6 +17,8 @@ export interface AppVersionInfo {
 const DEFAULT_VERSION_NAME = '0.1.0'
 const DEFAULT_VERSION_CODE = 100
 const CHECK_DELAY_MS = 1800
+/** 手动检查失败后的重试延迟：给工作台重连/控制面抖动留出恢复时间。 */
+const MANUAL_RETRY_DELAY_MS = 800
 const APK_CACHE_KEY = 'workbench.update.apk.v1'
 
 export interface CachedApk {
@@ -266,8 +268,29 @@ function promptUpdate(release: AppRelease, current: AppVersionInfo): void {
   })
 }
 
+function delay(ms: number): Promise<void> {
+  return new Promise<void>((resolve) => {
+    setTimeout(resolve, ms)
+  })
+}
+
+/**
+ * 手动检查失败后再试一次：控制面限流或工作台重连期间，首个请求很容易失败。
+ * 自动检查保持单次静默，避免启动阶段产生无谓的重试流量。
+ */
+async function fetchLatestReleaseForCheck(manual: boolean): Promise<AppRelease | null> {
+  try {
+    return await fetchLatestRelease('android')
+  } catch (error) {
+    if (!manual) throw error
+    await delay(MANUAL_RETRY_DELAY_MS)
+    return fetchLatestRelease('android')
+  }
+}
+
 /**
  * 检查更新。manual=false 时用于启动后的静默检查，网络失败不打扰用户。
+ * 手动检查期间 checking 一直为 true，重试也不会放开并发入口。
  */
 export async function checkForUpdate(options: { silent?: boolean; manual?: boolean } = {}): Promise<void> {
   const manual = options.manual === true
@@ -280,7 +303,7 @@ export async function checkForUpdate(options: { silent?: boolean; manual?: boole
   try {
     const current = getAppVersion()
     cleanupUpdateCache(current)
-    const release = await fetchLatestRelease('android')
+    const release = await fetchLatestReleaseForCheck(manual)
     if (!release || !shouldPromptUpdate(release, current)) {
       if (manual) toast('已是最新版本')
       return
