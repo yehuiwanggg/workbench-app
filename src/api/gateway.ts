@@ -27,6 +27,17 @@ export interface GatewaySession {
   permission?: string | null
 }
 
+/** 当前会话直接发起的子代理任务；底部任务卡片的数据源。 */
+export interface GatewayTask {
+  id: string
+  title: string
+  label?: string
+  name?: string
+  running: boolean
+  createdAt: number
+  updatedAt: number
+}
+
 /** 文件先上传换 receiptId，prompt 只携带这个轻量凭证。 */
 export interface GatewayPromptAttachment {
   name: string
@@ -206,6 +217,15 @@ export function getGatewayHealthFor(binding: WorkbenchBinding): Promise<GatewayH
 export async function listGatewaySessions(): Promise<GatewaySession[]> {
   const result = await request<{ ok: boolean; items: GatewaySession[] }>({ path: '/sessions' })
   return Array.isArray(result.items) ? result.items : []
+}
+
+/** 底部任务卡片：只返回正在运行的子任务，结束的卡片自然消失。 */
+export async function listGatewayTasks(sessionId: string, timeoutMs?: number): Promise<GatewayTask[]> {
+  const result = await request<{ ok: boolean; tasks?: GatewayTask[] }>({
+    path: `/sessions/${encodeURIComponent(sessionId)}/tasks`,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  })
+  return Array.isArray(result.tasks) ? result.tasks : []
 }
 
 export function createGatewaySession(workspaceId?: string): Promise<{

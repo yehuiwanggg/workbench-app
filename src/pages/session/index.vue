@@ -9,6 +9,7 @@ import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
+import SessionTaskStrip from '@/components/SessionTaskStrip.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
 import type { ExecutionStep } from '@/components/chat/execution-types'
@@ -29,6 +30,7 @@ import {
   listGatewayAttentions,
   listGatewayModels,
   listGatewaySessions,
+  listGatewayTasks,
   promptGatewaySession,
   readGatewayTimeline,
   selectGatewaySessionModel,
@@ -39,6 +41,7 @@ import {
   type GatewayAttention,
   type GatewayModelOption,
   type GatewayPromptAttachment,
+  type GatewayTask,
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import { MAX_ATTACHMENTS, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
@@ -325,6 +328,7 @@ onShow(() => {
   if (loaded) {
     void refresh()
     startFollowing()
+    startTaskPolling()
   }
   void refreshConnection()
 })
@@ -334,6 +338,7 @@ onHide(() => {
   stopPolling()
   stopAttentionPolling()
   stopFollowing()
+  stopTaskPolling()
   stopConnectionProbe()
   void setGatewayMode('passthrough').catch(() => {
     // 模式切回失败不阻塞页面离开；下次进入会重新尝试接管。
@@ -344,6 +349,7 @@ onUnload(() => {
   stopPolling()
   stopAttentionPolling()
   stopFollowing()
+  stopTaskPolling()
   stopConnectionProbe()
   if (keyboardHandler) {
     if (typeof uni.offKeyboardHeightChange === 'function') {
@@ -576,6 +582,7 @@ async function load(): Promise<void> {
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
+    startTaskPolling()
   } catch (cause) {
     error.value = describeConnectionError(cause)
     loading.value = false
@@ -641,6 +648,55 @@ function stopPolling(): void {
     pollTimer = null
   }
 }
+
+/**
+ * 底部任务卡片：只读展示当前会话正在跑的子代理任务。
+ * 运行中每 2.5 秒拉一次，任务清空且本会话不在运行就停，不额外增加常驻轮询。
+ */
+const tasks = ref<GatewayTask[]>([])
+let taskTimer: ReturnType<typeof setTimeout> | null = null
+let taskPolling = false
+let taskStopped = true
+
+async function refreshTasks(): Promise<void> {
+  if (taskPolling || sessionId.value === '') return
+  taskPolling = true
+  try {
+    tasks.value = await listGatewayTasks(sessionId.value, 8_000)
+  } catch {
+    // 任务接口失败不影响聊天，下一轮再试。
+  } finally {
+    taskPolling = false
+  }
+}
+
+function scheduleTaskPolling(delay = 2_500): void {
+  if (taskStopped || taskTimer !== null) return
+  taskTimer = setTimeout(async () => {
+    taskTimer = null
+    if (taskStopped) return
+    await refreshTasks()
+    if (running.value || sending.value || tasks.value.length > 0) scheduleTaskPolling()
+  }, delay)
+}
+
+function startTaskPolling(): void {
+  taskStopped = false
+  void refreshTasks()
+  scheduleTaskPolling()
+}
+
+function stopTaskPolling(): void {
+  taskStopped = true
+  if (taskTimer !== null) {
+    clearTimeout(taskTimer)
+    taskTimer = null
+  }
+}
+
+watch(running, (value) => {
+  if (value) startTaskPolling()
+})
 
 /** 离线后过几秒再探一次：网络恢复或桌面端重开时绿点能自己回来。 */
 function scheduleConnectionProbe(delay = 5_000): void {
@@ -1602,6 +1658,8 @@ function more(): void {
         />
       </view>
     </view>
+
+    <SessionTaskStrip v-if="tasks.length > 0" :tasks="tasks" />
 
     <ChatComposer
       :running="running || sending"
