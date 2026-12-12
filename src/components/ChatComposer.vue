@@ -39,14 +39,10 @@ function onLineChange(event: Event): void {
   if (typeof detail?.lineCount === 'number') lineCount.value = detail.lineCount
 }
 
-// 文字和附件至少有一样才让发送键亮起；运行中不允许再发。
-const canSend = computed(
-  () =>
-    (draft.value.trim().length > 0 || attachments.value.length > 0) &&
-    !props.running &&
-    !props.offline &&
-    !attaching.value,
-)
+// 有内容就允许发送：运行中发出去会进 DSH 队列，执行完自动跑；没内容时按钮才是停止。
+const hasDraft = computed(() => draft.value.trim().length > 0 || attachments.value.length > 0)
+
+const canSend = computed(() => hasDraft.value && !props.offline && !attaching.value)
 
 const canAddMore = computed(() => attachments.value.length < MAX_ATTACHMENTS)
 
@@ -211,7 +207,7 @@ function send(): void {
     return
   }
   const value = draft.value.trim()
-  if ((!value && attachments.value.length === 0) || props.running || attaching.value) return
+  if ((!value && attachments.value.length === 0) || attaching.value) return
   emit('send', value, attachments.value.length > 0 ? [...attachments.value] : undefined)
   // 内容已经交给父级发送：清空输入并立刻删草稿，避免下次进会话又冒出已发出的内容。
   stopDraftTimer()
@@ -264,7 +260,7 @@ function toast(title: string): void {
           @confirm="send"
         />
         <view
-          v-if="running && !offline"
+          v-if="running && !offline && !hasDraft"
           class="cw-send is-stop"
           role="button"
           aria-label="停止运行"
