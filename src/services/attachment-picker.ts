@@ -6,11 +6,61 @@ export interface PickedAttachment {
   file?: File
   /** Android SAF 返回的 content:// URI。 */
   uri?: string
+  /** 图片的 MIME；相册选图时带，普通文件为空。 */
+  mediaType?: string
+  kind?: 'image' | 'file'
 }
 
 export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 /** 一次最多带几个文件；再多对桥和手机内存都不友好。 */
 export const MAX_ATTACHMENTS = 9
+
+/** 相册选图：返回本地临时文件，避开媒体库 URI 在兼容层读不了的问题。 */
+export function chooseImages(count: number): Promise<PickedAttachment[]> {
+  return new Promise((resolve, reject) => {
+    uni.chooseImage({
+      count: Math.max(1, Math.min(MAX_ATTACHMENTS, count)),
+      sizeType: ['original'],
+      sourceType: ['album'],
+      // uni 的 chooseImage 成功回调类型把 tempFiles 定义成 File | File[] 联合，
+// App 端实际是 {path,size} 数组；这里按运行时形态收窄，避免和类型打架。
+success: (result: any) => {
+        const raw = result?.tempFiles
+        const tempFiles: Array<{ path?: string; size?: number }> = Array.isArray(raw)
+          ? raw.map((file: any) => ({ path: file?.path, size: file?.size }))
+          : []
+        const files = tempFiles
+          .map((file) => {
+            const path = String(file.path ?? '')
+            const size = Number(file.size ?? 0)
+            return {
+              name: imageNameFromPath(path),
+              size,
+              path,
+              kind: 'image' as const,
+              mediaType: imageMediaTypeOf(path),
+            }
+          })
+          .filter((file) => file.path !== '')
+        resolve(files)
+      },
+      fail: (error) => reject(new Error(pickAppErrorMessage(error))),
+    })
+  })
+}
+
+function imageMediaTypeOf(path: string): string {
+  const ext = path.split('?')[0].split('.').pop()?.toLowerCase() ?? ''
+  if (ext === 'png') return 'image/png'
+  if (ext === 'webp') return 'image/webp'
+  if (ext === 'gif') return 'image/gif'
+  return 'image/jpeg'
+}
+
+function imageNameFromPath(path: string): string {
+  const name = path.split(/[\\/]/).pop() ?? ''
+  return name !== '' ? name : `image-${Date.now()}.jpg`
+}
 
 interface ChooseFileResult {
   tempFiles?: Array<{ path?: string; name?: string; size?: number; file?: File }>

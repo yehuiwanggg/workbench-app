@@ -23,6 +23,8 @@ export interface DraftAttachment {
   path: string
   /** Android SAF 返回的 content:// URI；H5 或本地文件没有。 */
   uri?: string
+  /** 图片的 MIME；恢复草稿后仍按图片上传。 */
+  mediaType?: string
 }
 
 export type ComposerDraft = {

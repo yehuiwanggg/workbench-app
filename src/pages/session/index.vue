@@ -25,8 +25,11 @@ import {
 } from '@/components/chat/turn-model'
 import {
   answerGatewayAttention,
+  createGatewaySession,
   decideGatewayAttention,
   GatewayError,
+  getGatewayChanges,
+  getGatewayImage,
   getGatewayPermissionCatalog,
   getGatewaySessionState,
   listGatewayAttentions,
@@ -47,6 +50,8 @@ import {
   type GatewayModelOption,
   type GatewayPromptAttachment,
   type GatewayTodo,
+  type GatewayImageRef,
+  type GatewayChangesSummary,
   type GatewaySubagent,
   type GatewayTimelineItem,
 } from '@/api/gateway'
@@ -105,6 +110,15 @@ const showSubagents = ref(false)
 const title = ref('会话')
 const subtitle = ref('本机工作台')
 const messages = ref<ChatItem[]>([])
+// 图片按 attachmentId 缓存成 data URL，重复进会话不重复下载。
+const imageData = ref<Record<string, string>>({})
+const imageLoading = new Set<string>()
+// 每轮文件改动摘要按事件 seq 缓存。
+const changesSummary = ref<Record<number, GatewayChangesSummary>>({})
+const changesLoading = new Set<number>()
+const previewSrc = ref('')
+// 草稿会话：还没落库，第一条消息发出时才创建。
+const draftMode = ref(false)
 const cursor = ref<number | null>(null)
 const running = ref(false)
 const loading = ref(true)
@@ -308,6 +322,13 @@ onLoad((query) => {
   subagentMode.value = mode === 'one-shot' || mode === 'continuable' ? mode : 'unknown'
   subagentTitle.value = String(raw?.name ?? '')
   if (subagentTitle.value !== '') title.value = subagentTitle.value
+  if (sessionId.value === '' && String(raw?.draft ?? '') === '1') {
+    // 草稿会话：先显示空白对话页，不落库；发送第一条消息时再创建。
+    draftMode.value = true
+    loading.value = false
+    title.value = '新会话'
+    return
+  }
   completedRuns.value = {}
   execAnchorSeq.value = null
   if (sessionId.value === '') {
@@ -338,6 +359,7 @@ onShow(() => {
   }
   // 会话页在前台时由手机接管提问；离开页面立即还给桌面，避免问题被手机静默吞掉。
   void activateAttentionBridge()
+  if (draftMode.value) return
   if (!hasHidden) {
     if (loaded) startFollowing()
     return
@@ -414,7 +436,13 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
     const key = item.kind === 'tool' && item.callId ? `tool-${item.callId}` : `${item.seq ?? index}-${item.kind}`
     if (item.kind === 'user') {
       if (isInjectedContext(text)) return
-      result.push({ key, role: 'user', text, seq: item.seq })
+      result.push({
+        key,
+        role: 'user',
+        text,
+        seq: item.seq,
+        ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
+      })
       return
     }
     if (item.kind === 'assistant') {
@@ -429,6 +457,7 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
         role: 'assistant',
         text,
         ...(reasoning !== '' ? { reasoning } : {}),
+        ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
         seq: item.seq,
       })
       return
@@ -444,7 +473,14 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
         toolLabel: TOOL_LABELS[item.toolName || ''] ?? item.toolName ?? '工具调用',
         toolMeta: toolArgumentOf(item),
         toolStatus: item.status === 'error' ? 'error' : item.status === 'ok' ? 'ok' : 'running',
+        ...(typeof item.arguments === 'string' && item.arguments !== '' ? { toolCommand: item.arguments } : {}),
+        ...(typeof item.result === 'string' && item.result !== '' ? { toolResult: item.result } : {}),
+        ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
       })
+      return
+    }
+    if (item.kind === 'changes') {
+      result.push({ key, role: 'note', text: '', seq: item.seq, ...(typeof item.seq === 'number' ? { changesSeq: item.seq } : {}) })
       return
     }
     if (item.kind === 'approval') {
@@ -560,7 +596,59 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTime
   const pending = messages.value.filter((item) => item.key.startsWith('local-'))
   const echoed = new Set(limited.filter((item) => item.role === 'user').map((item) => item.text))
   messages.value = [...limited, ...pending.filter((item) => !echoed.has(item.text))]
+  void hydrateImages(items)
+  void hydrateChanges(items)
   return { total: merged.length, shown: limited.length, hasEarlier }
+}
+
+/** 拉取时间线里还没缓存的图片；失败不影响文字阅读。 */
+async function hydrateImages(items: GatewayTimelineItem[]): Promise<void> {
+  const refs = items.flatMap((item) => item.imageRefs ?? [])
+  for (const ref of refs) {
+    const id = ref.attachmentId
+    if (imageData.value[id] || imageLoading.has(id)) continue
+    imageLoading.add(id)
+    try {
+      const result = await getGatewayImage(sessionId.value, id)
+      if (result.data) {
+        imageData.value = { ...imageData.value, [id]: `data:${result.mediaType || ref.mediaType};base64,${result.data}` }
+      }
+    } catch {
+      // 单张图片失败不影响消息正文。
+    } finally {
+      imageLoading.delete(id)
+    }
+  }
+}
+
+function previewImage(ref: GatewayImageRef): void {
+  const src = imageData.value[ref.attachmentId]
+  if (src) previewSrc.value = src
+}
+
+/** 拉取时间线里出现的每轮改动摘要。 */
+async function hydrateChanges(items: GatewayTimelineItem[]): Promise<void> {
+  for (const item of items) {
+    if (item.kind !== 'changes' || typeof item.seq !== 'number') continue
+    const seq = item.seq
+    if (changesSummary.value[seq] || changesLoading.has(seq)) continue
+    changesLoading.add(seq)
+    try {
+      const summary = await getGatewayChanges(sessionId.value, seq)
+      changesSummary.value = { ...changesSummary.value, [seq]: summary }
+    } catch {
+      // 单轮改动拉不到不影响聊天。
+    } finally {
+      changesLoading.delete(seq)
+    }
+  }
+}
+
+/** 某条消息前的执行摘要对应的文件改动；没有改动时返回 null。 */
+function changesForRun(index: number): GatewayChangesSummary | null {
+  const panel = runPanelOf(index)
+  if (!panel || panel.changesSeq === undefined) return null
+  return changesSummary.value[panel.changesSeq] ?? null
 }
 
 /** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */
@@ -569,6 +657,7 @@ function addressOptions(): { parentSessionId?: string; mode?: 'one-shot' | 'cont
 }
 
 async function load(): Promise<void> {
+  if (draftMode.value) return
   loading.value = true
   historyReady.value = false
   error.value = ''
@@ -1578,10 +1667,22 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
   messages.value = [...messages.value, optimistic]
   await pinToBottom(true)
   try {
+    if (draftMode.value) {
+      // 草稿会话的第一条消息：先创建会话，再把消息发进去。
+      const created = await createGatewaySession()
+      const id = created.session?.id || created.sessionId || created.id || ''
+      if (id === '') throw new Error('工作台没有返回会话 id')
+      sessionId.value = id
+      draftMode.value = false
+      // 会话刚创建：接上实时流和底部任务/排队轮询，行为与正常打开会话一致。
+      loaded = true
+      startFollowing()
+      startTodoPolling()
+    }
     const receipts: GatewayPromptAttachment[] = []
     for (const file of files) {
       const data = await readAttachmentBase64(file)
-      const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data)
+      const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data, file.mediaType)
       receipts.push({ name: file.name, receiptId: uploaded.receiptId })
     }
     await promptGatewaySession(sessionId.value, text, receipts)
@@ -1756,7 +1857,7 @@ function more(): void {
         </view>
 
         <template v-for="(item, index) in messages" :key="item.key">
-          <ChatRunPanel :run="runPanelOf(index)" />
+          <ChatRunPanel :run="runPanelOf(index)" :image-src="imageData" :changes="changesForRun(index)" />
           <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
             <view
               class="cw-user-bubble"
@@ -1765,6 +1866,16 @@ function more(): void {
               @touchend="cancelCopyPress"
               @touchcancel="cancelCopyPress"
             >{{ item.text }}</view>
+            <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
+              <image
+                v-for="ref in item.imageRefs"
+                :key="ref.attachmentId"
+                class="cw-msg-image"
+                :src="imageData[ref.attachmentId] || ''"
+                mode="widthFix"
+                @tap="previewImage(ref)"
+              />
+            </view>
           </view>
           <view v-else-if="item.role === 'assistant'" :id="messageElementId(item.key)" class="cw-assistant">
             <view
@@ -1777,10 +1888,20 @@ function more(): void {
             >
               <ChatMarkdown :text="item.text" />
             </view>
+            <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
+              <image
+                v-for="ref in item.imageRefs"
+                :key="ref.attachmentId"
+                class="cw-msg-image"
+                :src="imageData[ref.attachmentId] || ''"
+                mode="widthFix"
+                @tap="previewImage(ref)"
+              />
+            </view>
           </view>
         </template>
 
-        <ChatRunPanel :run="runPanelOf(messages.length)" />
+        <ChatRunPanel :run="runPanelOf(messages.length)" :image-src="imageData" :changes="changesForRun(messages.length)" />
 
         <view v-if="liveAssistant" class="cw-assistant">
           <view class="cw-assistant-bubble">
@@ -1859,6 +1980,9 @@ function more(): void {
       @select="chooseOption"
     />
     <AppUpdateProgress />
+    <view v-if="previewSrc" class="cw-image-mask" @tap="previewSrc = ''">
+      <image class="cw-image-full" :src="previewSrc" mode="widthFix" />
+    </view>
   </view>
 </template>
 

@@ -6,6 +6,8 @@
  * 让渲染层只关心「本轮怎么折叠、步骤怎么显示」，不再把工具卡铺进正文。
  */
 
+import type { GatewayImageRef } from '@/api/gateway'
+
 export interface ChatTimelineItem {
   key: string
   role: 'user' | 'assistant' | 'note' | 'tool'
@@ -17,6 +19,13 @@ export interface ChatTimelineItem {
   /** 工具行的单行参数摘要，例如命令或文件路径。 */
   toolMeta?: string
   toolStatus?: 'running' | 'ok' | 'error'
+  /** 这一轮 workspace/changes 事件的 seq，用来拉文件改动清单。 */
+  changesSeq?: number
+  /** 工具调用的完整参数和结果正文，步骤展开时用。 */
+  toolCommand?: string
+  toolResult?: string
+  /** 消息/工具结果里的持久图片引用。 */
+  imageRefs?: GatewayImageRef[]
 }
 
 export type RunStepKind = 'reasoning' | 'tool' | 'note'
@@ -29,6 +38,10 @@ export interface RunStepView {
   summary: string
   /** 只有思考步骤带全文；点开单条再看，不整段铺开。 */
   detail?: string
+  /** 工具调用的参数原文；展开时显示。 */
+  command?: string
+  /** 工具结果里的持久图片引用。 */
+  imageRefs?: GatewayImageRef[]
   status: RunStepStatus
 }
 
@@ -38,6 +51,8 @@ export interface RunPanelView {
   startedAt: number | null
   durationMs: number | null
   steps: RunStepView[]
+  /** 这一轮的文件改动事件 seq；没有改动的轮次不设。 */
+  changesSeq?: number
 }
 
 export interface TurnRange {
@@ -117,6 +132,9 @@ export function stepsFromItems(items: ChatTimelineItem[]): RunStepView[] {
         kind: 'tool',
         label: item.toolLabel || '工具调用',
         summary: item.toolMeta || summaryLine(item.text, 64),
+        ...(item.toolCommand ? { command: item.toolCommand } : {}),
+        ...(item.toolResult ? { detail: item.toolResult } : {}),
+        ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
         status: item.toolStatus ?? 'ok',
       })
       continue
@@ -169,7 +187,9 @@ export function buildRunPanels(input: RunPanelsInput): Record<number, RunPanelVi
     return panels
   }
   turns.forEach((turn, turnIndex) => {
-    const steps = stepsFromItems(items.slice(turn.start, turn.end))
+    const turnItems = items.slice(turn.start, turn.end)
+    const steps = stepsFromItems(turnItems)
+    const changesSeq = turnItems.reduce<number | undefined>((found, item) => item.changesSeq ?? found, undefined)
     const isLive = live.active && turnIndex === turns.length - 1
     if (isLive) {
       const merged = upgradeLiveSteps(steps, live)
@@ -181,12 +201,13 @@ export function buildRunPanels(input: RunPanelsInput): Record<number, RunPanelVi
         startedAt: live.startedAt,
         durationMs: live.running ? null : duration,
         steps: merged,
+        ...(changesSeq !== undefined ? { changesSeq } : {}),
       }
       return
     }
     const duration = turn.anchorSeq !== undefined ? durations[turn.anchorSeq] ?? null : null
     if (steps.length === 0 && duration === null) return
-    panels[turn.panelIndex] = { running: false, startedAt: null, durationMs: duration, steps }
+    panels[turn.panelIndex] = { running: false, startedAt: null, durationMs: duration, steps, ...(changesSeq !== undefined ? { changesSeq } : {}) }
   })
   return panels
 }

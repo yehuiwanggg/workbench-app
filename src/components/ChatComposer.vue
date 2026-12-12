@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { chooseAttachments, MAX_ATTACHMENTS, type PickedAttachment } from '@/services/attachment-picker'
+import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, type PickedAttachment } from '@/services/attachment-picker'
 import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
 
 const props = defineProps<{
@@ -69,6 +69,7 @@ function currentSessionId(): string {
 function toDraftAttachment(file: PickedAttachment): DraftAttachment {
   const attachment: DraftAttachment = { name: file.name, size: file.size, path: file.path }
   if (file.uri) attachment.uri = file.uri
+  if (file.mediaType) attachment.mediaType = file.mediaType
   return attachment
 }
 
@@ -123,6 +124,7 @@ function restoreDraft(sessionId: string): void {
   attachments.value = (cached?.attachments ?? []).map((file) => {
     const picked: PickedAttachment = { name: file.name, size: file.size, path: file.path }
     if (file.uri) picked.uri = file.uri
+    if (file.mediaType) picked.mediaType = file.mediaType
     return picked
   })
   // 恢复长文本时要按换行数把输入框撑开；上限和手动输入一致，避免盖住下面的工具栏。
@@ -168,11 +170,32 @@ onBeforeUnmount(() => {
   flushDraft()
 })
 
+/** 选附件来源：相册图片，还是系统文件选择器。 */
+function chooseAttachmentSource(): Promise<'image' | 'file'> {
+  return new Promise((resolve, reject) => {
+    uni.showActionSheet({
+      itemList: ['图片', '文件'],
+      success: (result) => resolve(result.tapIndex === 0 ? 'image' : 'file'),
+      fail: () => reject(new Error('已取消选择')),
+    })
+  })
+}
+
 async function attach(): Promise<void> {
   if (props.offline || attaching.value || !canAddMore.value) return
   attaching.value = true
   try {
-    const picked = await chooseAttachments()
+    const remaining = MAX_ATTACHMENTS - attachments.value.length
+    let picked: PickedAttachment[] = []
+    // #ifdef APP-PLUS
+    // 图片走相册选择器（返回可直接读的临时文件），文件继续走 SAF；
+    // 兼容层里媒体库 URI 读不了的问题就绕开了。
+    const source = await chooseAttachmentSource()
+    picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments()
+    // #endif
+    // #ifndef APP-PLUS
+    picked = await chooseAttachments()
+    // #endif
     const merged = [...attachments.value]
     for (const file of picked) {
       // 同一个文件重复选中时不叠加，按名称+大小去重。

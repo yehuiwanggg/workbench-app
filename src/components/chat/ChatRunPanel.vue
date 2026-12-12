@@ -4,14 +4,20 @@ import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import { formatExecutionDuration } from '@/components/chat/execution-types'
 import type { RunPanelView, RunStepView } from '@/components/chat/turn-model'
+import type { GatewayChangesSummary } from '@/api/gateway'
 
 const props = defineProps<{
   run: RunPanelView | null
+  /** attachmentId → data URL；步骤展开时显示工具结果里的图片。 */
+  imageSrc?: Record<string, string>
+  /** 这一轮的文件改动清单；没有改动时为 null。 */
+  changes?: GatewayChangesSummary | null
 }>()
 
 const expanded = ref(false)
 /** 展开状态下再看某一条思考全文：一次只开一条，避免把列表撑成正文。 */
 const openStepKey = ref('')
+const changesOpen = ref(false)
 const now = ref(Date.now())
 let timer: ReturnType<typeof setInterval> | null = null
 
@@ -64,8 +70,12 @@ function toggle(): void {
   if (!expanded.value) openStepKey.value = ''
 }
 
+function stepExpandable(step: RunStepView): boolean {
+  return Boolean(step.detail || step.command || (step.imageRefs && step.imageRefs.length > 0))
+}
+
 function toggleStep(step: RunStepView): void {
-  if (!step.detail) return
+  if (!stepExpandable(step)) return
   openStepKey.value = openStepKey.value === step.key ? '' : step.key
 }
 </script>
@@ -101,13 +111,36 @@ function toggleStep(step: RunStepView): void {
       />
     </view>
 
+    <view v-if="changes && changes.total > 0" class="cw-changes">
+      <view class="cw-changes-head" role="button" @tap="changesOpen = !changesOpen">
+        <AppIcon name="git" :size="13" :stroke-width="1.9" tone="muted" />
+        <text class="cw-changes-title">改动 {{ changes.total }} 个文件</text>
+        <text class="cw-changes-stat">+{{ changes.added }} −{{ changes.deleted }}</text>
+        <AppIcon
+          class="cw-changes-chevron"
+          :name="changesOpen ? 'chevron-up' : 'chevron-down'"
+          :size="11"
+          :stroke-width="2"
+          tone="faint"
+        />
+      </view>
+      <scroll-view v-if="changesOpen" scroll-y class="cw-changes-list">
+        <view v-for="file in changes.files" :key="file.path" class="cw-changes-row">
+          <text class="cw-changes-path">{{ file.display }}</text>
+          <text v-if="file.binary" class="cw-changes-counts">二进制</text>
+          <text v-else-if="file.oversized" class="cw-changes-counts">过大</text>
+          <text v-else class="cw-changes-counts">+{{ file.added }} −{{ file.deleted }}</text>
+        </view>
+      </scroll-view>
+    </view>
+
     <view v-if="expanded && hasSteps" class="cw-run-steps">
       <view v-for="step in run.steps" :key="step.key" class="cw-run-step-wrap">
         <view
           class="cw-run-step"
-          :class="{ 'is-tappable': Boolean(step.detail) }"
+          :class="{ 'is-tappable': stepExpandable(step) }"
           role="button"
-          :aria-label="step.detail ? '展开或收起这段思考' : undefined"
+          :aria-label="stepExpandable(step) ? '展开或收起这一步' : undefined"
           @tap="toggleStep(step)"
         >
           <view class="cw-run-state" :class="`is-${step.status}`">
@@ -130,7 +163,7 @@ function toggleStep(step: RunStepView): void {
           <text class="cw-run-step-label">{{ step.label }}</text>
           <text class="cw-run-step-summary">{{ step.summary }}</text>
           <AppIcon
-            v-if="step.detail"
+            v-if="stepExpandable(step)"
             class="cw-run-step-chevron"
             :name="openStepKey === step.key ? 'chevron-up' : 'chevron-down'"
             :size="11"
@@ -138,8 +171,18 @@ function toggleStep(step: RunStepView): void {
             tone="faint"
           />
         </view>
-        <view v-if="step.detail && openStepKey === step.key" class="cw-run-detail">
-          <ChatMarkdown :text="step.detail" />
+        <view v-if="openStepKey === step.key" class="cw-run-detail">
+          <text v-if="step.command" class="cw-run-command">{{ step.command }}</text>
+          <ChatMarkdown v-if="step.detail" :text="step.detail" />
+          <view v-if="step.imageRefs && step.imageRefs.length" class="cw-run-images">
+            <image
+              v-for="ref in step.imageRefs"
+              :key="ref.attachmentId"
+              class="cw-run-image"
+              :src="props.imageSrc?.[ref.attachmentId] || ''"
+              mode="widthFix"
+            />
+          </view>
         </view>
       </view>
     </view>
@@ -200,6 +243,68 @@ function toggleStep(step: RunStepView): void {
   margin-left: 2rpx;
 }
 
+.cw-changes {
+  margin: 4rpx 0 12rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 14rpx;
+  background: rgba(15, 23, 42, 0.03);
+}
+
+.cw-changes-head {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-height: 44rpx;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.cw-changes-title {
+  flex: none;
+  color: var(--ink-2);
+  font-weight: 600;
+}
+
+.cw-changes-stat {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-changes-chevron {
+  flex: none;
+}
+
+.cw-changes-list {
+  max-height: 360rpx;
+  margin-top: 4rpx;
+}
+
+.cw-changes-row {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 6rpx 0;
+  font-size: 20rpx;
+}
+
+.cw-changes-path {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--ink-2);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-changes-counts {
+  flex: none;
+  color: var(--faint);
+  font-variant-numeric: tabular-nums;
+}
 .cw-run-steps {
   display: flex;
   flex-direction: column;
@@ -277,6 +382,35 @@ function toggleStep(step: RunStepView): void {
   line-height: 1.7;
 }
 
+.cw-run-command {
+  display: block;
+  max-height: 320rpx;
+  overflow: auto;
+  margin: 0 0 10rpx;
+  padding: 12rpx 14rpx;
+  border-radius: 10rpx;
+  background: rgba(15, 23, 42, 0.06);
+  color: var(--ink-2);
+  font-family: var(--mono, monospace);
+  font-size: 22rpx;
+  line-height: 1.5;
+  white-space: pre-wrap;
+  word-break: break-all;
+}
+
+.cw-run-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 10rpx;
+}
+
+.cw-run-image {
+  width: 240rpx;
+  max-width: 100%;
+  border-radius: 12rpx;
+  background: var(--surface-2);
+}
 .cw-run-detail :deep(p) {
   margin: 0 0 10rpx;
 }

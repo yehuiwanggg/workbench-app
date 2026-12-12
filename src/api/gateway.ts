@@ -58,14 +58,25 @@ export interface GatewayPermissionOption {
   description?: string
 }
 
+export interface GatewayImageRef {
+  attachmentId: string
+  mediaType: string
+  width?: number
+  height?: number
+  name?: string
+}
+
 export interface GatewayTimelineItem {
   seq?: number
   time?: number
   type: string
-  kind: 'user' | 'assistant' | 'approval' | 'status' | 'tool'
+  kind: 'user' | 'assistant' | 'approval' | 'status' | 'tool' | 'changes'
   text: string
   status?: string
   images?: number
+  imageRefs?: GatewayImageRef[]
+  /** 工具结果正文（已截断），步骤卡展开用。 */
+  result?: string
   /** assistant/message 里的思考正文；与 text 分开存，避免混进回答气泡。 */
   reasoning?: string
   /** tool/call、tool/result 的工具名和调用关联，用于当前执行卡。 */
@@ -208,7 +219,7 @@ export function getGatewayHealthFor(binding: WorkbenchBinding): Promise<GatewayH
 
 export async function listGatewaySessions(): Promise<GatewaySession[]> {
   const result = await request<{ ok: boolean; items: GatewaySession[] }>({ path: '/sessions' })
-  return Array.isArray(result.items) ? result.items : []
+  return (Array.isArray(result.items) ? result.items : []).filter((item) => item.blank !== true)
 }
 
 /** 会话底部的任务清单（DSH todo 投影）：整个列表一把替换，状态只有三种。 */
@@ -337,11 +348,12 @@ export function uploadGatewayAttachment(
   sessionId: string,
   name: string,
   data: string,
+  mediaType?: string,
 ): Promise<{ ok: boolean; sessionId: string; receiptId: string }> {
   return request({
     path: `/sessions/${encodeURIComponent(sessionId)}/attachments`,
     method: 'POST',
-    body: { name, data },
+    body: { name, data, ...(mediaType ? { mediaType } : {}) },
     timeoutMs: 120_000,
   })
 }
@@ -349,6 +361,45 @@ export function uploadGatewayAttachment(
 /** 停止语义 B：先中断子代理再取消父轮。 */
 export function stopGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean; interrupted: number }> {
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/stop`, method: 'POST' })
+}
+
+/** 下载一张附件图片（base64）：缩略图和原图共用，App 侧按 attachmentId 缓存。 */
+export function getGatewayImage(
+  sessionId: string,
+  attachmentId: string,
+): Promise<{ ok: boolean; mediaType: string; data: string }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/images/${encodeURIComponent(attachmentId)}`,
+    timeoutMs: 60_000,
+  })
+}
+
+/** 某一轮结束后的文件改动清单。 */
+export interface GatewayChangedFile {
+  path: string
+  display: string
+  added: number
+  deleted: number
+  binary?: boolean
+  oversized?: boolean
+}
+
+export interface GatewayChangesSummary {
+  sessionId: string
+  seq: number
+  turn: number
+  cwd: string
+  total: number
+  added: number
+  deleted: number
+  files: GatewayChangedFile[]
+}
+
+export function getGatewayChanges(sessionId: string, seq: number): Promise<GatewayChangesSummary & { ok: boolean }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/changes/${seq}`,
+    timeoutMs: 20_000,
+  })
 }
 export function cancelGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean }> {
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/cancel`, method: 'POST' })

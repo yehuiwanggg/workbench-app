@@ -56,6 +56,39 @@
   line-height: 1.75;
 }
 
+/* 消息里的持久图片：按宽度平铺，点开看原图。 */
+.cw-msg-images {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+  margin-top: 12rpx;
+}
+
+.cw-msg-image {
+  width: 280rpx;
+  max-width: 100%;
+  border-radius: 14rpx;
+  background: var(--surface-2);
+}
+
+.cw-image-mask {
+  position: fixed;
+  left: 0;
+  right: 0;
+  top: 0;
+  bottom: 0;
+  z-index: 90;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24rpx;
+  background: rgba(15, 23, 42, 0.88);
+}
+
+.cw-image-full {
+  width: 100%;
+  max-height: 82vh;
+}
 /* 回答和下一次提问之间留一口气，避免气泡贴上去。 */
 .cw-assistant + .cw-user-row {
   margin-top: 6rpx;

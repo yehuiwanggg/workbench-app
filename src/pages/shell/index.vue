@@ -94,7 +94,11 @@ function onSimpleNavigate(tab: TabKey): void {
 }
 
 function openSession(id: string): void {
-  if (!id) return
+  if (!id) {
+    // 新建会话先走草稿页，第一条消息发出时才落库。
+    uni.navigateTo({ url: '/pages/session/index?draft=1' })
+    return
+  }
   uni.navigateTo({ url: `/pages/session/index?id=${encodeURIComponent(id)}` })
 }
 

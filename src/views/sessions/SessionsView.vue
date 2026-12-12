@@ -3,7 +3,6 @@ import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import {
   archiveGatewaySession,
-  createGatewaySession,
   listGatewaySessions,
   type GatewaySession,
 } from '@/api/gateway'
@@ -156,17 +155,8 @@ async function newSession(): Promise<void> {
     toast('工作台离线，暂时不能新建会话')
     return
   }
-  busy.value = true
-  try {
-    const result = await createGatewaySession()
-    const id = result.session?.id || result.id || result.sessionId || ''
-    if (id === '') throw new Error('工作台没有返回会话 id')
-    emit('openSession', id)
-  } catch (cause) {
-    toast(errorText(cause, '新建失败'))
-  } finally {
-    busy.value = false
-  }
+  // 草稿模式：先打开空白对话页，第一条消息发出时才真正创建会话，避免堆空会话。
+  emit('openSession', '')
 }
 
 function touchPoint(event: Event): { x: number; y: number } | null {
