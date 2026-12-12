@@ -73,6 +73,17 @@ export function currentBinding(): WorkbenchBinding | null {
   return bindings.find((item) => item.id === currentId) ?? bindings[0]!
 }
 
+/**
+ * 是不是控制面中继地址。
+ *
+ * 配对拿到的公网地址是 /cp/v1/gateway/<工作台id>/remote-gateway：请求由桌面端
+ * 主动长轮询取走、执行完整包回传，中间没有流式通道。SSE 在这条链路上既拿不到增量，
+ * 还会占住一条中继通道直到超时，所以会话页遇到这种地址应该退回轮询。
+ */
+export function isRelayGateway(gatewayUrl: string = currentBinding()?.gatewayUrl ?? ''): boolean {
+  return /\/cp\/v1\/gateway\//.test(gatewayUrl)
+}
+
 export function setCurrentBinding(id: string): void {
   const exists = listBindings().some((item) => item.id === id)
   if (exists) write(CURRENT_KEY, id)

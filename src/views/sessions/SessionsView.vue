@@ -4,11 +4,11 @@ import AppIcon from '@/components/AppIcon.vue'
 import {
   archiveGatewaySession,
   createGatewaySession,
-  getGatewayHealth,
   listGatewaySessions,
   type GatewaySession,
 } from '@/api/gateway'
 import { currentBinding } from '@/services/bindings'
+import { probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -97,12 +97,14 @@ async function load(): Promise<void> {
   else refreshing.value = true
   error.value = ''
   try {
-    const [health, list] = await Promise.all([getGatewayHealth(), listGatewaySessions()])
+    // 在线探测带重试和缓存：切换 Tab、下拉刷新会同时触发多次，
+    // 各自打健康检查只会让中继排队，单次抖动还会把绿点打成灰。
+    const [connection, list] = await Promise.all([probeWorkbenchConnection(), listGatewaySessions()])
     if (token !== loadToken) return
-    connected.value = health.bridge.available
+    connected.value = connection.online
     workbenchName.value = workbenchLabel(
-      health.workbench.id,
-      health.workbench.name,
+      connection.id,
+      connection.name,
       currentBinding()?.id ?? '',
     )
     sessions.value = list
@@ -113,7 +115,10 @@ async function load(): Promise<void> {
     loadedOnce.value = true
   } catch (cause) {
     if (token !== loadToken) return
-    connected.value = false
+    // 列表请求失败不直接判离线：再确认一次，确认不了才变灰。
+    const fallback = await probeWorkbenchConnection({ force: true })
+    if (token !== loadToken) return
+    connected.value = fallback.online
     error.value = describeConnectionError(cause)
   } finally {
     if (token === loadToken) {

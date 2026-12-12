@@ -1,0 +1,305 @@
+<script setup lang="ts">
+import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
+import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
+import { formatExecutionDuration } from '@/components/chat/execution-types'
+import type { RunPanelView, RunStepView } from '@/components/chat/turn-model'
+
+const props = defineProps<{
+  run: RunPanelView | null
+}>()
+
+const expanded = ref(false)
+/** 展开状态下再看某一条思考全文：一次只开一条，避免把列表撑成正文。 */
+const openStepKey = ref('')
+const now = ref(Date.now())
+let timer: ReturnType<typeof setInterval> | null = null
+
+function syncTimer(): void {
+  if (props.run?.running === true) {
+    if (timer === null) timer = setInterval(() => (now.value = Date.now()), 1000)
+    return
+  }
+  if (timer !== null) {
+    clearInterval(timer)
+    timer = null
+  }
+}
+
+onMounted(syncTimer)
+onUnmounted(() => {
+  if (timer !== null) clearInterval(timer)
+  timer = null
+})
+watch(() => props.run?.running, syncTimer)
+
+const durationText = computed(() => {
+  const run = props.run
+  if (!run) return ''
+  if (run.running && run.startedAt !== null) {
+    return formatExecutionDuration(now.value - run.startedAt)
+  }
+  if (run.durationMs !== null && run.durationMs > 0) return formatExecutionDuration(run.durationMs)
+  return ''
+})
+
+const headText = computed(() => {
+  if (props.run?.running === true) return '正在执行请求'
+  return '已完成'
+})
+
+function stepIcon(step: RunStepView): string {
+  if (step.kind === 'reasoning') return 'sparkle'
+  if (step.kind === 'note') return 'info'
+  return 'terminal'
+}
+
+const hasSteps = computed(() => (props.run?.steps.length ?? 0) > 0)
+
+function toggle(): void {
+  if (!hasSteps.value) return
+  expanded.value = !expanded.value
+  if (!expanded.value) openStepKey.value = ''
+}
+
+function toggleStep(step: RunStepView): void {
+  if (!step.detail) return
+  openStepKey.value = openStepKey.value === step.key ? '' : step.key
+}
+</script>
+
+<template>
+  <view v-if="run" class="cw-run">
+    <view
+      class="cw-run-head"
+      :class="{ 'is-expandable': hasSteps }"
+      role="button"
+      :aria-expanded="hasSteps ? expanded : undefined"
+      aria-label="展开或收起执行过程"
+      @tap="toggle"
+    >
+      <view v-if="run.running" class="cw-run-pulse" aria-hidden="true" />
+      <AppIcon
+        v-else
+        class="cw-run-done-icon"
+        name="check"
+        :size="12"
+        :stroke-width="2.2"
+        tone="faint"
+      />
+      <text class="cw-run-title">{{ headText }}</text>
+      <text v-if="durationText" class="cw-run-time">，用时 {{ durationText }}</text>
+      <AppIcon
+        v-if="hasSteps"
+        class="cw-run-chevron"
+        :name="expanded ? 'chevron-up' : 'chevron-down'"
+        :size="12"
+        :stroke-width="2"
+        tone="faint"
+      />
+    </view>
+
+    <view v-if="expanded && hasSteps" class="cw-run-steps">
+      <view v-for="step in run.steps" :key="step.key" class="cw-run-step-wrap">
+        <view
+          class="cw-run-step"
+          :class="{ 'is-tappable': Boolean(step.detail) }"
+          role="button"
+          :aria-label="step.detail ? '展开或收起这段思考' : undefined"
+          @tap="toggleStep(step)"
+        >
+          <view class="cw-run-state" :class="`is-${step.status}`">
+            <view v-if="step.status === 'running'" class="cw-run-spinner" aria-hidden="true" />
+            <AppIcon
+              v-else-if="step.kind !== 'reasoning' && step.kind !== 'note'"
+              name="check"
+              :size="11"
+              :stroke-width="2.2"
+              :tone="step.status === 'error' ? 'red' : 'success'"
+            />
+            <AppIcon v-else :name="stepIcon(step)" :size="12" :stroke-width="2" tone="muted" />
+          </view>
+          <text class="cw-run-step-label">{{ step.label }}</text>
+          <text class="cw-run-step-summary">{{ step.summary }}</text>
+          <AppIcon
+            v-if="step.detail"
+            class="cw-run-step-chevron"
+            :name="openStepKey === step.key ? 'chevron-up' : 'chevron-down'"
+            :size="11"
+            :stroke-width="2"
+            tone="faint"
+          />
+        </view>
+        <view v-if="step.detail && openStepKey === step.key" class="cw-run-detail">
+          <ChatMarkdown :text="step.detail" />
+        </view>
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.cw-run {
+  margin: 6rpx 0 14rpx;
+}
+
+/* 折叠态只占一行：状态 + 用时，和桌面端一致。 */
+.cw-run-head {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  min-height: 44rpx;
+  max-width: 100%;
+  color: var(--faint);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.cw-run-head.is-expandable:active {
+  opacity: 0.65;
+}
+
+.cw-run-pulse {
+  width: 12rpx;
+  height: 12rpx;
+  flex: none;
+  border-radius: 50%;
+  background: var(--primary);
+  box-shadow: 0 0 0 5rpx rgba(11, 99, 240, 0.12);
+  animation: cw-run-pulse 1.4s ease-in-out infinite;
+}
+
+.cw-run-done-icon {
+  flex: none;
+}
+
+.cw-run-title {
+  flex: none;
+  color: var(--muted);
+  font-weight: 600;
+}
+
+.cw-run-time {
+  min-width: 0;
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-run-chevron {
+  flex: none;
+  margin-left: 2rpx;
+}
+
+.cw-run-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+  margin: 6rpx 0 10rpx;
+  padding: 8rpx 14rpx;
+  border-radius: 16rpx;
+  background: rgba(15, 23, 42, 0.035);
+}
+
+.cw-run-step-wrap {
+  min-width: 0;
+}
+
+.cw-run-step {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+  min-height: 44rpx;
+  padding: 2rpx 0;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.cw-run-step.is-tappable:active {
+  opacity: 0.65;
+}
+
+.cw-run-state {
+  width: 24rpx;
+  height: 24rpx;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
+.cw-run-spinner {
+  width: 12rpx;
+  height: 12rpx;
+  border: 2rpx solid rgba(11, 99, 240, 0.2);
+  border-top-color: var(--primary);
+  border-radius: 50%;
+  animation: cw-run-spin 0.8s linear infinite;
+}
+
+.cw-run-step-label {
+  flex: none;
+  max-width: 30%;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-run-step-summary {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.cw-run-step-chevron {
+  flex: none;
+}
+
+/* 单条思考展开后仍用正文流，不再套一层卡片。 */
+.cw-run-detail {
+  margin: 2rpx 0 10rpx 34rpx;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.7;
+}
+
+.cw-run-detail :deep(p) {
+  margin: 0 0 10rpx;
+}
+
+.cw-run-detail :deep(p:last-child) {
+  margin-bottom: 0;
+}
+
+@keyframes cw-run-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    opacity: 1;
+  }
+
+  50% {
+    transform: scale(0.78);
+    opacity: 0.55;
+  }
+}
+
+@keyframes cw-run-spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-run-pulse,
+  .cw-run-spinner {
+    animation: none;
+  }
+}
+</style>

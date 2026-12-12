@@ -9,10 +9,15 @@ import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
-import ChatExecutionCard from '@/components/chat/ChatExecutionCard.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
-import ChatReasoning from '@/components/chat/ChatReasoning.vue'
-import ChatRunSummary from '@/components/chat/ChatRunSummary.vue'
+import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
+import type { ExecutionStep } from '@/components/chat/execution-types'
+import {
+  buildRunPanels,
+  type ChatTimelineItem,
+  type RunPanelView,
+  type RunStepView,
+} from '@/components/chat/turn-model'
 import {
   answerGatewayAttention,
   cancelGatewaySession,
@@ -41,8 +46,9 @@ import {
   type GatewayFollowHandle,
   type GatewayFollowSnapshot,
 } from '@/api/gateway-follow'
-import { currentBinding } from '@/services/bindings'
-import { checkWorkbenchConnection, describeConnectionError } from '@/services/workbench-connection'
+import { currentBinding, isRelayGateway } from '@/services/bindings'
+import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
+import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import {
@@ -51,24 +57,10 @@ import {
   shouldReleaseFollow,
 } from '@/utils/chat-scroll'
 
-interface ChatItem {
-  key: string
-  role: 'user' | 'assistant' | 'note' | 'tool'
-  text: string
-  seq?: number
-  reasoning?: string
-}
-
-interface ExecutionStep {
-  key: string
-  label: string
-  status: 'running' | 'ok' | 'error'
-  meta?: string
-}
+type ChatItem = ChatTimelineItem
 
 interface CompletedRun {
   durationMs: number
-  steps: ExecutionStep[]
 }
 
 /**
@@ -132,13 +124,40 @@ const liveFlushing = ref(false)
 // 当前执行卡：工具步骤只保留这一轮，结束后清空，避免下一轮继续显示上一轮的命令。
 const execSteps = ref<ExecutionStep[]>([])
 const execStartedAt = ref<number | null>(null)
-const execExpanded = ref(false)
 // 一轮结束后把用时挂到该轮第一条 assistant 消息的 seq 上，滚动/轮询刷新后仍保留「已完成」。
 const completedRuns = ref<Record<number, CompletedRun>>({})
 const execAnchorSeq = ref<number | null>(null)
 // 手机端接管提问时，待回答的问题由桥的 attention 队列推送；一次只处理当前会话的一条。
 const attention = ref<GatewayAttention | null>(null)
 const answering = ref(false)
+// 自由窗口/分屏下 vh 不可靠：弹层出现时量一次实际可视高度，卡片按 px 限制并在内部滚动。
+const questionMaxHeight = ref(0)
+const questionCardStyle = computed(() =>
+  questionMaxHeight.value > 0 ? { maxHeight: `${questionMaxHeight.value}px` } : {},
+)
+
+function measureQuestionCard(): void {
+  if (!attention.value) return
+  void nextTick(() => {
+    uni.createSelectorQuery()
+      .select('.cw-question-layer')
+      .boundingClientRect((result) => {
+        const rect = Array.isArray(result) ? result[0] : result
+        const height = rect && typeof rect.height === 'number' ? rect.height : 0
+        if (height <= 0) return
+        const info = uni.getSystemInfoSync()
+        const rpx = (info.windowWidth || 375) / 750
+        const safe = (info as { safeAreaInsets?: { bottom?: number } }).safeAreaInsets?.bottom ?? 0
+        questionMaxHeight.value = Math.max(200, Math.floor(height - 48 * rpx - safe))
+      })
+      .exec()
+  })
+}
+
+watch(attention, (value) => {
+  if (value) measureQuestionCard()
+  else questionMaxHeight.value = 0
+})
 
 const permissionLabel = computed(() => {
   if (permissionCurrent.value === '') return '默认权限'
@@ -172,9 +191,54 @@ const showTyping = computed(() => {
   return !last || last.role !== 'assistant'
 })
 
-function completedRunOf(item: ChatItem): CompletedRun | null {
-  if (item.seq === undefined) return null
-  return completedRuns.value[item.seq] ?? null
+/** 完成用时按「该轮第一条 assistant 的 seq」索引，历史轮次和刚跑完的轮次共用。 */
+const completedDurations = computed<Record<number, number>>(() => {
+  const durations: Record<number, number> = {}
+  for (const [seq, run] of Object.entries(completedRuns.value)) durations[Number(seq)] = run.durationMs
+  return durations
+})
+
+/** 实时工具步骤：follow 事件里的 callId 与消息工具行共用同一套 key，合并时不会重复。 */
+const liveToolSteps = computed<RunStepView[]>(() =>
+  execSteps.value.map((step) => ({
+    key: step.key.startsWith('tool-') ? step.key : `tool-${step.key}`,
+    kind: 'tool' as const,
+    label: step.label,
+    summary: step.meta ?? '',
+    status: step.status,
+  })),
+)
+
+/** 最后一轮还在输出（含发送中、等待首条思考）时，执行摘要用实时数据和计时。 */
+const liveRunActive = computed(
+  () =>
+    running.value
+    || sending.value
+    || showTyping.value
+    || liveReasoning.value !== ''
+    || liveAssistant.value !== '',
+)
+
+/**
+ * 每条消息之前要不要渲染执行摘要。历史轮次用消息里的思考/工具行聚合，
+ * 正在跑的轮次用实时步骤 + 实时思考，不再单独铺工具卡。
+ */
+const runPanels = computed(() =>
+  buildRunPanels({
+    items: messages.value,
+    durations: completedDurations.value,
+    live: {
+      active: liveRunActive.value,
+      running: running.value || sending.value,
+      startedAt: execStartedAt.value,
+      toolSteps: liveToolSteps.value,
+      reasoning: liveReasoning.value,
+    },
+  }),
+)
+
+function runPanelOf(index: number): RunPanelView | null {
+  return runPanels.value[index] ?? null
 }
 
 watch(
@@ -203,6 +267,11 @@ let keepPollingUntil = 0
 let summarySyncedAt = 0
 let attentionPolling = false
 let attentionTimer: ReturnType<typeof setInterval> | null = null
+// 中继地址没有流式通道，只能靠轮询；空闲时放慢到 2 秒，运行中回到 1 秒。
+let relayPolling = false
+let pollDelayMs = 1_000
+// 离线后定时再探一次：网络恢复/桌面端重开时绿点能自己回来，不用用户重进页面。
+let connectionProbeTimer: ReturnType<typeof setTimeout> | null = null
 // 记录上一次滚动位置，只对「手指正在滑/刚滑完」的滚动做方向判断；不依赖 scrollHeight 与视口高度换算。
 let lastScrollTop = 0
 // 连续上滑累计像素：慢速拖动每次回调只有几像素，靠累计才能识别出用户真的在往上翻。
@@ -231,8 +300,14 @@ onLoad((query) => {
     keyboardHandler = (result) => {
       // 软键盘弹起只是视口变矮：本来就在底部才重新贴底，正在翻历史时不能把人拽回去。
       if (result.height > 0) void autoScrollToBottom()
+      // 问题卡里的输入框也会顶起键盘，弹层高度要跟着重量一次。
+      if (attention.value) measureQuestionCard()
     }
     uni.onKeyboardHeightChange(keyboardHandler)
+  }
+  if (typeof uni.onWindowResize === 'function') {
+    // 自由窗口拖拽/分屏会实时改变可视高度，弹层打开时重新量。
+    uni.onWindowResize(measureQuestionCard)
   }
   void load()
 })
@@ -261,6 +336,7 @@ onHide(() => {
   stopPolling()
   stopAttentionPolling()
   stopFollowing()
+  stopConnectionProbe()
   void setGatewayMode('passthrough').catch(() => {
     // 模式切回失败不阻塞页面离开；下次进入会重新尝试接管。
   })
@@ -270,11 +346,15 @@ onUnload(() => {
   stopPolling()
   stopAttentionPolling()
   stopFollowing()
+  stopConnectionProbe()
   if (keyboardHandler) {
     if (typeof uni.offKeyboardHeightChange === 'function') {
       uni.offKeyboardHeightChange(keyboardHandler)
     }
     keyboardHandler = null
+  }
+  if (typeof uni.offWindowResize === 'function') {
+    uni.offWindowResize(measureQuestionCard)
   }
   void setGatewayMode('passthrough').catch(() => {
     // 应用被系统回收时请求可能发不出去，下次进入会重新设置。
@@ -332,10 +412,17 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
       return
     }
     if (item.kind === 'tool') {
-      // 正在执行的工具由底部执行卡展示；时间线里只保留已完成的行，
-      // 否则同一个命令会同时出现在消息流和执行卡里。
-      if (item.status === 'running') return
-      result.push({ key, role: 'tool', text, seq: item.seq })
+      // 工具行不再单独铺卡片，交给每轮顶部的执行摘要；运行中的也保留，
+      // 轮询刷新时能就地更新状态，不会先消失再出现。
+      result.push({
+        key,
+        role: 'tool',
+        text,
+        seq: item.seq,
+        toolLabel: TOOL_LABELS[item.toolName || ''] ?? item.toolName ?? '工具调用',
+        toolMeta: toolArgumentOf(item),
+        toolStatus: item.status === 'error' ? 'error' : item.status === 'ok' ? 'ok' : 'running',
+      })
       return
     }
     if (item.kind === 'approval') {
@@ -382,7 +469,6 @@ function recordCompletedRuns(items: GatewayTimelineItem[]): void {
           ...completedRuns.value,
           [anchorSeq]: {
             durationMs: Math.max(0, eventTime(item.time) - turnStartedAt),
-            steps: [],
           },
         }
       }
@@ -464,10 +550,14 @@ async function refresh(force = false): Promise<void> {
       if (stickToBottom.value) await autoScrollToBottom()
     }
     running.value = state.running
+    // 状态读得到就说明网关和桥都在，绿点立刻恢复，不用等下一次健康检查。
+    if (!online.value) online.value = true
+    markWorkbenchOnline()
     // 桌面端可能改了模型/权限；低频同步会话摘要，让手机和桌面端保持一致。
     void syncSessionMeta()
-    // 跑完最后一轮就停表，避免空闲页面一直空转请求；提交答案后的窗口期继续等 Agent 开跑。
-    if (running.value) startPolling()
+    // 跑完最后一轮就停表，避免空闲页面一直空转请求；中继链路没有 follow，只能一直轮询。
+    if (running.value) startPolling(1_000)
+    else if (relayPolling) startPolling(2_000)
     else if (Date.now() >= keepPollingUntil) stopPolling()
   } catch {
     // 轮询失败保持上一帧内容，不打断阅读。
@@ -476,16 +566,39 @@ async function refresh(force = false): Promise<void> {
   }
 }
 
-function startPolling(): void {
-  if (pollTimer) return
-  // 桌面端是流式推送；Gateway 只暴露 timeline 快照，用 1s 轮询接近流式观感。
-  pollTimer = setInterval(() => void refresh(), 1000)
+function startPolling(delay = 1_000): void {
+  if (pollTimer) {
+    if (pollDelayMs === delay) return
+    clearInterval(pollTimer)
+    pollTimer = null
+  }
+  // 桌面端是流式推送；Gateway 只暴露 timeline 快照，用轮询接近流式观感。
+  // 中继链路上空闲时放慢到 2 秒，少和健康检查、发送请求抢通道。
+  pollDelayMs = delay
+  pollTimer = setInterval(() => void refresh(), delay)
 }
 
 function stopPolling(): void {
   if (pollTimer) {
     clearInterval(pollTimer)
     pollTimer = null
+  }
+}
+
+/** 离线后过几秒再探一次：网络恢复或桌面端重开时绿点能自己回来。 */
+function scheduleConnectionProbe(delay = 5_000): void {
+  if (connectionProbeTimer !== null) return
+  connectionProbeTimer = setTimeout(() => {
+    connectionProbeTimer = null
+    if (online.value) return
+    void refreshConnection()
+  }, delay)
+}
+
+function stopConnectionProbe(): void {
+  if (connectionProbeTimer !== null) {
+    clearTimeout(connectionProbeTimer)
+    connectionProbeTimer = null
   }
 }
 
@@ -651,7 +764,7 @@ function finishExecution(at?: number): void {
     if (anchorSeq !== undefined) {
       completedRuns.value = {
         ...completedRuns.value,
-        [anchorSeq]: { durationMs, steps: execSteps.value.map((step) => ({ ...step })) },
+        [anchorSeq]: { durationMs },
       }
     }
   }
@@ -659,7 +772,6 @@ function finishExecution(at?: number): void {
   execStartedAt.value = null
   execAnchorSeq.value = null
   execSteps.value = []
-  execExpanded.value = false
 }
 
 function trackExecutionStep(item: GatewayTimelineItem): void {
@@ -711,6 +823,13 @@ function scheduleFollowReconnect(): void {
 
 function startFollowing(): void {
   if (follow !== null || sessionId.value === '') return
+  // 中继地址没有流式通道：follow 会被整包缓冲，25 秒后才以错误结束，
+  // 既拿不到增量，又占住一条桌面端中继通道。这里直接退回轮询。
+  if (isRelayGateway()) {
+    relayPolling = true
+    startPolling(running.value ? 1_000 : 2_000)
+    return
+  }
   followStopped = false
   follow = followGatewaySession(sessionId.value, {
     onOpen: () => {
@@ -732,6 +851,7 @@ function startFollowing(): void {
 
 function stopFollowing(): void {
   followStopped = true
+  relayPolling = false
   if (followRetryTimer !== null) {
     clearTimeout(followRetryTimer)
     followRetryTimer = null
@@ -872,8 +992,9 @@ async function syncSessionMeta(force = false): Promise<void> {
 }
 
 async function refreshConnection(): Promise<void> {
-  const connection = await checkWorkbenchConnection()
+  const connection = await probeWorkbenchConnection()
   online.value = connection.online
+  if (!connection.online) scheduleConnectionProbe()
 }
 
 /**
@@ -1034,19 +1155,6 @@ async function applyPermission(value: string): Promise<void> {
   }
 }
 
-/**
- * 连续的多条 assistant 事件其实是同一轮回复被切成了多段，
- * 只在第一段挂一次说话人标记，避免每条都重复头像和名字。
- */
-function startsAssistantRun(index: number): boolean {
-  // 工具行和审批提示夹在同一轮回复中间，不能让它们把一次说话人标记切成两段。
-  let cursor = index - 1
-  while (cursor >= 0 && (messages.value[cursor]?.role === 'tool' || messages.value[cursor]?.role === 'note')) {
-    cursor -= 1
-  }
-  return cursor < 0 || messages.value[cursor]?.role !== 'assistant'
-}
-
 /** 用户明确要回到底部（发送、点「最新」、首次加载）：重新打开自动贴底。 */
 async function pinToBottom(animate = false): Promise<void> {
   stickToBottom.value = true
@@ -1125,7 +1233,11 @@ async function loadHistory(): Promise<void> {
     return
   }
   loadingHistory.value = true
-  const anchorKey = messages.value[0]?.key
+  // 工具行不再单独渲染，锚点必须落在真正有 DOM 的 user/assistant 上，
+  // 否则补历史后 scroll-into-view 找不到元素，位置会跳。
+  const anchorKey = messages.value.find(
+    (item) => item.role === 'user' || (item.role === 'assistant' && item.text !== ''),
+  )?.key
   try {
     const page = await readGatewayTimeline(sessionId.value, {
       maxMessages: 30,
@@ -1186,8 +1298,11 @@ async function send(text: string, attachment?: PickedAttachment): Promise<void> 
     await refresh(true)
   } catch (cause) {
     messages.value = messages.value.filter((item) => item.key !== optimistic.key)
-    // 网关连不上时同步把输入区置灰，用户不用反复点发送试。
-    if (cause instanceof GatewayError && cause.statusCode === 0) online.value = false
+    // 网关连不上时同步把输入区置灰，用户不用反复点发送试；随后自动重探。
+    if (cause instanceof GatewayError && cause.statusCode === 0) {
+      online.value = false
+      scheduleConnectionProbe()
+    }
     uni.showToast({ title: cause instanceof Error ? cause.message : '发送失败', icon: 'none' })
   } finally {
     sending.value = false
@@ -1270,7 +1385,7 @@ function more(): void {
 </script>
 
 <template>
-  <view class="pw-screen cw-chat-screen" :class="{ 'has-exec': execSteps.length > 0, 'exec-expanded': execExpanded }">
+  <view class="pw-screen cw-chat-screen">
     <AppStatusBar />
     <ChatHeader
       :title="title"
@@ -1329,6 +1444,7 @@ function more(): void {
         </view>
 
         <template v-for="(item, index) in messages" :key="item.key">
+          <ChatRunPanel :run="runPanelOf(index)" />
           <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
             <view
               class="cw-user-bubble"
@@ -1339,20 +1455,6 @@ function more(): void {
             >{{ item.text }}</view>
           </view>
           <view v-else-if="item.role === 'assistant'" :id="messageElementId(item.key)" class="cw-assistant">
-            <view v-if="startsAssistantRun(index)" class="cw-assistant-label">
-              <view class="cw-assistant-mark">
-                <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="primary" />
-              </view>
-              <text>{{ modelLabel }}</text>
-            </view>
-            <ChatRunSummary
-              v-if="completedRunOf(item)"
-              :duration-ms="completedRunOf(item)?.durationMs ?? 0"
-              :steps="completedRunOf(item)?.steps ?? []"
-            />
-            <view v-if="item.reasoning" class="cw-reasoning-block">
-              <ChatReasoning :text="item.reasoning" />
-            </view>
             <view
               v-if="item.text"
               class="cw-assistant-bubble"
@@ -1364,36 +1466,18 @@ function more(): void {
               <ChatMarkdown :text="item.text" />
             </view>
           </view>
-          <view v-else-if="item.role === 'tool'" :id="messageElementId(item.key)" class="cw-tool-line">
-            <AppIcon name="terminal" :size="13" tone="muted" />
-            <text class="cw-tool-name">{{ item.text }}</text>
-          </view>
-          <view v-else :id="messageElementId(item.key)" class="cw-system-note">{{ item.text }}</view>
         </template>
 
-        <view v-if="liveAssistant || liveReasoning" class="cw-assistant">
-          <view v-if="startsAssistantRun(messages.length)" class="cw-assistant-label">
-            <view class="cw-assistant-mark">
-              <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="primary" />
-            </view>
-            <text>{{ modelLabel }}</text>
-          </view>
-          <view v-if="liveReasoning" class="cw-reasoning-block">
-            <ChatReasoning :text="liveReasoning" :running="liveStreaming" />
-          </view>
-          <view v-if="liveAssistant" class="cw-assistant-bubble">
+        <ChatRunPanel :run="runPanelOf(messages.length)" />
+
+        <view v-if="liveAssistant" class="cw-assistant">
+          <view class="cw-assistant-bubble">
             <ChatMarkdown :text="liveAssistant" />
             <text v-if="liveStreaming" class="cw-stream-caret">▍</text>
           </view>
         </view>
 
         <view v-if="showTyping" class="cw-assistant">
-          <view v-if="startsAssistantRun(messages.length)" class="cw-assistant-label">
-            <view class="cw-assistant-mark">
-              <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="primary" />
-            </view>
-            <text>{{ modelLabel }}</text>
-          </view>
           <view class="cw-typing">
             <view class="cw-typing-dot" />
             <view class="cw-typing-dot" />
@@ -1410,30 +1494,24 @@ function more(): void {
       </view>
     </view>
 
-    <view v-if="running && !sending && !loading && !error" class="cw-exec-layer">
-      <ChatExecutionCard
-        :steps="execSteps"
-        :started-at="execStartedAt"
-        @update:expanded="execExpanded = $event"
-      />
-    </view>
-
     <view v-if="attention && !loading && !error" class="cw-question-layer">
       <view class="cw-question-mask" />
-      <ChatQuestion
-        v-if="attention.kind === 'question'"
-        class="cw-question-card"
-        :questions="attention.questions"
-        :busy="answering"
-        @submit="submitQuestion"
-      />
-      <ChatApproval
-        v-else
-        class="cw-question-card"
-        :attention="attention"
-        :busy="answering"
-        @decide="submitApproval"
-      />
+      <view class="cw-question-slot">
+        <ChatQuestion
+          v-if="attention.kind === 'question'"
+          :style="questionCardStyle"
+          :questions="attention.questions"
+          :busy="answering"
+          @submit="submitQuestion"
+        />
+        <ChatApproval
+          v-else
+          :style="questionCardStyle"
+          :attention="attention"
+          :busy="answering"
+          @decide="submitApproval"
+        />
+      </view>
     </view>
 
     <ChatComposer
@@ -1471,26 +1549,14 @@ function more(): void {
   display: flex;
 }
 
-/* 当前执行卡浮在输入框上方：只占底部一小条，不抢聊天正文的滚动位置。 */
-.cw-exec-layer {
-  position: absolute;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(246rpx + env(safe-area-inset-bottom));
-  z-index: 20;
-  pointer-events: none;
-}
-
-/* 思考块和回答气泡之间留一点呼吸，历史消息和实时消息表现一致。 */
-.cw-reasoning-block {
-  margin: 0 0 10rpx;
-}
-
-/* 手机端问题卡按底部弹层呈现：遮住正文、浮在输入框上方，避免被聊天滚动区裁掉。 */
+/* 问答/授权弹层：从底部铺满内容区，卡片高度按实际可视高度限制，内部自己滚动。 */
 .cw-question-layer {
   position: absolute;
   inset: 0;
   z-index: 30;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
   pointer-events: none;
 }
 
@@ -1501,11 +1567,15 @@ function more(): void {
   pointer-events: auto;
 }
 
-.cw-question-card {
-  position: absolute;
-  left: 24rpx;
-  right: 24rpx;
-  bottom: calc(228rpx + env(safe-area-inset-bottom));
+.cw-question-slot {
+  position: relative;
+  z-index: 1;
+  width: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+  box-sizing: border-box;
+  padding: 24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
   pointer-events: auto;
 }
 
@@ -1514,15 +1584,6 @@ function more(): void {
   min-height: 0;
   padding: 20rpx 24rpx 8rpx;
   box-sizing: border-box;
-}
-
-/* 执行卡浮在输入框上方时给正文留出同等空间，最后一条消息不会被卡片压住。 */
-.cw-chat-screen.has-exec .cw-scroll {
-  padding-bottom: 180rpx;
-}
-
-.cw-chat-screen.exec-expanded .cw-scroll {
-  padding-bottom: 260rpx;
 }
 
 .cw-empty {

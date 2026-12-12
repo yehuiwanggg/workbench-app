@@ -58,7 +58,6 @@ function pickAppFile(): Promise<PickedAttachment> {
     }
     const activity = plusApi.android.runtimeMainActivity()
     const Intent = plusApi.android.importClass('android.content.Intent')
-    const OpenableColumns = plusApi.android.importClass('android.provider.OpenableColumns')
     const intent = new Intent('android.intent.action.GET_CONTENT')
     intent.setType('*/*')
     intent.addCategory('android.intent.category.OPENABLE')
@@ -84,25 +83,8 @@ function pickAppFile(): Promise<PickedAttachment> {
         const uri = data.getData()
         const uriText = String(uri?.toString() ?? '')
         const resolver = activity.getContentResolver()
-        let name = ''
-        let size = 0
-        let path = ''
-        const cursor = resolver.query(uri, null, null, null, null)
-        if (cursor) {
-          try {
-            if (cursor.moveToFirst()) {
-              const nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-              const sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
-              const dataIndex = cursor.getColumnIndex('_data')
-              if (nameIndex >= 0) name = String(cursor.getString(nameIndex) ?? '')
-              if (sizeIndex >= 0) size = Number(cursor.getLong(sizeIndex) ?? 0)
-              if (dataIndex >= 0) path = String(cursor.getString(dataIndex) ?? '')
-            }
-          } finally {
-            cursor.close()
-          }
-        }
-        if (path === '') path = pathFromContentUri(uriText)
+        const info = readOpenableInfo(plusApi, resolver, uri, uriText)
+        let path = info.path
         if (path === '' && uriText !== '') {
           try {
             path = plusApi.io.convertLocalFileSystemURL(uriText)
@@ -110,22 +92,104 @@ function pickAppFile(): Promise<PickedAttachment> {
             path = ''
           }
         }
-        if (!name) name = nameFromPath(path)
+        // 取不到 DISPLAY_NAME 时用 URI 末段兜底；卓易通等兼容层会在 query 上直接失败。
+        const name = info.name || attachmentNameFromUri(uriText)
         if (path === '' && uriText === '') {
           finish(() => reject(new Error('无法访问所选文件')))
           return
         }
-        if (size > MAX_ATTACHMENT_BYTES) {
+        if (info.size > MAX_ATTACHMENT_BYTES) {
           finish(() => reject(new Error('文件超过 20 MB 上限')))
           return
         }
-        finish(() => resolve({ name: name || 'attachment', size, path, uri: uriText }))
+        finish(() => resolve({ name: name || 'attachment', size: info.size, path, uri: uriText }))
       } catch (error) {
-        finish(() => reject(new Error(error instanceof Error ? error.message : '选择文件失败')))
+        finish(() => reject(new Error(pickAppErrorMessage(error))))
       }
     }
     activity.startActivityForResult(intent, requestCode)
   })
+}
+
+/** 取不到 DISPLAY_NAME 时用 URI 末段兜底；content://document/... 的末段通常就是文件名。 */
+export function attachmentNameFromUri(uri: string): string {
+  const clean = uri.split('?')[0].replace(/\/+$/, '')
+  const segment = clean.slice(clean.lastIndexOf('/') + 1)
+  let decoded = segment
+  try {
+    decoded = decodeURIComponent(segment)
+  } catch {
+    // 非法编码保持原样。
+  }
+  return decoded !== '' && decoded !== 'document' ? decoded : 'attachment'
+}
+
+/** 兼容层抛的是内部 TypeError（如 i.query is not a function），不能原样弹给用户。 */
+export function pickAppErrorMessage(error: unknown): string {
+  const text = error instanceof Error ? error.message : ''
+  if (/is not a function|Cannot read|undefined is not|not a function/i.test(text)) {
+    return '这个环境读取不了所选文件，换一个文件或文件管理器再试'
+  }
+  return text || '选择文件失败'
+}
+
+/**
+ * 读 SAF 的 DISPLAY_NAME / SIZE / _data。
+ * 鸿蒙卓易通等 Android 兼容层没有把 ContentResolver.query 暴露成可调用方法，
+ * 这里先试 plus.android.invoke，再试普通调用；都失败就返回空值，让上层用 URI 兜底，
+ * 不能因为取不到元数据就让整条选文件链路失败。
+ */
+function readOpenableInfo(
+  plusApi: any,
+  resolver: any,
+  uri: any,
+  uriText: string,
+): { name: string; size: number; path: string } {
+  const info = { name: '', size: 0, path: pathFromContentUri(uriText) }
+  let cursor: any = null
+  try {
+    cursor =
+      typeof plusApi.android.invoke === 'function'
+        ? plusApi.android.invoke(resolver, 'query', uri, null, null, null, null)
+        : resolver.query(uri, null, null, null, null)
+  } catch {
+    cursor = null
+  }
+  if (cursor) {
+    try {
+      if (cursor.moveToFirst()) {
+        const OpenableColumns = plusApi.android.importClass('android.provider.OpenableColumns')
+        const nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+        const sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+        const dataIndex = cursor.getColumnIndex('_data')
+        if (nameIndex >= 0) info.name = String(cursor.getString(nameIndex) ?? '')
+        if (sizeIndex >= 0) info.size = Number(cursor.getLong(sizeIndex) ?? 0)
+        if (dataIndex >= 0) info.path = String(cursor.getString(dataIndex) ?? '') || info.path
+      }
+    } catch {
+      // 列读取失败时保留 URI 推导出来的路径。
+    } finally {
+      try {
+        cursor.close()
+      } catch {
+        // 兼容层可能不支持 close。
+      }
+    }
+  }
+  return info
+}
+
+/** 兼容层不一定把 openInputStream 暴露成可调用方法，同样先走 invoke。 */
+function openContentStream(plusApi: any, resolver: any, uriText: string): any {
+  const Uri = plusApi.android.importClass('android.net.Uri')
+  const uri = Uri.parse(uriText)
+  try {
+    return typeof plusApi.android.invoke === 'function'
+      ? plusApi.android.invoke(resolver, 'openInputStream', uri)
+      : resolver.openInputStream(uri)
+  } catch {
+    return null
+  }
 }
 
 export function chooseAttachment(): Promise<PickedAttachment> {
@@ -199,11 +263,10 @@ function copyContentUriToLocal(uriText: string, name: string): { path: string; c
   const plusApi = (globalThis as { plus?: any }).plus
   if (!plusApi?.android || !plusApi?.io) throw new Error('当前环境不支持读取文件')
   const activity = plusApi.android.runtimeMainActivity()
-  const Uri = plusApi.android.importClass('android.net.Uri')
   const File = plusApi.android.importClass('java.io.File')
   const Files = plusApi.android.importClass('java.nio.file.Files')
   const resolver = activity.getContentResolver()
-  const input = resolver.openInputStream(Uri.parse(uriText))
+  const input = openContentStream(plusApi, resolver, uriText)
   if (!input) throw new Error('无法打开所选文件')
   const baseDir = String(plusApi.io.convertLocalFileSystemURL('_doc')).replace(/^file:\/\//, '')
   const dir = new File(baseDir, 'attachments')

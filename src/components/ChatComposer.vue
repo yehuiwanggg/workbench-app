@@ -22,6 +22,19 @@ const emit = defineEmits<{
 const draft = ref('')
 const attachment = ref<PickedAttachment | null>(null)
 const attaching = ref(false)
+// auto-height 在 App 端会把内部容器撑到全高、盖住下面的模型/权限行，
+// 这里改成按行数自己算高度：最多 6 行，再多就在输入框内部滚动。
+const MAX_INPUT_LINES = 6
+const lineCount = ref(1)
+const inputHeight = computed(() => {
+  const lines = Math.min(MAX_INPUT_LINES, Math.max(1, lineCount.value))
+  return `${lines * 44 + 16}rpx`
+})
+
+function onLineChange(event: Event): void {
+  const detail = (event as unknown as { detail?: { lineCount?: number } }).detail
+  if (typeof detail?.lineCount === 'number') lineCount.value = detail.lineCount
+}
 
 // 文字和附件至少有一样才让发送键亮起；运行中不允许再发。
 const canSend = computed(
@@ -69,6 +82,7 @@ function send(): void {
   emit('send', value, attachment.value ?? undefined)
   draft.value = ''
   attachment.value = null
+  lineCount.value = 1
 }
 
 /** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */
@@ -101,13 +115,15 @@ function toast(title: string): void {
         <textarea
           v-model="draft"
           class="cw-input"
+          :style="{ height: inputHeight }"
           :disabled="offline"
-          :auto-height="true"
+          :auto-height="false"
           :maxlength="8000"
           :show-confirm-bar="false"
           :placeholder="placeholderText"
           placeholder-class="cw-placeholder"
           :confirm-type="'send'"
+          @linechange="onLineChange"
           @keydown="onKeydown"
           @confirm="send"
         />

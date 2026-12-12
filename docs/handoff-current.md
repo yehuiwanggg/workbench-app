@@ -18,6 +18,13 @@
 - 字体/图标：字号阶梯统一为 `24/28/32/40/56rpx`；tab、刷新、新建、返回、编辑、删除、发送等图标全部重绘为一致线条风格。
 - 在线更新下载进度：不再用 `uni.showLoading` 逐百分比刷新（App 端每次调用都会先关闭再重建原生等待框，下载时进度框一直闪），改为 `components/AppUpdateProgress.vue` 覆盖层 + `stores/update-progress.ts` 状态，进度只前进；覆盖层挂在 Shell、登录页、会话详情页。
 - 会话流式输出滚动：自动贴底和用户意愿分开——`autoScrollToBottom()` 执行前重新确认 `stickToBottom` 与手指是否按住，`pinToBottom()` 只在发送、点「最新」、首次加载时恢复跟随；流式贴底改为瞬时滚动；手指连续上滑累计到 12px 即脱离跟随并显示「最新」（慢速拖动靠累计，不依赖单次回调幅度），且只认手指（含松手惯性）造成的回退，正文变长变短不会误判。
+- 执行过程样式：每轮回复顶部一条折叠摘要（运行中「正在执行请求」+计时，结束「已完成，用时 X」），默认收起；展开后一行一步骤（思考/运行命令/读取/工具调用 + 简短参数），点单条思考再看全文；工具卡不再铺进消息流，底部浮动执行卡去掉，回答正文单独一层。逻辑在 `components/chat/turn-model.ts` + `ChatRunPanel.vue`，旧 `ChatExecutionCard`/`ChatRunSummary`/`ChatReasoning` 已删。
+- 问答/授权弹层：卡片高度按实际可视区域量（`selectorQuery` 量 `.cw-question-layer`）后用内联 `max-height` 限制，选项区 `overflow-y:auto` 内部滚动、按钮始终可见；监听自由窗口尺寸和键盘变化重新测量，小窗模式不再把选项裁掉。
+- 选文件：鸿蒙卓易通等 Android 兼容层没有暴露 `ContentResolver.query`，改为先 `plus.android.invoke` 再普通调用，都失败时用 URI 末段兜底文件名、读取阶段走流拷贝；内部 TypeError 不再原样弹给用户。
+- 在线状态：会话页和列表页统一走 `services/connection-status.ts`（并发合并、单次失败重试一次、1.5s 缓存）；离线后 5 秒自动重探，任一状态请求成功立即恢复绿点，单次抖动不再把在线点打成灰。
+- 连接：中继地址（`/cp/v1/gateway/`）下不再建立 SSE —— 中继是请求/响应长轮询，follow 会被整包缓冲、25 秒后才以错误结束并占住一条桌面端通道；改为轮询（运行中 1 秒、空闲 2 秒）。
+- 输入框：`auto-height` 在 App 端会把 textarea 内部容器撑到全高、盖住下面的模型/权限行；关掉 auto-height，改按 `@linechange` 的行数自己算高度（最多 6 行），超出部分在输入框内部滚动。
+- 版本 0.1.4（104）：为在线更新准备，打包走 HBuilderX 云端证书（包名 `com.workbench.remote`）。
 
 ## 运行
 
@@ -45,4 +52,5 @@ npm run dev:h5 -- --host 127.0.0.1 --port 5173
 ## 注意
 
 - App 真机调试依赖桌面端本地网关；桌面端未启动时，App 只能完成登录，无法加载会话/工作台数据。
+- 公网走控制面中继：所有网关请求由桌面端主动长轮询取件、整包回传，没有流式通道；因此公网下没有 token 级流式输出，SSE 会在中继上占住一条通道直到超时（已在 App 侧对中继地址禁用 follow）。中继一次只搬运有限并发，高峰时提交/状态请求要排队几秒，这是当前中继设计的限制，不是 App 本地卡顿。
 - 当前 App 资源由 `npm run build:app` 生成后推送到 HBuilder 基座；换原生插件或改 `manifest.json` 原生配置时需要自定义基座/云打包。

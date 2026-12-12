@@ -103,7 +103,7 @@ function goBack(): void {
         </view>
       </view>
 
-      <scroll-view scroll-y class="chat-question-body">
+      <view class="chat-question-body">
         <view class="chat-question-options">
           <view
             v-for="option in current.options"
@@ -140,7 +140,7 @@ function goBack(): void {
             />
           </view>
         </view>
-      </scroll-view>
+      </view>
 
       <view class="chat-question-footer">
         <view class="chat-question-pager">
@@ -178,6 +178,7 @@ function goBack(): void {
 .chat-question-card {
   display: flex;
   flex-direction: column;
+  /* 兜底值：父级会按实际窗口高度传内联 max-height，自由窗口里不会被裁掉。 */
   max-height: 58vh;
   overflow: hidden;
   background: var(--surface);
@@ -187,6 +188,7 @@ function goBack(): void {
 }
 
 .chat-question-head {
+  flex: none;
   display: flex;
   align-items: flex-start;
   gap: 16rpx;
@@ -222,9 +224,11 @@ function goBack(): void {
 }
 
 .chat-question-body {
-  flex: 1;
+  flex: 1 1 auto;
   min-height: 0;
-  max-height: 38vh;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .chat-question-options {
@@ -331,6 +335,7 @@ function goBack(): void {
 }
 
 .chat-question-footer {
+  flex: none;
   display: flex;
   align-items: center;
   justify-content: space-between;
