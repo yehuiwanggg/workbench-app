@@ -15,43 +15,17 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 /** 一次最多带几个文件；再多对桥和手机内存都不友好。 */
 export const MAX_ATTACHMENTS = 9
 
-/** 相册选图：优先用 5+ 的相册选择器（返回可直接读的本地路径），不可用时退回 uni.chooseImage。 */
+/** 相册选图：Android 13+ 先申请媒体权限，再用 uni.chooseImage 拿本地临时文件。 */
 export async function chooseImages(count: number): Promise<PickedAttachment[]> {
   const limit = Math.max(1, Math.min(MAX_ATTACHMENTS, count))
   const plusApi = (globalThis as { plus?: any }).plus
   // Android 13+ 读相册要 READ_MEDIA_IMAGES；系统弹窗不出现时选图会直接失败。
   await requestMediaPermission(plusApi)
-  if (plusApi?.gallery?.pick) {
-    return new Promise((resolve, reject) => {
-      plusApi.gallery.pick(
-        (result: string | string[]) => {
-          const paths = Array.isArray(result) ? result : [result]
-          resolve(
-            paths
-              .filter((path): path is string => typeof path === 'string' && path !== '')
-              .map((path) => ({
-                name: imageNameFromPath(path),
-                size: 0,
-                path,
-                kind: 'image' as const,
-                mediaType: imageMediaTypeOf(path),
-              })),
-          )
-        },
-        (error: { message?: string } | undefined) => {
-          reject(new Error(pickErrorMessage(error?.message)))
-        },
-        { multiple: limit > 1, maximum: limit, system: false },
-      )
-    })
-  }
   return new Promise((resolve, reject) => {
     uni.chooseImage({
       count: limit,
       sizeType: ['original'],
       sourceType: ['album'],
-      // uni 的 chooseImage 成功回调类型把 tempFiles 定义成 File | File[] 联合，
-      // App 端实际是 {path,size} 数组；这里按运行时形态收窄，避免和类型打架。
       success: (result: any) => {
         try {
           const raw = Array.isArray(result?.tempFiles) ? result.tempFiles : []
@@ -64,18 +38,18 @@ export async function chooseImages(count: number): Promise<PickedAttachment[]> {
             for (const path of result.tempFilePaths) tempFiles.push({ path: String(path), size: 0 })
           }
           const files = tempFiles
-          .map((file) => {
-            const path = String(file.path ?? '')
-            const size = Number(file.size ?? 0)
-            return {
-              name: imageNameFromPath(path),
-              size,
-              path,
-              kind: 'image' as const,
-              mediaType: imageMediaTypeOf(path),
-            }
-          })
-          .filter((file) => file.path !== '')
+            .map((file) => {
+              const path = String(file.path ?? '')
+              const size = Number(file.size ?? 0)
+              return {
+                name: imageNameFromPath(path),
+                size,
+                path,
+                kind: 'image' as const,
+                mediaType: imageMediaTypeOf(path),
+              }
+            })
+            .filter((file) => file.path !== '')
           resolve(files)
         } catch (error) {
           reject(new Error(pickAppErrorMessage(error)))
@@ -173,11 +147,12 @@ function pickAppFiles(): Promise<PickedAttachment[]> {
     }
     const activity = plusApi.android.runtimeMainActivity()
     const Intent = plusApi.android.importClass('android.content.Intent')
-    const intent = new Intent('android.intent.action.GET_CONTENT')
+    const intent = new Intent('android.intent.action.OPEN_DOCUMENT')
     intent.setType('*/*')
     intent.addCategory('android.intent.category.OPENABLE')
     // 显式申请读授权：部分兼容层不会给返回的 URI 自动授权，读流时会失败。
-    intent.addFlags(1)
+    // 读授权 + 可持久化授权：OPEN_DOCUMENT 才有后者，读流更稳。
+    intent.addFlags(65)
     // 系统文件选择器默认单选；多选要显式打开 EXTRA_ALLOW_MULTIPLE。
     intent.putExtra('android.intent.extra.ALLOW_MULTIPLE', true)
     const requestCode = 0x5742
@@ -298,6 +273,15 @@ function attachmentFromUri(plusApi: any, activity: any, uri: any): PickedAttachm
   // 有些提供方会把整个路径塞进 DISPLAY_NAME，这种也退回 URI 末段，别把路径当文件名。
   const rawName = info.name || ''
   const name = rawName !== '' && !/[/\\:]/.test(rawName) ? rawName : attachmentNameFromUri(uriText)
+  // 只拿到内容 URI 时先复制到应用私有目录：发送时不再依赖提供方的读授权。
+  if (uriText.startsWith('content://') && path === '') {
+    try {
+      const copied = copyContentUriToLocal(uriText, name)
+      if (copied.path !== '') path = copied.path
+    } catch {
+      // 复制失败保留 URI，发送时还有一次兜底。
+    }
+  }
   if (path === '' && uriText === '') throw new Error('无法访问所选文件')
   if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(`「${name}」超过 20 MB 上限`)
   return { name: name || 'attachment', size: info.size, path, uri: uriText }
