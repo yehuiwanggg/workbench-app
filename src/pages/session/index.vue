@@ -1242,6 +1242,9 @@ function onScroll(event: Event): void {
   // 只有手指参与（含刚松手的惯性）才可能是用户上滑；正文自己变长变短、程序化贴底
   // 也会产生滚动事件，把它们当成「离开底部」会让跟随莫名其妙地停掉。
   const fingerScrolling = userTouching || Date.now() - lastTouchAt < 800
+  // scrolltoupper 只在「越过」上边界时触发；如果上一页补完仍停在上边界内，
+  // 用户继续上拉不会再触发事件，这里用滚动位置兜底，避免必须点一下提示才能加载。
+  if (fingerScrolling && top <= 8 && historyReady.value && hasMoreHistory.value) void loadHistory()
   if (!fingerScrolling) {
     // 兜底：个别基座收不到触摸事件时，退化回大阈值判断，至少不会完全卡死跟随。
     if (delta <= -FOLLOW_RELEASE_FALLBACK_DELTA) {
@@ -1316,6 +1319,13 @@ async function loadHistory(): Promise<void> {
         if (Math.abs(delta) > 1) {
           const target = Math.max(0, lastScrollTop + delta)
           scrollAnimated.value = false
+          // scroll-top 只在绑定值变化时生效：上一页补偿后绑定值可能残留成和这次
+          // 目标相同的数字，直接赋值会被当成「没变化」而忽略，视图停在顶部，
+          // 下一次上拉就再也触发不了 scrolltoupper。先把绑定值对齐当前真实位置。
+          if (scrollTopValue.value !== lastScrollTop) {
+            scrollTopValue.value = lastScrollTop
+            await nextTick()
+          }
           scrollTopValue.value = target
           lastScrollTop = target
         }
