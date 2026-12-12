@@ -1681,7 +1681,13 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     const receipts: GatewayPromptAttachment[] = []
     for (const file of files) {
-      const data = await readAttachmentBase64(file)
+      let data = ''
+      try {
+        data = await readAttachmentBase64(file)
+      } catch (cause) {
+        // 把失败钉到具体文件上：手机端排障时能分清是选图、读文件还是上传。
+        throw new Error(`读取「${file.name}」失败：${errorText(cause, '无法访问文件')}`)
+      }
       const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data, file.mediaType)
       receipts.push({ name: file.name, receiptId: uploaded.receiptId })
     }

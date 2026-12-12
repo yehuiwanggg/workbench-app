@@ -15,16 +15,42 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 /** 一次最多带几个文件；再多对桥和手机内存都不友好。 */
 export const MAX_ATTACHMENTS = 9
 
-/** 相册选图：返回本地临时文件，避开媒体库 URI 在兼容层读不了的问题。 */
+/** 相册选图：优先用 5+ 的相册选择器（返回可直接读的本地路径），不可用时退回 uni.chooseImage。 */
 export function chooseImages(count: number): Promise<PickedAttachment[]> {
+  const limit = Math.max(1, Math.min(MAX_ATTACHMENTS, count))
+  const plusApi = (globalThis as { plus?: any }).plus
+  if (plusApi?.gallery?.pick) {
+    return new Promise((resolve, reject) => {
+      plusApi.gallery.pick(
+        (result: string | string[]) => {
+          const paths = Array.isArray(result) ? result : [result]
+          resolve(
+            paths
+              .filter((path): path is string => typeof path === 'string' && path !== '')
+              .map((path) => ({
+                name: imageNameFromPath(path),
+                size: 0,
+                path,
+                kind: 'image' as const,
+                mediaType: imageMediaTypeOf(path),
+              })),
+          )
+        },
+        (error: { message?: string } | undefined) => {
+          reject(new Error(pickErrorMessage(error?.message)))
+        },
+        { multiple: limit > 1, maximum: limit, system: false },
+      )
+    })
+  }
   return new Promise((resolve, reject) => {
     uni.chooseImage({
-      count: Math.max(1, Math.min(MAX_ATTACHMENTS, count)),
+      count: limit,
       sizeType: ['original'],
       sourceType: ['album'],
       // uni 的 chooseImage 成功回调类型把 tempFiles 定义成 File | File[] 联合，
-// App 端实际是 {path,size} 数组；这里按运行时形态收窄，避免和类型打架。
-success: (result: any) => {
+      // App 端实际是 {path,size} 数组；这里按运行时形态收窄，避免和类型打架。
+      success: (result: any) => {
         const raw = result?.tempFiles
         const tempFiles: Array<{ path?: string; size?: number }> = Array.isArray(raw)
           ? raw.map((file: any) => ({ path: file?.path, size: file?.size }))
@@ -44,7 +70,7 @@ success: (result: any) => {
           .filter((file) => file.path !== '')
         resolve(files)
       },
-      fail: (error) => reject(new Error(pickAppErrorMessage(error))),
+      fail: (error: any) => reject(new Error(pickErrorMessage(error?.errMsg))),
     })
   })
 }
