@@ -12,6 +12,7 @@ import ChatQuestion from '@/components/ChatQuestion.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
 import type { ExecutionStep } from '@/components/chat/execution-types'
+import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import {
   buildRunPanels,
   type ChatTimelineItem,
@@ -248,16 +249,6 @@ function runPanelOf(index: number): RunPanelView | null {
   return runPanels.value[index] ?? null
 }
 
-watch(
-  running,
-  (value) => {
-    // 轮询可能比 turn/end 更早把 running 置为 false；这里不能立刻清执行状态，
-    // 否则 finishExecution 拿不到本轮开始时间，完成摘要会丢。
-    if (value && execStartedAt.value === null) execStartedAt.value = Date.now()
-  },
-  { immediate: true },
-)
-
 let loaded = false
 let polling = false
 let pollTimer: ReturnType<typeof setInterval> | null = null
@@ -493,6 +484,25 @@ interface ApplyTimelineResult {
 }
 
 /**
+ * 计时起点必须来自本轮 turn/start 的真实时间，不能用 Date.now()：
+ * 中途进入会话时用 Date.now() 会从 0 开始，离开再进来又重置；
+ * 时间线被截断、找不到 turn/start 时退回本轮用户消息时间，仍比进页面时间准确。
+ */
+function adoptOpenTurn(items: GatewayTimelineItem[]): void {
+  if (!running.value || execStartedAt.value !== null) return
+  const open = openTurnOf(items)
+  if (open !== null) {
+    execStartedAt.value = open.startedAt
+    if (execAnchorSeq.value === null && open.anchorSeq !== undefined) execAnchorSeq.value = open.anchorSeq
+    return
+  }
+  // 时间线被截断、找不到 turn/start 时：只有最后一条就是刚发出的用户消息，
+  // 才能安全地用它的时间兜底；否则宁可不显示计时，也不能借上一轮的时间算大。
+  const fallback = fallbackStartOf(items)
+  if (fallback !== null) execStartedAt.value = fallback
+}
+
+/**
  * 只按「用户消息」切轮次：思考、工具调用、提示条再多，也不该被当成"还有更早历史"。
  */
 function limitToLastTurns(items: ChatItem[], turns: number): { kept: ChatItem[]; hasEarlier: boolean } {
@@ -543,6 +553,8 @@ async function load(): Promise<void> {
     hasMoreHistory.value = timeline.hasMore === true || applied.hasEarlier
     cursor.value = timeline.cursor ?? state.cursor
     running.value = state.running
+    // 中途进入正在执行的会话时，用时间线里真实的本轮开始时间，而不是进页面时间。
+    adoptOpenTurn(timeline.items)
     if (summaries) {
       const summary = summaries.find((item) => item.id === sessionId.value)
       const binding = currentBinding()
@@ -578,13 +590,23 @@ async function refresh(force = false): Promise<void> {
     // 不让一条状态请求长时间占住 App 到服务器的连接。
     const state = await getGatewaySessionState(sessionId.value, 8_000)
     const changed = force || state.cursor !== cursor.value
+    let latestItems: GatewayTimelineItem[] | null = null
     if (changed) {
       const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000 })
+      latestItems = timeline.items
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? state.cursor
       if (stickToBottom.value) await autoScrollToBottom()
     }
     running.value = state.running
+    // 状态已结束但 turn/end 可能没推过来（断线/漏帧）：按状态收表，避免计时一直涨；
+    // 完成用时交给时间线里的 turn/start + turn/end 还原，这里不覆盖。
+    if (!state.running && execStartedAt.value !== null) {
+      execStartedAt.value = null
+      execAnchorSeq.value = null
+      execSteps.value = []
+    }
+    if (latestItems !== null) adoptOpenTurn(latestItems)
     // 状态读得到就说明网关和桥都在，绿点立刻恢复，不用等下一次健康检查。
     if (!online.value) online.value = true
     markWorkbenchOnline()
@@ -717,7 +739,7 @@ function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
     snapshot.items
       .filter((item) => item.kind === 'tool' && (item.seq ?? 0) > lastUserSeq)
       .forEach((item) => trackExecutionStep(item))
-    if (execSteps.value.length > 0 && execStartedAt.value === null) execStartedAt.value = Date.now()
+    adoptOpenTurn(snapshot.items)
   }
   if (stickToBottom.value) scheduleLiveScroll()
 }
@@ -774,14 +796,6 @@ function executionStepOf(item: GatewayTimelineItem): Pick<ExecutionStep, 'label'
     label: TOOL_LABELS[name] ?? (name || '执行工具'),
     meta: toolArgumentOf(item),
   }
-}
-
-/** DSH 事件里的 time 可能是秒或毫秒；统一成毫秒，缺省才退回本机时间。 */
-function eventTime(value?: number): number {
-  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
-    return value < 1_000_000_000_000 ? value * 1000 : value
-  }
-  return Date.now()
 }
 
 function beginExecution(at?: number): void {
@@ -869,6 +883,9 @@ function startFollowing(): void {
   follow = followGatewaySession(sessionId.value, {
     onOpen: () => {
       followRetryDelay = 1_000
+      // 断线重连后状态可能已经翻篇（期间漏了 turn/end）：拉一次 state 对账，
+      // 避免「正在执行」的计时一直往上涨。
+      if (loaded) void refresh(true)
     },
     onSnapshot: handleFollowSnapshot,
     onEvent: handleFollowEvent,
