@@ -1492,6 +1492,8 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     await promptGatewaySession(sessionId.value, text, receipts)
     running.value = true
+    // 运行中再发会进队列：提示已被接受后立刻拉一次 queue，排队行不用等下一个 2.5 秒轮询。
+    void refreshQueue()
     // 立刻刷一次拿到服务端排队/开始事件，比等下一轮轮询更跟手。
     await new Promise((resolve) => setTimeout(resolve, 180))
     await refresh(true)
