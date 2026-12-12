@@ -10,6 +10,8 @@ import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
 import SessionTodoCard from '@/components/SessionTodoCard.vue'
+import SessionQueueList from '@/components/SessionQueueList.vue'
+import type { QueueRow } from '@/components/chat/queue-types'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
 import type { ExecutionStep } from '@/components/chat/execution-types'
@@ -36,6 +38,7 @@ import {
   selectGatewaySessionModel,
   setGatewayMode,
   setGatewaySessionPermission,
+  updateGatewayQueueItem,
   uploadGatewayAttachment,
   type GatewayAnswer,
   type GatewayAttention,
@@ -650,12 +653,14 @@ function stopPolling(): void {
 }
 
 /**
- * 底部任务卡片：只读展示 DSH 的 todo 投影（已完成/进行中/待处理）。
- * 运行中每 2.5 秒拉一次；没有任务且本会话空闲时停止，不额外常驻轮询。
+ * 底部任务卡片 + 排队区：todo 投影只读展示，queue 支持编辑/删除/立即插队。
+ * 运行中每 2.5 秒拉一次；两者都为空且本会话空闲时停止，不额外常驻轮询。
  */
 const todos = ref<GatewayTodo[]>([])
+const queue = ref<QueueRow[]>([])
 let todoTimer: ReturnType<typeof setTimeout> | null = null
 let todoPolling = false
+let queuePolling = false
 let todoStopped = true
 
 async function refreshTodos(): Promise<void> {
@@ -670,19 +675,41 @@ async function refreshTodos(): Promise<void> {
   }
 }
 
+async function refreshQueue(): Promise<void> {
+  if (queuePolling || sessionId.value === '') return
+  queuePolling = true
+  try {
+    const state = await getGatewaySessionState(sessionId.value, 8_000)
+    if (Array.isArray(state.queue)) {
+      queue.value = state.queue
+        .filter((item) => item && typeof item.id === 'string' && item.id !== '')
+        .map((item) => ({
+          id: String(item.id),
+          placement: String(item.placement ?? 'queued'),
+          content: Array.isArray(item.content) ? item.content : [],
+        }))
+    }
+  } catch {
+    // 队列接口失败不影响聊天，下一轮再试。
+  } finally {
+    queuePolling = false
+  }
+}
+
 function scheduleTodoPolling(delay = 2_500): void {
   if (todoStopped || todoTimer !== null) return
   todoTimer = setTimeout(async () => {
     todoTimer = null
     if (todoStopped) return
-    await refreshTodos()
-    if (running.value || sending.value || todos.value.length > 0) scheduleTodoPolling()
+    await Promise.all([refreshTodos(), refreshQueue()])
+    if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0) scheduleTodoPolling()
   }, delay)
 }
 
 function startTodoPolling(): void {
   todoStopped = false
   void refreshTodos()
+  void refreshQueue()
   scheduleTodoPolling()
 }
 
@@ -697,6 +724,34 @@ function stopTodoPolling(): void {
 watch(running, (value) => {
   if (value) startTodoPolling()
 })
+
+async function editQueueItem(item: QueueRow, text: string): Promise<void> {
+  try {
+    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'edit', text })
+    await refreshQueue()
+  } catch (cause) {
+    toast(errorText(cause, '修改排队消息失败'))
+  }
+}
+
+async function removeQueueItem(item: QueueRow): Promise<void> {
+  try {
+    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'remove' })
+    await refreshQueue()
+  } catch (cause) {
+    toast(errorText(cause, '删除排队消息失败'))
+  }
+}
+
+async function steerQueueItem(item: QueueRow): Promise<void> {
+  try {
+    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
+    await refreshQueue()
+    if (stickToBottom.value) void pinToBottom()
+  } catch (cause) {
+    toast(errorText(cause, '插队失败'))
+  }
+}
 
 /** 离线后过几秒再探一次：网络恢复或桌面端重开时绿点能自己回来。 */
 function scheduleConnectionProbe(delay = 5_000): void {
@@ -1660,6 +1715,13 @@ function more(): void {
     </view>
 
     <SessionTodoCard v-if="todos.length > 0" :todos="todos" />
+    <SessionQueueList
+      v-if="queue.length > 0"
+      :items="queue"
+      @edit="editQueueItem"
+      @remove="removeQueueItem"
+      @steer="steerQueueItem"
+    />
 
     <ChatComposer
       :running="running || sending"

@@ -221,6 +221,21 @@ export async function listGatewayTodos(sessionId: string, timeoutMs?: number): P
   })
   return Array.isArray(result.todos) ? result.todos : []
 }
+export type GatewayQueueAction = 'edit' | 'remove' | 'steer'
+
+/** 编辑/删除/插队一条排队消息。 */
+export function updateGatewayQueueItem(
+  sessionId: string,
+  itemId: string,
+  input: { action: GatewayQueueAction; text?: string },
+): Promise<{ ok: boolean; accepted: boolean; action: string }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/queue/${encodeURIComponent(itemId)}`,
+    method: 'POST',
+    body: input,
+    timeoutMs: 15_000,
+  })
+}
 
 export function createGatewaySession(workspaceId?: string): Promise<{
   ok: boolean
