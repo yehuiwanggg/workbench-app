@@ -5,12 +5,15 @@ defineProps<{
   title: string
   subtitle: string
   online?: boolean
+  subagentTotal?: number
+  subagentRunning?: number
 }>()
 
 const emit = defineEmits<{
   back: []
   device: []
   more: []
+  subagents: []
 }>()
 </script>
 
@@ -26,6 +29,16 @@ const emit = defineEmits<{
         <text class="cw-sub-text">{{ subtitle }}</text>
         <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
       </view>
+    </view>
+    <view
+      v-if="(subagentTotal ?? 0) > 0"
+      class="cw-agent"
+      role="button"
+      aria-label="子智能体"
+      @tap="emit('subagents')"
+    >
+      <AppIcon name="team" :size="18" :stroke-width="1.9" tone="muted" />
+      <text v-if="(subagentRunning ?? 0) > 0" class="cw-agent-badge">{{ subagentRunning }}</text>
     </view>
     <view class="cw-more" role="button" aria-label="更多" @tap="emit('more')">
       <AppIcon name="more" :size="19" tone="muted" />
@@ -120,6 +133,31 @@ const emit = defineEmits<{
   justify-content: center;
   flex: none;
   color: var(--muted);
+}
+
+.cw-agent {
+  position: relative;
+  width: 64rpx;
+  height: 72rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+}
+
+.cw-agent-badge {
+  position: absolute;
+  top: 8rpx;
+  right: 2rpx;
+  min-width: 26rpx;
+  height: 26rpx;
+  padding: 0 6rpx;
+  border-radius: 13rpx;
+  background: var(--primary, #0b63f0);
+  color: #ffffff;
+  font-size: 18rpx;
+  line-height: 26rpx;
+  text-align: center;
 }
 
 .cw-more:active {

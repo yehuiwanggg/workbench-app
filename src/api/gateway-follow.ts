@@ -281,7 +281,7 @@ function followWithUniRequest(
 export function followGatewaySession(
   sessionId: string,
   handlers: GatewayFollowHandlers,
-  options: { maxMessages?: number } = {},
+  options: { maxMessages?: number; parentSessionId?: string; mode?: 'one-shot' | 'continuable' | 'unknown' } = {},
 ): GatewayFollowHandle {
   const binding = currentBinding()
   if (!binding || sessionId === '') {
@@ -290,7 +290,12 @@ export function followGatewaySession(
     return { stop: () => {} }
   }
   const maxMessages = options.maxMessages ?? 30
-  const url = `${gatewayBaseUrl(binding)}/sessions/${encodeURIComponent(sessionId)}/follow?maxMessages=${maxMessages}&activate=1`
+  const query = [`maxMessages=${maxMessages}`, 'activate=1']
+  if (options.parentSessionId) {
+    query.push(`parent=${encodeURIComponent(options.parentSessionId)}`)
+    if (options.mode) query.push(`mode=${options.mode}`)
+  }
+  const url = `${gatewayBaseUrl(binding)}/sessions/${encodeURIComponent(sessionId)}/follow?${query.join('&')}`
   try {
     if (plusXhrFactory() !== null) return followWithPlus(url, binding.deviceToken, handlers)
     return followWithUniRequest(url, binding.deviceToken, handlers)

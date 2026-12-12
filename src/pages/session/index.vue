@@ -11,6 +11,7 @@ import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
 import SessionTodoCard from '@/components/SessionTodoCard.vue'
 import SessionQueueList from '@/components/SessionQueueList.vue'
+import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
@@ -24,7 +25,6 @@ import {
 } from '@/components/chat/turn-model'
 import {
   answerGatewayAttention,
-  cancelGatewaySession,
   decideGatewayAttention,
   GatewayError,
   getGatewayPermissionCatalog,
@@ -33,8 +33,10 @@ import {
   listGatewayModels,
   listGatewaySessions,
   listGatewayTodos,
+  listGatewaySubagents,
   promptGatewaySession,
   readGatewayTimeline,
+  stopGatewaySession,
   selectGatewaySessionModel,
   setGatewayMode,
   setGatewaySessionPermission,
@@ -45,6 +47,7 @@ import {
   type GatewayModelOption,
   type GatewayPromptAttachment,
   type GatewayTodo,
+  type GatewaySubagent,
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import { MAX_ATTACHMENTS, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
@@ -92,6 +95,13 @@ const PERMISSION_DESCRIPTIONS: Record<string, string> = {
 
 const session = useSession()
 const sessionId = ref('')
+// 子智能体只读模式：URL 带 parent 说明这是子会话，不能输入/排队。
+const subagentParent = ref('')
+const subagentMode = ref<'one-shot' | 'continuable' | 'unknown'>('unknown')
+const subagentTitle = ref('')
+const readOnly = computed(() => subagentParent.value !== '')
+const subagents = ref<GatewaySubagent[]>([])
+const showSubagents = ref(false)
 const title = ref('会话')
 const subtitle = ref('本机工作台')
 const messages = ref<ChatItem[]>([])
@@ -293,6 +303,11 @@ let keyboardHandler: ((result: { height: number }) => void) | null = null
 onLoad((query) => {
   const raw = query as Record<string, string | undefined> | undefined
   sessionId.value = String(raw?.id ?? '')
+  subagentParent.value = String(raw?.parent ?? '')
+  const mode = String(raw?.mode ?? '')
+  subagentMode.value = mode === 'one-shot' || mode === 'continuable' ? mode : 'unknown'
+  subagentTitle.value = String(raw?.name ?? '')
+  if (subagentTitle.value !== '') title.value = subagentTitle.value
   completedRuns.value = {}
   execAnchorSeq.value = null
   if (sessionId.value === '') {
@@ -548,20 +563,25 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTime
   return { total: merged.length, shown: limited.length, hasEarlier }
 }
 
+/** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */
+function addressOptions(): { parentSessionId?: string; mode?: 'one-shot' | 'continuable' | 'unknown' } {
+  return subagentParent.value === '' ? {} : { parentSessionId: subagentParent.value, mode: subagentMode.value }
+}
+
 async function load(): Promise<void> {
   loading.value = true
   historyReady.value = false
   error.value = ''
   try {
     const [state, timeline, summaries] = await Promise.all([
-      getGatewaySessionState(sessionId.value),
-      readGatewayTimeline(sessionId.value, { maxMessages: 30 }),
-      listGatewaySessions().catch(() => null),
+      readOnly.value ? Promise.resolve(null) : getGatewaySessionState(sessionId.value),
+      readGatewayTimeline(sessionId.value, { maxMessages: 30, ...addressOptions() }),
+      readOnly.value ? Promise.resolve(null) : listGatewaySessions().catch(() => null),
     ])
     const applied = applyTimeline(timeline.items, 3)
     hasMoreHistory.value = timeline.hasMore === true || applied.hasEarlier
-    cursor.value = timeline.cursor ?? state.cursor
-    running.value = state.running
+    cursor.value = timeline.cursor ?? state?.cursor ?? null
+    running.value = state?.running === true
     // 中途进入正在执行的会话时，用时间线里真实的本轮开始时间，而不是进页面时间。
     adoptOpenTurn(timeline.items)
     if (summaries) {
@@ -572,6 +592,9 @@ async function load(): Promise<void> {
       currentModel.value = summary?.model ?? null
       permissionCurrent.value = summary?.permission ?? ''
       refreshModelLabel()
+    } else if (readOnly.value && subagentTitle.value !== '') {
+      title.value = subagentTitle.value
+      subtitle.value = '子智能体 · 只读'
     }
     loaded = true
     loading.value = false
@@ -585,7 +608,10 @@ async function load(): Promise<void> {
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
-    startTodoPolling()
+    if (!readOnly.value) {
+      void refreshSubagents()
+      startTodoPolling()
+    }
   } catch (cause) {
     error.value = describeConnectionError(cause)
     loading.value = false
@@ -596,13 +622,21 @@ async function refresh(force = false): Promise<void> {
   if (!loaded || polling) return
   polling = true
   try {
+    // 子智能体会话只读：state/prompt 不适用，只补时间线增量。
+    if (readOnly.value) {
+      const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000, ...addressOptions() })
+      applyTimeline(timeline.items)
+      cursor.value = timeline.cursor ?? cursor.value
+      if (stickToBottom.value) await autoScrollToBottom()
+      return
+    }
     // 中继离线时请求会挂在服务端排队（最长 25–30 秒）；轮询用短超时快速失败，
     // 不让一条状态请求长时间占住 App 到服务器的连接。
     const state = await getGatewaySessionState(sessionId.value, 8_000)
     const changed = force || state.cursor !== cursor.value
     let latestItems: GatewayTimelineItem[] | null = null
     if (changed) {
-      const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000 })
+      const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000, ...addressOptions() })
       latestItems = timeline.items
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? state.cursor
@@ -702,6 +736,7 @@ function scheduleTodoPolling(delay = 2_500): void {
     todoTimer = null
     if (todoStopped) return
     await Promise.all([refreshTodos(), refreshQueue()])
+    if (running.value) void refreshSubagents()
     if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0) scheduleTodoPolling()
   }, delay)
 }
@@ -719,6 +754,28 @@ function stopTodoPolling(): void {
     clearTimeout(todoTimer)
     todoTimer = null
   }
+}
+
+async function refreshSubagents(): Promise<void> {
+  if (readOnly.value || sessionId.value === '') return
+  try {
+    subagents.value = await listGatewaySubagents(sessionId.value, 8_000)
+  } catch {
+    // 子智能体目录读不到不影响聊天，下一轮再试。
+  }
+}
+
+function toggleSubagents(): void {
+  showSubagents.value = !showSubagents.value
+  if (showSubagents.value) void refreshSubagents()
+}
+
+function openSubagent(child: GatewaySubagent): void {
+  showSubagents.value = false
+  const name = child.label || child.name || '子智能体'
+  uni.navigateTo({
+    url: `/pages/session/index?id=${encodeURIComponent(child.id)}&parent=${encodeURIComponent(sessionId.value)}&mode=${encodeURIComponent(child.mode)}&name=${encodeURIComponent(name)}`,
+  })
 }
 
 watch(running, (value) => {
@@ -1043,7 +1100,7 @@ function startFollowing(): void {
       follow = null
       scheduleFollowReconnect()
     },
-  }, { maxMessages: 30 })
+  }, { maxMessages: 30, ...addressOptions() })
 }
 
 function stopFollowing(): void {
@@ -1443,6 +1500,7 @@ async function loadHistory(): Promise<void> {
     const page = await readGatewayTimeline(sessionId.value, {
       maxMessages: 30,
       beforeSeq: firstSeq,
+      ...addressOptions(),
     })
     const older = toChatItems(page.items)
     const existing = new Set(messages.value.map((item) => item.key))
@@ -1555,7 +1613,7 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
 
 async function stop(): Promise<void> {
   try {
-    await cancelGatewaySession(sessionId.value)
+    await stopGatewaySession(sessionId.value)
     running.value = false
     stopPolling()
     await refresh(true)
@@ -1635,9 +1693,18 @@ function more(): void {
       :title="title"
       :subtitle="subtitle"
       :online="online"
+      :subagent-total="subagents.length"
+      :subagent-running="subagents.filter((item) => item.status === 'running').length"
       @back="back"
       @device="openDevice"
       @more="more"
+      @subagents="toggleSubagents"
+    />
+    <SessionSubagentsPopover
+      v-if="showSubagents"
+      :items="subagents"
+      @close="showSubagents = false"
+      @select="openSubagent"
     />
 
     <view v-if="loading" class="cw-skeleton-wrap">
@@ -1759,9 +1826,9 @@ function more(): void {
       </view>
     </view>
 
-    <SessionTodoCard v-if="todos.length > 0" :todos="todos" />
+    <SessionTodoCard v-if="todos.length > 0 && !readOnly" :todos="todos" />
     <SessionQueueList
-      v-if="queue.length > 0"
+      v-if="queue.length > 0 && !readOnly"
       :items="queue"
       :running="running || sending"
       :busy-ids="queueBusy"
@@ -1771,6 +1838,7 @@ function more(): void {
     />
 
     <ChatComposer
+      v-if="!readOnly"
       :running="running || sending"
       :offline="!online"
       :session-id="sessionId"

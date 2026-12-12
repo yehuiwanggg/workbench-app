@@ -134,6 +134,9 @@ export interface GatewayTimelinePage {
 export interface GatewayTimelineOptions {
   maxMessages?: number
   beforeSeq?: number
+  /** 子智能体会话要带 durable 父地址，普通会话留空。 */
+  parentSessionId?: string
+  mode?: 'one-shot' | 'continuable' | 'unknown'
   /** 中继离线时请求会挂到服务端排队超时；轮询用短超时，避免占着通道。 */
   timeoutMs?: number
 }
@@ -221,6 +224,25 @@ export async function listGatewayTodos(sessionId: string, timeoutMs?: number): P
   })
   return Array.isArray(result.todos) ? result.todos : []
 }
+
+/** 会话头部的子智能体入口：直接子代理 + 状态/耗时。 */
+export interface GatewaySubagent {
+  id: string
+  label: string
+  name: string
+  mode: 'one-shot' | 'continuable' | 'unknown'
+  createdAt: number
+  status: 'running' | 'completed' | 'failed' | 'cancelled'
+  durationMs: number
+}
+
+export async function listGatewaySubagents(sessionId: string, timeoutMs?: number): Promise<GatewaySubagent[]> {
+  const result = await request<{ ok: boolean; children?: GatewaySubagent[] }>({
+    path: `/sessions/${encodeURIComponent(sessionId)}/subagents`,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  })
+  return Array.isArray(result.children) ? result.children : []
+}
 export type GatewayQueueAction = 'edit' | 'remove' | 'steer'
 
 /** 编辑/删除/插队一条排队消息。 */
@@ -277,6 +299,10 @@ export function readGatewayTimeline(
   if (typeof options !== 'number' && Number.isSafeInteger(options.beforeSeq)) {
     query.push(`beforeSeq=${options.beforeSeq}`)
   }
+  if (typeof options !== 'number' && options.parentSessionId) {
+    query.push(`parent=${encodeURIComponent(options.parentSessionId)}`)
+    if (options.mode) query.push(`mode=${options.mode}`)
+  }
   return request({
     path: `/sessions/${encodeURIComponent(sessionId)}/timeline?${query.join('&')}`,
     ...(typeof options !== 'number' && options.timeoutMs !== undefined ? { timeoutMs: options.timeoutMs } : {}),
@@ -320,6 +346,10 @@ export function uploadGatewayAttachment(
   })
 }
 
+/** 停止语义 B：先中断子代理再取消父轮。 */
+export function stopGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean; interrupted: number }> {
+  return request({ path: `/sessions/${encodeURIComponent(sessionId)}/stop`, method: 'POST' })
+}
 export function cancelGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean }> {
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/cancel`, method: 'POST' })
 }
