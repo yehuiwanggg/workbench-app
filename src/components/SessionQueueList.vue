@@ -7,7 +7,7 @@ import { ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
 
-const props = defineProps<{ items: QueueRow[] }>()
+const props = defineProps<{ items: QueueRow[]; running: boolean }>()
 const emit = defineEmits<{
   (event: 'edit', item: QueueRow, text: string): void
   (event: 'remove', item: QueueRow): void
@@ -61,7 +61,7 @@ function saveEdit(item: QueueRow): void {
         <view class="cw-queue-action" role="button" aria-label="删除" @tap="emit('remove', item)">
           <AppIcon name="trash" :size="14" :stroke-width="1.8" tone="muted" />
         </view>
-        <view class="cw-queue-action" role="button" aria-label="立即插队" @tap="emit('steer', item)">
+        <view v-if="running" class="cw-queue-action" role="button" aria-label="立即插队" @tap="emit('steer', item)">
           <AppIcon name="arrow-up" :size="14" :stroke-width="2" tone="primary" />
         </view>
       </view>

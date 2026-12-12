@@ -749,7 +749,11 @@ async function steerQueueItem(item: QueueRow): Promise<void> {
     await refreshQueue()
     if (stickToBottom.value) void pinToBottom()
   } catch (cause) {
-    toast(errorText(cause, '插队失败'))
+    // 当前轮已经结束（或刚好结束）时 DSH 会拒绝 steer；排队消息本来就会按顺序执行，不用报成错误。
+    const message = cause instanceof GatewayError && /steer/i.test(cause.message)
+      ? '当前任务已结束，排队消息会按顺序执行'
+      : errorText(cause, '插队失败')
+    toast(message)
   }
 }
 
@@ -1720,6 +1724,7 @@ function more(): void {
     <SessionQueueList
       v-if="queue.length > 0"
       :items="queue"
+      :running="running || sending"
       @edit="editQueueItem"
       @remove="removeQueueItem"
       @steer="steerQueueItem"
