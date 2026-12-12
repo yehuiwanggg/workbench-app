@@ -16,9 +16,11 @@ export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
 export const MAX_ATTACHMENTS = 9
 
 /** 相册选图：优先用 5+ 的相册选择器（返回可直接读的本地路径），不可用时退回 uni.chooseImage。 */
-export function chooseImages(count: number): Promise<PickedAttachment[]> {
+export async function chooseImages(count: number): Promise<PickedAttachment[]> {
   const limit = Math.max(1, Math.min(MAX_ATTACHMENTS, count))
   const plusApi = (globalThis as { plus?: any }).plus
+  // Android 13+ 读相册要 READ_MEDIA_IMAGES；系统弹窗不出现时选图会直接失败。
+  await requestMediaPermission(plusApi)
   if (plusApi?.gallery?.pick) {
     return new Promise((resolve, reject) => {
       plusApi.gallery.pick(
@@ -51,11 +53,17 @@ export function chooseImages(count: number): Promise<PickedAttachment[]> {
       // uni 的 chooseImage 成功回调类型把 tempFiles 定义成 File | File[] 联合，
       // App 端实际是 {path,size} 数组；这里按运行时形态收窄，避免和类型打架。
       success: (result: any) => {
-        const raw = result?.tempFiles
-        const tempFiles: Array<{ path?: string; size?: number }> = Array.isArray(raw)
-          ? raw.map((file: any) => ({ path: file?.path, size: file?.size }))
-          : []
-        const files = tempFiles
+        try {
+          const raw = Array.isArray(result?.tempFiles) ? result.tempFiles : []
+          const tempFiles: Array<{ path?: string; size?: number }> = raw.map((file: any) => ({
+            path: file?.path,
+            size: file?.size,
+          }))
+          // 部分基座只回 tempFilePaths，不带 tempFiles；只认 tempFiles 会拿到空列表。
+          if (tempFiles.length === 0 && Array.isArray(result?.tempFilePaths)) {
+            for (const path of result.tempFilePaths) tempFiles.push({ path: String(path), size: 0 })
+          }
+          const files = tempFiles
           .map((file) => {
             const path = String(file.path ?? '')
             const size = Number(file.size ?? 0)
@@ -68,10 +76,32 @@ export function chooseImages(count: number): Promise<PickedAttachment[]> {
             }
           })
           .filter((file) => file.path !== '')
-        resolve(files)
+          resolve(files)
+        } catch (error) {
+          reject(new Error(pickAppErrorMessage(error)))
+        }
       },
       fail: (error: any) => reject(new Error(pickErrorMessage(error?.errMsg))),
     })
+  })
+}
+
+/** 主动申请相册读取权限；用户拒绝也继续打开选择器（部分系统会给临时授权）。 */
+function requestMediaPermission(plusApi: any): Promise<void> {
+  return new Promise((resolve) => {
+    if (!plusApi?.android?.requestPermissions) {
+      resolve()
+      return
+    }
+    try {
+      plusApi.android.requestPermissions(
+        ['android.permission.READ_MEDIA_IMAGES', 'android.permission.READ_EXTERNAL_STORAGE'],
+        () => resolve(),
+        () => resolve(),
+      )
+    } catch {
+      resolve()
+    }
   })
 }
 
@@ -146,6 +176,8 @@ function pickAppFiles(): Promise<PickedAttachment[]> {
     const intent = new Intent('android.intent.action.GET_CONTENT')
     intent.setType('*/*')
     intent.addCategory('android.intent.category.OPENABLE')
+    // 显式申请读授权：部分兼容层不会给返回的 URI 自动授权，读流时会失败。
+    intent.addFlags(1)
     // 系统文件选择器默认单选；多选要显式打开 EXTRA_ALLOW_MULTIPLE。
     intent.putExtra('android.intent.extra.ALLOW_MULTIPLE', true)
     const requestCode = 0x5742
@@ -369,9 +401,8 @@ function readOpenableInfo(
   if (cursor) {
     try {
       if (cursor.moveToFirst()) {
-        const OpenableColumns = plusApi.android.importClass('android.provider.OpenableColumns')
-        const nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
-        const sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+        const nameIndex = cursor.getColumnIndex('_display_name')
+        const sizeIndex = cursor.getColumnIndex('_size')
         const dataIndex = cursor.getColumnIndex('_data')
         if (nameIndex >= 0) info.name = String(cursor.getString(nameIndex) ?? '')
         if (sizeIndex >= 0) info.size = Number(cursor.getLong(sizeIndex) ?? 0)
