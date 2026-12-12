@@ -6,14 +6,25 @@ export class ApiError extends Error {
   readonly statusCode: number
   readonly retryable: boolean
   readonly requestId: string
+  readonly details?: unknown
 
   constructor(statusCode: number, body: ApiErrorBody['error']) {
-    super(body.message)
+    // 服务端的参数校验错误通常统一返回「请求参数不合法」，真正的字段原因在 details 里；
+    // 直接展示统一文案用户不知道哪里填错了，因此优先用第一条字段级提示。
+    const detail = Array.isArray(body.details)
+      ? body.details.find(
+          (item): item is { message: string } =>
+            Boolean(item) && typeof item === 'object' && typeof (item as { message?: unknown }).message === 'string',
+        )?.message
+      : undefined
+    const message = body.message === '请求参数不合法' && detail ? detail : body.message
+    super(message)
     this.name = 'ApiError'
     this.code = body.code
     this.statusCode = statusCode
     this.retryable = body.retryable
     this.requestId = body.requestId
+    this.details = body.details
   }
 }
 
@@ -57,11 +68,13 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
           }),
         )
       },
-      fail: (error) => {
+      fail: () => {
         reject(
           new ApiError(0, {
             code: 'network_error',
-            message: error.errMsg || '无法连接控制面，请检查服务器地址和网络',
+            // uni.request 的 errMsg 往往是 request:fail 这类底层文本，直接展示用户看不懂；
+            // 统一换成可行动的中文提示，原始信息仍由 code 保留给日志排查。
+            message: '无法连接服务器，请检查手机网络后重试',
             retryable: true,
             requestId: '',
           }),

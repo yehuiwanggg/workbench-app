@@ -1,54 +1,99 @@
 :root,
 page {
-  /* 统一视觉令牌：暖灰画布 + 深绿品牌色，正文至少 15px，避免小字发虚。 */
-  --bg: #f2f4f1;
-  --bg-deep: #e9ede8;
+  /* 蓝白主题：冷色画布 + 单一品牌蓝，成功/警告只做状态色，不参与品牌表达。 */
+  --bg: #f4f7fc;
+  --bg-deep: #e8eef9;
   --surface: #ffffff;
-  --surface-2: #f6f8f5;
-  --surface-3: #edf0ec;
-  --ink: #121815;
-  --ink-2: #37423b;
-  --muted: #626d66;
-  --faint: #8a948d;
-  --line: rgba(18, 24, 21, 0.07);
-  --line-strong: #d5dcd7;
-  --primary: #1d4d38;
-  --primary-press: #153b2a;
-  --green: #2f6b4f;
-  --green-soft: #e5f0e9;
-  --orange: #a96224;
-  --orange-soft: #f8ecdf;
-  --red: #b8433d;
-  --red-soft: #f8e9e7;
+  --surface-2: #f7f9fd;
+  --surface-3: #eef3fb;
+  --ink: #0f172a;
+  --ink-2: #334155;
+  --muted: #52627a;
+  --faint: #64748b;
+  --line: rgba(15, 23, 42, 0.06);
+  --line-strong: #dbe3ef;
+  --primary: #0b63f0;
+  --primary-press: #0958d9;
+  --primary-soft: #eaf3ff;
+  --primary-glow: rgba(22, 119, 255, 0.16);
+  --success: #12b76a;
+  --success-soft: #e7f8f0;
+  /* 旧类名里的 green 只保留给在线状态，品牌元素统一用 primary。 */
+  --green: var(--success);
+  --green-soft: var(--success-soft);
+  --orange: #b45309;
+  --orange-soft: #fef3e7;
+  --red: #dc2626;
+  --red-soft: #feeceb;
   --r-28: 56rpx;
   --r-24: 48rpx;
   --r-20: 40rpx;
   --r-16: 32rpx;
   --r-12: 24rpx;
-  --shadow-1: 0 2rpx 2rpx rgba(18, 24, 21, 0.02), 0 12rpx 32rpx rgba(18, 24, 21, 0.05);
-  --shadow-2: 0 32rpx 88rpx rgba(18, 24, 21, 0.1);
-  --shadow-float: 0 12rpx 40rpx rgba(18, 24, 21, 0.1);
-  --font: "Inter", "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
-  --mono: "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  --shadow-1: 0 2rpx 4rpx rgba(15, 23, 42, 0.02), 0 12rpx 30rpx rgba(15, 23, 42, 0.05);
+  --shadow-2: 0 32rpx 80rpx rgba(15, 23, 42, 0.12);
+  --shadow-float: 0 16rpx 40rpx rgba(15, 23, 42, 0.1);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
+  --mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
+  /* 字号只保留 5 档：12 / 14 / 16 / 20 / 28px（按 390pt 视口折算 rpx）。 */
+  --text-xs: 24rpx;
+  --text-sm: 28rpx;
+  --text-base: 32rpx;
+  --text-lg: 40rpx;
+  --text-xl: 56rpx;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);
-  font-size: 30rpx;
+  font-size: var(--text-base);
   line-height: 1.6;
+  -webkit-font-smoothing: antialiased;
 }
 
 view,
 text,
 input,
 button,
-textarea {
+textarea,
+uni-view,
+uni-text,
+uni-button,
+uni-input,
+uni-textarea {
   box-sizing: border-box;
 }
+
+/* H5 页面容器跟随主题底色，页面切换时不会再露出白色底。 */
+/* #ifdef H5 */
+body,
+uni-page-wrapper,
+uni-page-body {
+  background: var(--bg);
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  uni-page-body > .pw-screen,
+  uni-page-body > .screen {
+    animation: pw-page-enter 180ms cubic-bezier(0.2, 0.8, 0.2, 1) both;
+  }
+}
+
+@keyframes pw-page-enter {
+  from {
+    opacity: 0.72;
+    transform: translateY(8rpx);
+  }
+
+  to {
+    opacity: 1;
+    transform: translateY(0);
+  }
+}
+/* #endif */
 
 .screen {
   min-height: 100vh;
   background:
-    radial-gradient(120% 60% at 50% -10%, rgba(129, 168, 143, 0.16), transparent 62%),
+    radial-gradient(110% 48% at 50% -8%, rgba(22, 119, 255, 0.1), transparent 62%),
     var(--bg);
   padding-bottom: calc(env(safe-area-inset-bottom) + 40rpx);
 }
@@ -63,24 +108,24 @@ textarea {
 }
 
 .title-xl {
-  font-size: 64rpx;
-  line-height: 1.12;
+  font-size: var(--text-xl);
+  line-height: 1.15;
   font-weight: 700;
-  letter-spacing: -2rpx;
+  letter-spacing: -0.03em;
 }
 
 .title-lg {
-  font-size: 44rpx;
+  font-size: var(--text-lg);
   line-height: 1.2;
   font-weight: 700;
-  letter-spacing: -1rpx;
+  letter-spacing: -0.02em;
 }
 
 .eyebrow {
-  font-size: 24rpx;
+  font-size: var(--text-xs);
   line-height: 1.4;
   color: var(--muted);
-  letter-spacing: 2rpx;
+  letter-spacing: 0.06em;
 }
 
 .muted {
@@ -103,7 +148,7 @@ textarea {
   height: 100rpx;
   border-radius: 28rpx;
   border: none;
-  font-size: 30rpx;
+  font-size: var(--text-base);
   font-weight: 600;
   line-height: 100rpx;
   text-align: center;
@@ -122,6 +167,7 @@ textarea {
 .btn-primary {
   background: var(--primary);
   color: #ffffff;
+  box-shadow: 0 12rpx 28rpx var(--primary-glow);
 }
 
 .btn[disabled] {
@@ -131,7 +177,8 @@ textarea {
 /* uni-button 自带 disabled 灰色态，这里统一成可读的禁用态，避免对比度掉到 AA 以下。 */
 .btn-primary[disabled] {
   background: var(--line-strong) !important;
-  color: #4a534d !important;
+  color: #5b6678 !important;
+  box-shadow: none !important;
 }
 
 .btn-ghost {
@@ -152,7 +199,7 @@ textarea {
 }
 
 .field-label {
-  font-size: 24rpx;
+  font-size: var(--text-xs);
   color: var(--muted);
 }
 
@@ -163,13 +210,13 @@ textarea {
   border-radius: 24rpx;
   background: var(--surface-2);
   border: 1rpx solid transparent;
-  font-size: 30rpx;
+  font-size: var(--text-base);
   color: var(--ink);
   transition: border-color 160ms, background-color 160ms;
 }
 
 .input:focus {
-  border-color: var(--green);
+  border-color: var(--primary);
   background: var(--surface);
 }
 
@@ -180,7 +227,7 @@ textarea {
 
 .error-text {
   color: var(--red);
-  font-size: 24rpx;
+  font-size: var(--text-xs);
   line-height: 1.5;
 }
 
@@ -192,13 +239,13 @@ textarea {
   height: 40rpx;
   padding: 0 16rpx;
   border-radius: 999rpx;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   line-height: 1;
 }
 
 .pill-green {
-  color: var(--green);
-  background: var(--green-soft);
+  color: #067647;
+  background: var(--success-soft);
 }
 
 .pill-grey {
@@ -215,7 +262,7 @@ textarea {
 }
 
 .dot-online {
-  background: var(--green);
+  background: var(--success);
 }
 
 .dot-offline {

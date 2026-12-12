@@ -1,6 +1,14 @@
 {
   "pages": [
     {
+      "path": "pages/shell/index",
+      "style": {
+        "navigationBarTitleText": "Workbench",
+        "navigationStyle": "custom",
+        "disableScroll": true
+      }
+    },
+    {
       "path": "pages/login/index",
       "style": {
         "navigationBarTitleText": "登录",
@@ -75,8 +83,8 @@
   "globalStyle": {
     "navigationBarTextStyle": "black",
     "navigationBarTitleText": "Workbench",
-    "navigationBarBackgroundColor": "#F3F4F0",
-    "backgroundColor": "#F3F4F0",
+    "navigationBarBackgroundColor": "#F4F7FC",
+    "backgroundColor": "#F4F7FC",
     "backgroundTextStyle": "dark"
   }
 }

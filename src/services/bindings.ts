@@ -5,6 +5,8 @@
  * App 立刻用它去网关换取长期设备令牌。之后会话、项目、模型等所有请求都只带
  * 这台工作台的地址和设备令牌，不再依赖控制面是否在线，也不需要用户手填令牌。
  */
+import { getServerUrl } from './token-store'
+
 const BINDINGS_KEY = 'workbench.bindings.v2'
 const CURRENT_KEY = 'workbench.current-binding.v2'
 
@@ -22,6 +24,8 @@ export interface DeviceSessionGrant {
   deviceId: string
   deviceToken: string
   workbenchId: string
+  /** 实际换取成功的网关地址；局域网地址不可达时会回退到控制面的公网网关。 */
+  gatewayUrl?: string
 }
 
 function read<T>(key: string): T | null {
@@ -94,14 +98,29 @@ export function clearBindings(): void {
   write(CURRENT_KEY, null)
 }
 
-/** 用配对凭证换取设备令牌；失败时把网关返回的错误原样抛给页面展示。 */
-export function exchangeDeviceToken(input: {
-  gatewayUrl: string
+/** 局域网/回环地址不能在手机蜂窝网络下直接访问，配对时尝试控制面的公网网关。 */
+function isPrivateGatewayHost(host: string): boolean {
+  if (host === 'localhost' || host === '127.0.0.1' || host === '::1') return true
+  if (/^10\./.test(host) || /^192\.168\./.test(host)) return true
+  if (/^172\.(1[6-9]|2\d|3[0-1])\./.test(host)) return true
+  return /^169\.254\./.test(host)
+}
+
+function publicGatewayFallback(gatewayUrl: string): string {
+  const gateway = normalizeGatewayUrl(gatewayUrl).match(/^(https?):\/\/([^/:]+)/)
+  const control = getServerUrl().match(/^(https?):\/\/([^/:]+)/)
+  if (!gateway || !control) return ''
+  const gatewayHost = gateway[2]
+  const controlHost = control[2]
+  if (!isPrivateGatewayHost(gatewayHost) || isPrivateGatewayHost(controlHost)) return ''
+  // 桌面端未设置公网地址时心跳只能上报局域网 IP；控制面公网网关固定在同主机的 8792。
+  return `${control[1]}://${controlHost}:8792/remote-gateway`
+}
+
+function requestDeviceToken(base: string, input: {
   pairingGrant: string
   deviceName: string
 }): Promise<DeviceSessionGrant> {
-  const base = normalizeGatewayUrl(input.gatewayUrl)
-  if (base === '') return Promise.reject(new Error('这台工作台没有上报网关地址'))
   return new Promise<DeviceSessionGrant>((resolve, reject) => {
     uni.request({
       url: `${base}/device-session`,
@@ -118,7 +137,7 @@ export function exchangeDeviceToken(input: {
           | { error?: { message?: string } }
           | null
         if (response.statusCode >= 200 && response.statusCode < 300 && payload && 'deviceToken' in payload) {
-          resolve(payload as DeviceSessionGrant)
+          resolve({ ...payload, gatewayUrl: base })
           return
         }
         const message =
@@ -138,4 +157,29 @@ export function exchangeDeviceToken(input: {
       },
     })
   })
+}
+
+/** 用配对凭证换取设备令牌；局域网地址不通时自动尝试控制面公网网关。 */
+export async function exchangeDeviceToken(input: {
+  gatewayUrl: string
+  pairingGrant: string
+  deviceName: string
+}): Promise<DeviceSessionGrant> {
+  const base = normalizeGatewayUrl(input.gatewayUrl)
+  if (base === '') throw new Error('这台工作台没有上报网关地址')
+  const candidates = [base]
+  const fallback = publicGatewayFallback(base)
+  if (fallback && fallback !== base) candidates.push(fallback)
+  let lastError: unknown = null
+  for (const candidate of candidates) {
+    try {
+      return await requestDeviceToken(candidate, {
+        pairingGrant: input.pairingGrant,
+        deviceName: input.deviceName,
+      })
+    } catch (cause) {
+      lastError = cause
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('连不上这台工作台的网关')
 }

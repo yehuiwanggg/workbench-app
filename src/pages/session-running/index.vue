@@ -29,7 +29,7 @@ onShow(() => {
 onUnmounted(() => clearInterval(timer))
 
 function back(): void {
-  uni.reLaunch({ url: '/pages/sessions/index' })
+  uni.reLaunch({ url: '/pages/shell/index' })
 }
 
 function openDevice(): void {

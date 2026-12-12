@@ -24,7 +24,7 @@ const draft = ref('')
 const canSend = computed(() => draft.value.trim().length > 0 && !props.running && !props.offline)
 
 const placeholderText = computed(
-  () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '继续输入…'),
+  () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…'),
 )
 
 function send(): void {
@@ -36,6 +36,15 @@ function send(): void {
   if (!value || props.running) return
   emit('send', value)
   draft.value = ''
+}
+
+/** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */
+function onKeydown(event: Event): void {
+  const keyboard = event as KeyboardEvent
+  if (keyboard.key !== 'Enter' || keyboard.shiftKey) return
+  if (keyboard.isComposing || keyboard.keyCode === 229) return
+  keyboard.preventDefault()
+  send()
 }
 
 function pick(kind: 'model' | 'permission'): void {
@@ -56,14 +65,17 @@ function toast(title: string): void {
   <view class="cw-composer-seat">
     <view class="cw-input-card" :class="{ 'is-offline': offline }">
       <view class="cw-input-row">
-        <input
+        <textarea
           v-model="draft"
           class="cw-input"
-          type="text"
           :disabled="offline"
+          :auto-height="true"
+          :maxlength="8000"
+          :show-confirm-bar="false"
           :placeholder="placeholderText"
           placeholder-class="cw-placeholder"
           :confirm-type="'send'"
+          @keydown="onKeydown"
           @confirm="send"
         />
         <view
@@ -73,7 +85,7 @@ function toast(title: string): void {
           aria-label="停止运行"
           @tap="emit('stop')"
         >
-          <AppIcon name="stop" :size="12" tone="white" />
+          <AppIcon name="stop" :size="13" tone="white" />
         </view>
         <view
           v-else
@@ -83,13 +95,10 @@ function toast(title: string): void {
           :aria-label="offline ? '工作台离线，暂时不能发送' : canSend ? '发送' : '输入内容后可发送'"
           @tap="send"
         >
-          <AppIcon name="arrow-up" :size="17" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
+          <AppIcon name="arrow-up" :size="18" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
         </view>
       </view>
       <view class="cw-toolbar">
-        <view class="cw-add" :class="{ 'is-disabled': offline }" role="button" aria-label="添加附件" @tap="toast('添加附件')">
-          <AppIcon name="plus" :size="15" :stroke-width="2.2" tone="ink2" />
-        </view>
         <view
           class="cw-chip"
           :class="{ 'is-disabled': offline }"
@@ -97,20 +106,19 @@ function toast(title: string): void {
           aria-label="选择权限"
           @tap="pick('permission')"
         >
+          <AppIcon name="shield" :size="12" :stroke-width="2" tone="muted" />
           <text>{{ permission || '默认权限' }}</text>
           <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
         </view>
-        <view class="cw-toolbar-right">
-          <view
-            class="cw-chip"
-            :class="{ 'is-disabled': offline }"
-            role="button"
-            aria-label="选择模型"
-            @tap="pick('model')"
-          >
-            <text>{{ model || '默认模型' }}</text>
-            <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
-          </view>
+        <view
+          class="cw-chip cw-chip-model"
+          :class="{ 'is-disabled': offline }"
+          role="button"
+          aria-label="选择模型"
+          @tap="pick('model')"
+        >
+          <text>{{ model || '默认模型' }}</text>
+          <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
         </view>
       </view>
     </view>
@@ -120,22 +128,30 @@ function toast(title: string): void {
 <style scoped lang="scss">
 .cw-composer-seat {
   flex: none;
-  padding: 10rpx 24rpx calc(16rpx + env(safe-area-inset-bottom));
-  background: #f5f7f4;
-  border-top: 1rpx solid rgba(18, 24, 21, 0.05);
+  padding: 10rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
+  background: rgba(255, 255, 255, 0.94);
+  border-top: 1rpx solid var(--line);
+  backdrop-filter: blur(20px);
 }
 
 .cw-input-card {
   display: flex;
   flex-direction: column;
-  padding: 8rpx 10rpx 6rpx;
+  gap: 4rpx;
+  padding: 14rpx 12rpx 10rpx 24rpx;
   border: 1rpx solid var(--line);
-  border-radius: 30rpx;
+  border-radius: 32rpx;
   background: var(--surface);
-  box-shadow: 0 10rpx 28rpx rgba(18, 24, 21, 0.06);
+  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.06);
+  transition: border-color 160ms ease, box-shadow 160ms ease;
 }
 
-/* 离线态整体退成中性：输入区、发送键和 chip 一起变灰，一眼能看出不能操作。 */
+/* 输入聚焦时给一圈淡蓝光，和网页端输入框的聚焦反馈一致。 */
+.cw-input-card:focus-within {
+  border-color: rgba(22, 119, 255, 0.45);
+  box-shadow: 0 0 0 4rpx rgba(22, 119, 255, 0.08);
+}
+
 .cw-input-card.is-offline {
   background: var(--surface-2);
   box-shadow: none;
@@ -147,21 +163,22 @@ function toast(title: string): void {
 
 .cw-input-row {
   display: flex;
-  align-items: center;
-  gap: 10rpx;
-  padding-left: 12rpx;
+  align-items: flex-end;
+  gap: 12rpx;
+  min-width: 0;
 }
 
 .cw-input {
   flex: 1;
   min-width: 0;
-  height: 68rpx;
-  padding: 0;
+  min-height: 52rpx;
+  max-height: 300rpx;
+  padding: 8rpx 0;
   border: 0;
   outline: 0;
   background: transparent;
   color: var(--ink);
-  font-size: 30rpx;
+  font-size: var(--text-md);
   line-height: 44rpx;
 }
 
@@ -170,8 +187,8 @@ function toast(title: string): void {
 }
 
 .cw-send {
-  width: 64rpx;
-  height: 64rpx;
+  width: 80rpx;
+  height: 80rpx;
   border-radius: 50%;
   display: flex;
   align-items: center;
@@ -179,7 +196,8 @@ function toast(title: string): void {
   flex: none;
   background: var(--primary);
   color: #fff;
-  transition: background-color 160ms ease, transform 160ms ease;
+  box-shadow: 0 6rpx 16rpx rgba(22, 119, 255, 0.28);
+  transition: background-color 160ms ease, transform 160ms ease, box-shadow 160ms ease;
 }
 
 .cw-send:active {
@@ -194,6 +212,7 @@ function toast(title: string): void {
 
 .cw-send.is-stop {
   background: var(--ink);
+  box-shadow: none;
 }
 
 .cw-toolbar {
@@ -201,51 +220,33 @@ function toast(title: string): void {
   align-items: center;
   gap: 8rpx;
   min-width: 0;
-  padding: 2rpx 4rpx 2rpx 8rpx;
-}
-
-.cw-add {
-  width: 48rpx;
-  height: 48rpx;
-  border-radius: 50%;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  flex: none;
-  background: var(--surface-2);
-  border: 1rpx solid var(--line);
-  color: var(--ink-2);
-}
-
-.cw-add:active {
-  background: var(--surface-3);
+  padding: 0 0 0 2rpx;
 }
 
 .cw-chip {
-  min-height: 48rpx;
+  min-height: 56rpx;
   display: inline-flex;
   align-items: center;
-  gap: 5rpx;
-  padding: 0 14rpx;
+  gap: 6rpx;
+  padding: 0 16rpx;
   border-radius: 999rpx;
-  background: rgba(18, 24, 21, 0.045);
+  background: var(--surface-2);
   color: var(--muted);
-  font-size: 23rpx;
+  font-size: var(--text-xs);
   line-height: 40rpx;
   font-weight: 550;
   white-space: nowrap;
 }
 
-.cw-chip.is-disabled,
-.cw-add.is-disabled {
-  color: var(--faint);
-  opacity: 0.55;
+.cw-chip-model {
+  margin-left: auto;
+  max-width: 46%;
+  overflow: hidden;
+  text-overflow: ellipsis;
 }
 
-.cw-toolbar-right {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  margin-left: auto;
+.cw-chip.is-disabled {
+  color: var(--faint);
+  opacity: 0.55;
 }
 </style>

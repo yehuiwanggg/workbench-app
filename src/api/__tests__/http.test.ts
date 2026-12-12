@@ -32,7 +32,7 @@ beforeEach(() => {
     },
   })
   storage.set('workbench.session.v1', {
-    serverUrl: 'http://127.0.0.1:8790',
+    serverUrl: 'http://192.168.1.10:8790',
     account,
     accessToken: 'access-old',
     refreshToken: 'refresh-old',
@@ -60,7 +60,7 @@ describe('控制面请求', () => {
         return
       }
       if (index === 1) {
-        expect(call.url).toBe('http://127.0.0.1:8790/cp/v1/auth/refresh')
+        expect(call.url).toBe('http://192.168.1.10:8790/cp/v1/auth/refresh')
         call.success(
           json(200, {
             user: account,
@@ -81,6 +81,27 @@ describe('控制面请求', () => {
     expect(result.workbenches).toEqual([])
     expect(calls).toHaveLength(3)
     expect((storage.get('workbench.session.v1') as { accessToken: string }).accessToken).toBe('access-new')
+  })
+
+  it('参数校验错误优先展示字段级提示', async () => {
+    responder = (call) => {
+      call.success(
+        json(400, {
+          error: {
+            code: 'invalid_request',
+            message: '请求参数不合法',
+            retryable: false,
+            requestId: 'req_2',
+            details: [{ path: ['password'], message: '密码至少 8 个字符' }],
+          },
+        }),
+      )
+    }
+
+    const { request } = await import('../http')
+    await expect(
+      request({ path: '/cp/v1/auth/login', method: 'POST', body: { username: 'tester', password: '123' }, auth: false }),
+    ).rejects.toThrow('密码至少 8 个字符')
   })
 
   it('刷新失败时清除登录态并抛出 401', async () => {

@@ -1,23 +1,21 @@
 <script setup lang="ts">
 import AppIcon from './AppIcon.vue'
+import type { TabKey } from '@/types/navigation'
 
-type TabKey = 'sessions' | 'projects' | 'workbenches' | 'profile'
-
-// 四个一级页面统一成「pw-screen 竖向 flex + pw-page 自己滚动」，tabbar 作为 flex 末尾的固定高度块，
-// 不遮挡内容、也不跟着列表滚走。
+// 受控 Tabbar：只上报意图，由 Shell 切换视图。这样切换不再 reLaunch 整页，页面状态和滚动位置都保留。
 const props = defineProps<{ active: TabKey }>()
+const emit = defineEmits<{ change: [tab: TabKey] }>()
 
-// 四个一级入口在所有页面保持一致，避免不同页面出现不同 tab 组合、用户找不到入口。
-const tabs: { key: TabKey; label: string; icon: string; path: string }[] = [
-  { key: 'sessions', label: '会话', icon: 'message', path: '/pages/sessions/index' },
-  { key: 'projects', label: '项目', icon: 'folder', path: '/pages/projects/index' },
-  { key: 'workbenches', label: '工作台', icon: 'monitor', path: '/pages/workbenches/index' },
-  { key: 'profile', label: '我的', icon: 'user', path: '/pages/profile/index' },
+const tabs: { key: TabKey; label: string; icon: string }[] = [
+  { key: 'sessions', label: '会话', icon: 'message' },
+  { key: 'projects', label: '项目', icon: 'folder' },
+  { key: 'workbenches', label: '工作台', icon: 'monitor' },
+  { key: 'profile', label: '我的', icon: 'user' },
 ]
 
-function go(tab: (typeof tabs)[number]): void {
-  if (tab.key === props.active) return
-  uni.reLaunch({ url: tab.path })
+function go(tab: TabKey): void {
+  if (tab === props.active) return
+  emit('change', tab)
 }
 </script>
 
@@ -30,53 +28,68 @@ function go(tab: (typeof tabs)[number]): void {
       :class="{ 'is-active': active === tab.key }"
       role="button"
       :aria-label="tab.label"
-      @tap="go(tab)"
+      @tap="go(tab.key)"
     >
-      <AppIcon
-        :name="tab.icon"
-        :size="21"
-        :stroke-width="active === tab.key ? 2.2 : 1.8"
-        :tone="active === tab.key ? 'green' : 'faint'"
-      />
+      <view class="pw-tab-icon">
+        <AppIcon
+          :name="tab.icon"
+          :size="22"
+          :stroke-width="active === tab.key ? 2.2 : 1.8"
+          :tone="active === tab.key ? 'primary' : 'faint'"
+        />
+      </view>
       <text>{{ tab.label }}</text>
     </view>
   </view>
 </template>
 
 <style scoped lang="scss">
+/* 原生风格底栏：白色半透明 + 顶部发丝线，切换只改状态，不再出现整页闪屏。 */
 .pw-tabbar {
   flex: none;
-  height: 112rpx;
-  /* 底下留出安全区，四个页面统一用 24rpx 侧边距，和工作台/项目卡片对齐。 */
-  margin: 8rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
-  padding: 8rpx;
   display: flex;
   align-items: stretch;
-  gap: 4rpx;
-  border: 1rpx solid rgba(255, 255, 255, 0.9);
-  border-radius: 34rpx;
-  background: rgba(255, 255, 255, 0.72);
-  box-shadow: var(--shadow-float);
+  height: calc(112rpx + env(safe-area-inset-bottom));
+  padding: 8rpx 12rpx env(safe-area-inset-bottom);
+  border-top: 1rpx solid var(--line);
+  background: rgba(255, 255, 255, 0.94);
+  backdrop-filter: blur(20px);
 }
 
 .pw-tab {
   flex: 1;
-  min-height: 96rpx;
   display: flex;
   flex-direction: column;
   align-items: center;
   justify-content: center;
   gap: 4rpx;
   color: var(--faint);
-  font-size: 24rpx;
+  font-size: var(--text-xs);
   line-height: 1.2;
-  border-radius: 26rpx;
-  transition: background-color 160ms ease, color 160ms ease;
+  border-radius: 20rpx;
+  transition: color 160ms ease;
+}
+
+.pw-tab-icon {
+  width: 56rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16rpx;
+  transition: background-color 160ms ease;
 }
 
 .pw-tab.is-active {
-  color: var(--green);
-  background: var(--green-soft);
+  color: var(--primary);
   font-weight: 650;
+}
+
+.pw-tab.is-active .pw-tab-icon {
+  background: var(--primary-soft);
+}
+
+.pw-tab:active .pw-tab-icon {
+  background: var(--surface-3);
 }
 </style>

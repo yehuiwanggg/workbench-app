@@ -22,8 +22,8 @@ const emit = defineEmits<{
     <view class="cw-headtext">
       <text class="cw-title">{{ title }}</text>
       <view class="cw-sub" role="button" @tap="emit('device')">
-        <view v-if="online !== false" class="cw-online" />
-        <text>{{ subtitle }}</text>
+        <view class="cw-online" :class="{ 'is-off': online === false }" />
+        <text class="cw-sub-text">{{ subtitle }}</text>
         <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
       </view>
     </view>
@@ -39,9 +39,9 @@ const emit = defineEmits<{
   display: flex;
   align-items: center;
   gap: 14rpx;
-  padding: 4rpx 20rpx 14rpx 16rpx;
+  padding: 12rpx 20rpx 14rpx 16rpx;
   border-bottom: 1rpx solid var(--line);
-  background: rgba(247, 249, 246, 0.9);
+  background: rgba(255, 255, 255, 0.9);
   backdrop-filter: blur(24px);
 }
 
@@ -59,7 +59,7 @@ const emit = defineEmits<{
 }
 
 .cw-back:active {
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
 
 .cw-headtext {
@@ -71,33 +71,44 @@ const emit = defineEmits<{
   display: block;
   overflow: hidden;
   color: var(--ink);
-  font-size: 30rpx;
+  font-size: var(--text-md);
   font-weight: 650;
-  line-height: 40rpx;
+  line-height: 42rpx;
   letter-spacing: -0.01em;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
 .cw-sub {
-  display: inline-flex;
+  display: flex;
   align-items: center;
   gap: 7rpx;
-  min-height: 40rpx;
+  min-height: 38rpx;
   margin-top: 1rpx;
-  padding: 3rpx 0;
   color: var(--muted);
-  font-size: 23rpx;
+  font-size: var(--text-xs);
   line-height: 32rpx;
+  min-width: 0;
+}
+
+.cw-sub-text {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cw-online {
   width: 10rpx;
   height: 10rpx;
   border-radius: 50%;
-  background: var(--green);
-  box-shadow: 0 0 0 4rpx var(--green-soft);
+  background: var(--success);
+  box-shadow: 0 0 0 4rpx var(--success-soft);
   flex: none;
+}
+
+.cw-online.is-off {
+  background: var(--faint);
+  box-shadow: 0 0 0 4rpx var(--surface-3);
 }
 
 .cw-more {
@@ -112,6 +123,6 @@ const emit = defineEmits<{
 }
 
 .cw-more:active {
-  background: var(--surface-3);
+  background: var(--surface-2);
 }
 </style>

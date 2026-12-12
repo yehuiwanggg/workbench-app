@@ -30,7 +30,7 @@ import AppIcon from './AppIcon.vue'
 }
 
 .pw-status-time {
-  font-size: 27rpx;
+  font-size: var(--text-sm);
   font-weight: 650;
   letter-spacing: 0.01em;
   font-variant-numeric: tabular-nums;

@@ -57,6 +57,58 @@ export interface GatewaySessionState {
   pendingInput: string[]
 }
 
+export interface GatewayQuestionOption {
+  label: string
+  description?: string
+}
+
+export interface GatewayQuestion {
+  id: string
+  question: string
+  detail?: string
+  header?: string
+  options: GatewayQuestionOption[]
+  multiSelect: boolean
+  intent?: Record<string, unknown>
+}
+
+export interface GatewayAnswer {
+  id: string
+  selected: string[]
+  custom?: string
+}
+
+export interface GatewayAttention {
+  id: string
+  kind: 'question' | 'approval'
+  sessionId: string
+  toolName?: string
+  callId?: string
+  title: string
+  detail: string
+  questions: GatewayQuestion[]
+  options?: Array<{ id: string; label: string; description?: string }>
+  owner: 'bridge' | 'phone' | 'desktop'
+  status: string
+  outcome: string | null
+  createdAt: number
+  expiresAt: number | null
+  remainingMs: number
+}
+
+export interface GatewayTimelinePage {
+  ok: boolean
+  sessionId: string
+  cursor: number | null
+  hasMore?: boolean
+  items: GatewayTimelineItem[]
+}
+
+export interface GatewayTimelineOptions {
+  maxMessages?: number
+  beforeSeq?: number
+}
+
 export interface GatewayHealth {
   ok: boolean
   gateway: string
@@ -144,13 +196,17 @@ export async function getGatewaySessionState(sessionId: string): Promise<{ ok: b
   return result as { ok: boolean; sessionId: string } & GatewaySessionState
 }
 
-export function readGatewayTimeline(sessionId: string, maxMessages = 60): Promise<{
-  ok: boolean
-  sessionId: string
-  cursor: number | null
-  items: GatewayTimelineItem[]
-}> {
-  return request({ path: `/sessions/${encodeURIComponent(sessionId)}/timeline?maxMessages=${maxMessages}` })
+export function readGatewayTimeline(
+  sessionId: string,
+  options: number | GatewayTimelineOptions = 60,
+): Promise<GatewayTimelinePage> {
+  const maxMessages = typeof options === 'number' ? options : options.maxMessages ?? 60
+  // App 端 H5 构建没有 URLSearchParams，手拼查询串，避免真机打开会话时报未定义。
+  const query = [`maxMessages=${maxMessages}`]
+  if (typeof options !== 'number' && Number.isSafeInteger(options.beforeSeq)) {
+    query.push(`beforeSeq=${options.beforeSeq}`)
+  }
+  return request({ path: `/sessions/${encodeURIComponent(sessionId)}/timeline?${query.join('&')}` })
 }
 
 export function promptGatewaySession(sessionId: string, text: string): Promise<{ ok: boolean; accepted: boolean; requestId: string }> {
@@ -221,4 +277,47 @@ export function selectGatewaySessionModel(
     method: 'POST',
     body: selection,
   })
+}
+
+/** 手机端提问/审批的待决队列；旧网关没有这个路由时返回空，不影响会话主流程。 */
+export async function listGatewayAttentions(): Promise<GatewayAttention[]> {
+  try {
+    const result = await request<{ ok: boolean; items?: GatewayAttention[] }>({ path: '/attentions' })
+    return Array.isArray(result.items) ? result.items : []
+  } catch (error) {
+    if (error instanceof GatewayError && error.statusCode === 404) return []
+    throw error
+  }
+}
+
+export function answerGatewayAttention(
+  attentionId: string,
+  answers: GatewayAnswer[],
+): Promise<{ ok: boolean }> {
+  return request({
+    path: `/attentions/${encodeURIComponent(attentionId)}/answer`,
+    method: 'POST',
+    body: { answers },
+  })
+}
+
+export function decideGatewayAttention(
+  attentionId: string,
+  decision: 'allow' | 'reject' | 'cancel',
+): Promise<{ ok: boolean; attention?: GatewayAttention }> {
+  return request({
+    path: `/attentions/${encodeURIComponent(attentionId)}/decide`,
+    method: 'POST',
+    body: { decision },
+  })
+}
+
+/** 会话页处于前台时由手机接管提问；没有该路由的旧网关会直接忽略。 */
+export async function setGatewayMode(mode: 'bridge' | 'passthrough'): Promise<void> {
+  try {
+    await request({ path: '/mode', method: 'POST', body: { mode } })
+  } catch (error) {
+    if (error instanceof GatewayError && error.statusCode === 404) return
+    throw error
+  }
 }

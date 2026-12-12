@@ -1,0 +1,463 @@
+<script setup lang="ts">
+import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
+import {
+  createGatewaySession,
+  getGatewayHealth,
+  listGatewaySessions,
+  type GatewaySession,
+} from '@/api/gateway'
+import { currentBinding } from '@/services/bindings'
+import { groupSessionsByProject, projectName } from '@/services/session-projects'
+import { describeConnectionError } from '@/services/workbench-connection'
+import { workbenchLabel } from '@/services/workbench-alias'
+import { relativeTime } from '@/utils/format'
+import type { TabKey } from '@/types/navigation'
+
+interface RecentSession {
+  id: string
+  title: string
+  project: string
+  cwd: string
+  time: string
+  running?: boolean
+}
+
+const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{
+  navigate: [tab: TabKey, project?: string]
+  openSession: [id: string]
+  openDevice: []
+}>()
+
+const sessions = ref<GatewaySession[]>([])
+const loading = ref(true)
+const refreshing = ref(false)
+const loadedOnce = ref(false)
+const busy = ref(false)
+const error = ref('')
+const workbenchName = ref('本机工作台')
+const connected = ref(false)
+const activeProject = ref('')
+
+const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
+  id: item.id,
+  title: item.title || '未命名会话',
+  project: projectName(item.cwd),
+  cwd: item.cwd,
+  time: relativeTime(item.updatedAt ? new Date(item.updatedAt).toISOString() : null),
+  running: item.running,
+})))
+
+// 切 Tab / 下拉刷新可能同时发起多次请求；只让最后一次生效，避免旧响应把新数据覆盖回去。
+let loadToken = 0
+// 记住上一次加载用的是哪台工作台：切换工作台后必须清掉旧列表，不能拿 A 的会话冒充 B。
+let loadedBindingId = ''
+
+// 选中某个项目后只显示该项目的会话历史，点同一项目再点一次恢复全部。
+const recent = computed<RecentSession[]>(() => (
+  activeProject.value === ''
+    ? rows.value
+    : rows.value.filter((item) => item.cwd === activeProject.value)
+))
+
+const projects = computed(() => groupSessionsByProject(sessions.value))
+const activeName = computed(() => projects.value.find((item) => item.id === activeProject.value)?.name ?? '')
+
+/** 没有绑定工作台时重试没有意义，直接给配对入口。 */
+const needPairing = computed(() => error.value.includes('配对'))
+
+onMounted(() => {
+  if (props.active) void load()
+})
+
+// Tab 每次重新激活时静默刷新：保留旧内容，不再把整页替换成「正在读取」。
+watch(() => props.active, (active) => {
+  if (active) void load()
+})
+
+async function load(): Promise<void> {
+  const token = ++loadToken
+  const bindingId = currentBinding()?.id ?? ''
+  if (bindingId !== loadedBindingId) {
+    loadedBindingId = bindingId
+    loadedOnce.value = false
+    sessions.value = []
+    activeProject.value = ''
+  }
+  if (!loadedOnce.value) loading.value = true
+  else refreshing.value = true
+  error.value = ''
+  try {
+    const [health, list] = await Promise.all([getGatewayHealth(), listGatewaySessions()])
+    if (token !== loadToken) return
+    connected.value = health.bridge.available
+    workbenchName.value = workbenchLabel(
+      health.workbench.id,
+      health.workbench.name,
+      currentBinding()?.id ?? '',
+    )
+    sessions.value = list
+    // 项目已不在列表里时清掉筛选，避免停在一个空结果上。
+    if (activeProject.value && !list.some((item) => item.cwd === activeProject.value)) {
+      activeProject.value = ''
+    }
+    loadedOnce.value = true
+  } catch (cause) {
+    if (token !== loadToken) return
+    connected.value = false
+    error.value = describeConnectionError(cause)
+  } finally {
+    if (token === loadToken) {
+      loading.value = false
+      refreshing.value = false
+    }
+  }
+}
+
+function setProject(cwd: string): void {
+  activeProject.value = cwd
+  void nextTick()
+}
+
+async function newSession(): Promise<void> {
+  if (busy.value) return
+  if (!connected.value) {
+    toast('工作台离线，暂时不能新建会话')
+    return
+  }
+  busy.value = true
+  try {
+    const result = await createGatewaySession()
+    const id = result.session?.id || result.id || result.sessionId || ''
+    if (id === '') throw new Error('工作台没有返回会话 id')
+    emit('openSession', id)
+  } catch (cause) {
+    toast(cause instanceof Error ? cause.message : '新建失败')
+  } finally {
+    busy.value = false
+  }
+}
+
+function openSession(item: RecentSession): void {
+  emit('openSession', item.id)
+}
+
+function selectProject(id: string): void {
+  activeProject.value = activeProject.value === id ? '' : id
+}
+
+function toast(title: string): void {
+  uni.showToast({ title, icon: 'none' })
+}
+
+defineExpose({ refresh: load, setProject })
+</script>
+
+<template>
+  <view class="pw-page with-tabbar">
+    <view class="pw-page-head">
+      <view>
+        <text class="pw-eyebrow">个人空间</text>
+        <text class="pw-page-title">会话</text>
+      </view>
+      <view
+        class="pw-icon-btn is-surface"
+        :class="{ 'is-spinning': refreshing }"
+        role="button"
+        aria-label="刷新会话"
+        @tap="load"
+      >
+        <AppIcon name="refresh" :size="21" :stroke-width="2" tone="ink2" />
+      </view>
+    </view>
+
+    <view class="pw-device-line" role="button" @tap="emit('openDevice')">
+      <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
+      <AppIcon name="monitor" :size="18" :tone="connected ? 'primary' : 'faint'" />
+      <text>{{ workbenchName }}</text>
+      <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
+      <AppIcon name="chevron-down" :size="16" tone="faint" />
+    </view>
+
+    <view
+      class="pw-new-session"
+      :class="{ 'is-disabled': !connected }"
+      role="button"
+      @tap="newSession"
+    >
+      <view class="pw-plus"><AppIcon name="plus" :size="15" :stroke-width="2.2" tone="white" /></view>
+      <text>{{ busy ? '正在新建…' : connected ? '新建会话' : '工作台离线' }}</text>
+    </view>
+
+    <template v-if="projects.length > 0">
+      <view class="pw-section-head">
+        <text class="pw-section-title">项目</text>
+      </view>
+      <scroll-view class="project-strip" scroll-x :show-scrollbar="false">
+        <view class="project-strip-inner">
+          <view
+            class="project-chip is-all"
+            :class="{ 'is-active': activeProject === '' }"
+            role="button"
+            @tap="selectProject('')"
+          >
+            <AppIcon name="grid" :size="16" :tone="activeProject === '' ? 'primary' : 'faint'" />
+            <text class="project-chip-name">全部</text>
+            <text class="project-chip-count">{{ sessions.length }}</text>
+          </view>
+          <view
+            v-for="item in projects"
+            :key="item.id"
+            class="project-chip"
+            :class="{ 'is-active': activeProject === item.id }"
+            role="button"
+            @tap="selectProject(item.id)"
+          >
+            <AppIcon name="folder" :size="16" :tone="activeProject === item.id ? 'primary' : 'faint'" />
+            <text class="project-chip-name">{{ item.name }}</text>
+            <text class="project-chip-count">{{ item.count }}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </template>
+
+    <view class="pw-section-head">
+      <text class="pw-section-title">{{ activeName || '会话历史' }}</text>
+      <view v-if="activeProject" class="pw-section-action" role="button" @tap="selectProject(activeProject)">清除</view>
+      <text v-else class="pw-section-count">{{ recent.length }}</text>
+    </view>
+
+    <view v-if="loading" class="pw-list-card">
+      <view v-for="n in 4" :key="n" class="skeleton-row">
+        <view class="skeleton-icon pw-skeleton" />
+        <view class="skeleton-copy">
+          <view class="skeleton-title pw-skeleton" />
+          <view class="skeleton-sub pw-skeleton" />
+        </view>
+      </view>
+    </view>
+    <view v-else-if="error" class="state-block">
+      <view class="state-mark"><AppIcon name="alert" :size="26" tone="orange" /></view>
+      <text class="state-title">连不上工作台</text>
+      <text class="state-text">{{ error }}</text>
+      <view class="state-actions">
+        <view class="pw-btn is-ghost" role="button" @tap="load">重试</view>
+        <view v-if="needPairing" class="pw-btn is-primary" role="button" @tap="emit('navigate', 'workbenches')">
+          添加工作台
+        </view>
+      </view>
+    </view>
+    <view v-else-if="recent.length === 0" class="state-block">
+      <view class="state-mark"><AppIcon name="message" :size="26" tone="primary" /></view>
+      <text class="state-title">还没有会话</text>
+      <text class="state-text">新建一个会话，接着在手机上和桌面工作台对话。</text>
+      <view class="pw-btn is-primary state-btn" role="button" @tap="newSession">新建会话</view>
+    </view>
+    <view v-else class="pw-list-card session-list">
+      <view
+        v-for="item in recent"
+        :key="item.id"
+        class="pw-row session-row"
+        role="button"
+        @tap="openSession(item)"
+      >
+        <view class="session-icon"><AppIcon name="message" :size="19" tone="primary" /></view>
+        <view class="pw-row-main">
+          <text class="pw-row-title">{{ item.title }}</text>
+          <text class="pw-row-sub">{{ item.project }} · {{ item.time }}</text>
+        </view>
+        <text v-if="item.running" class="pw-row-state">运行中</text>
+        <AppIcon name="chevron-right" :size="15" tone="faint" />
+      </view>
+    </view>
+  </view>
+</template>
+
+<style scoped lang="scss">
+.pw-icon-btn.is-spinning :deep(.app-icon) {
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to {
+    transform: rotate(360deg);
+  }
+}
+
+/* 项目 chip 单行横向滚动：项目多时只占一行，不把会话列表推到屏幕外。 */
+.project-strip {
+  width: 100%;
+  margin: 0 0 8rpx;
+  white-space: nowrap;
+}
+
+.project-strip-inner {
+  display: inline-flex;
+  align-items: center;
+  gap: 12rpx;
+  padding: 0 2rpx 6rpx;
+}
+
+.project-chip {
+  display: inline-flex;
+  flex: none;
+  align-items: center;
+  gap: 8rpx;
+  height: 80rpx;
+  padding: 0 20rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 999rpx;
+  background: var(--surface);
+  transition: background-color 150ms ease, border-color 150ms ease;
+}
+
+.project-chip.is-active {
+  border-color: rgba(22, 119, 255, 0.24);
+  background: var(--primary-soft);
+}
+
+.project-chip-name {
+  max-width: 260rpx;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: var(--text-sm);
+  font-weight: 550;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.project-chip-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.session-list {
+  overflow: visible;
+  background: transparent;
+  border: none;
+  border-radius: 0;
+  box-shadow: none;
+}
+
+.session-list .session-row {
+  margin-bottom: 12rpx;
+  padding: 24rpx 26rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 30rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+/* 会话标题允许两行：手机上标题常带项目名，单行会把关键信息截掉。 */
+.session-list .pw-row-title {
+  display: -webkit-box;
+  overflow: hidden;
+  white-space: normal;
+  text-overflow: clip;
+  -webkit-box-orient: vertical;
+  -webkit-line-clamp: 2;
+  font-size: var(--text-base);
+}
+
+.session-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  flex: none;
+  background: var(--primary-soft);
+}
+
+.skeleton-row {
+  display: flex;
+  align-items: center;
+  gap: 22rpx;
+  padding: 28rpx 30rpx;
+}
+
+.skeleton-row + .skeleton-row {
+  border-top: 1rpx solid var(--line);
+}
+
+.skeleton-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 20rpx;
+  flex: none;
+}
+
+.skeleton-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.skeleton-title {
+  width: 52%;
+  height: 28rpx;
+}
+
+.skeleton-sub {
+  width: 72%;
+  height: 22rpx;
+}
+
+.state-block {
+  margin-top: 96rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 32rpx;
+  text-align: center;
+}
+
+.state-mark {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--primary-soft);
+}
+
+.state-title {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.state-text {
+  max-width: 560rpx;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.state-actions {
+  width: 100%;
+  display: flex;
+  gap: 16rpx;
+  margin-top: 16rpx;
+}
+
+.state-actions .pw-btn {
+  flex: 1;
+}
+
+.state-btn {
+  width: 320rpx;
+  margin-top: 16rpx;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .pw-icon-btn.is-spinning :deep(.app-icon) {
+    animation: none;
+  }
+}
+</style>

@@ -10,18 +10,20 @@
  * 需要新颜色时在这里补一个 tone，不要在页面里写死色值。
  */
 
-export type IconTone = 'ink' | 'ink2' | 'muted' | 'faint' | 'white' | 'green' | 'red' | 'orange'
+export type IconTone = 'ink' | 'ink2' | 'muted' | 'faint' | 'white' | 'primary' | 'success' | 'green' | 'red' | 'orange'
 
-/** 与 styles/app.scss 中的视觉令牌保持一致。 */
+/** 与 styles/app.scss 中的视觉令牌保持一致；green 保留为历史别名，统一指向品牌蓝。 */
 const TONES: Record<IconTone, string> = {
-  ink: '#121815',
-  ink2: '#37423b',
-  muted: '#626d66',
-  faint: '#8a948d',
+  ink: '#0f172a',
+  ink2: '#334155',
+  muted: '#64748b',
+  faint: '#94a3b8',
   white: '#ffffff',
-  green: '#2f6b4f',
-  red: '#b8433d',
-  orange: '#a96224',
+  primary: '#0b63f0',
+  success: '#12b76a',
+  green: '#0b63f0',
+  red: '#dc2626',
+  orange: '#b45309',
 }
 
 /**

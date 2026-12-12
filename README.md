@@ -1,6 +1,6 @@
 # workbench-app
 
-Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、配对码确认已完成；主页面（会话/项目/我的/会话详情/运行设置/回答问题）已按 `person-workbench/design/mobile-app-prototype` 实现，并通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
+Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、配对码确认已完成；主页面已重构为常驻 Shell（会话/项目/工作台/我的四个视图，切换不重建页面），会话详情支持 Markdown、代码块、表格、工具调用行，并可通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
 
 ## 本地运行
 
@@ -9,9 +9,9 @@ npm install
 npm run dev:h5 -- --host 127.0.0.1 --port 5173
 ```
 
-默认控制面地址为 `http://127.0.0.1:8790`，可在登录页「服务器 → 修改」中调整，或构建时设置 `VITE_CONTROL_PLANE_URL`。
+默认控制面地址内置为 `http://101.201.113.76:8790`，登录页不再提供服务器配置；本地开发可通过 `VITE_CONTROL_PLANE_URL` 覆盖。
 
-连接本机工作台：桌面端 `设置 → 手机远程 → 局域网访问` 打开并复制地址、访问令牌，App「我的 → 网关地址/网关令牌」填入。H5 真机调试时 dev server 要监听局域网：`npm run dev:h5 -- --host 0.0.0.0 --port 5174`。
+连接本机工作台：登录接口由控制面提供（默认 `http://101.201.113.76:8790`），控制面不可达时 App 登录会提示无法连接服务器；登录后拉会话/工作台数据还需要桌面端 `Person Workbench` 运行，并在 `设置 → 手机远程` 确认本地网关在线、生成配对码。App 工作台页输入 6 位配对码即可，网关地址由控制面下发，不需要手填。手机添加工作台时如果桌面只上报局域网网关，App 会尝试控制面同主机的 8792 公网网关；桌面端未设置公网地址时请确认该端口可达。H5 真机调试时 dev server 要监听局域网：`npm run dev:h5 -- --host 0.0.0.0 --port 5174`。
 
 H5 调试建议使用 Chrome DevTools 的设备模拟（390×844、DPR 2）；直接以桌面窗口打开时 uni-app 的 rpx 会按桌面宽度换算。
 
@@ -47,12 +47,13 @@ appid 取自 `src/manifest.json`。新增原生插件或改 `manifest.json` 的�
 
 ```text
 src/
-  pages/       登录、会话、项目、工作台、配对、会话详情、运行设置、回答问题、我的
-  components/  AppIcon、AppStatusBar、AppTabbar、ChatHeader、ChatComposer
-  api/         控制面请求层（http/auth/workbenches）
+  pages/       shell（四 Tab 常驻壳）、登录、会话详情；旧 Tab 路由保留薄重定向
+  views/       sessions / projects / workbenches / profile 四个视图
+  components/  AppIcon、AppStatusBar、AppTabbar、ChatHeader、ChatComposer、ChatPicker、ChatQuestion、ChatApproval、chat/
+  api/         控制面请求层（http/auth/workbenches/gateway）
   stores/      session 会话状态
   services/    token-store、device-identity（P-256 密钥对）、workbench-alias（本机备注）
-  types/       控制面 DTO
+  types/       控制面 DTO、导航类型
   utils/       时间格式化等纯函数
   styles/      app/mobile/chat 三套全局样式与设计令牌
 ```

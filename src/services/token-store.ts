@@ -2,6 +2,7 @@ import type { Account } from '@/types/control-plane'
 
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
+const FALLBACK_SERVER_URL = 'http://101.201.113.76:8790'
 
 export interface StoredSession {
   serverUrl: string
@@ -11,7 +12,26 @@ export interface StoredSession {
 }
 
 const defaultServerUrl =
-  (import.meta.env.VITE_CONTROL_PLANE_URL as string | undefined) ?? 'http://127.0.0.1:8790'
+  (import.meta.env.VITE_CONTROL_PLANE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
+  FALLBACK_SERVER_URL
+
+/**
+ * 旧版本允许在登录页手填服务器。开发机残留的 127.0.0.1/localhost 在手机上指向手机自身，
+ * 会导致 request:fail；这类本地地址统一回退到内置控制面，其他自定义地址继续保留。
+ */
+function normalizeServerUrl(value: string | null | undefined): string {
+  const url = value?.trim().replace(/\/+$/, '') ?? ''
+  if (!url) return defaultServerUrl
+  try {
+    const parsed = new URL(url)
+    if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
+      return defaultServerUrl
+    }
+  } catch {
+    return defaultServerUrl
+  }
+  return url
+}
 
 function read<T>(key: string): T | null {
   try {
@@ -22,12 +42,15 @@ function read<T>(key: string): T | null {
   }
 }
 
-let session: StoredSession = read<StoredSession>(SESSION_KEY) ?? {
-  serverUrl: read<string>(SERVER_KEY) ?? defaultServerUrl,
-  account: null,
-  accessToken: '',
-  refreshToken: '',
-}
+const storedSession = read<StoredSession>(SESSION_KEY)
+let session: StoredSession = storedSession
+  ? { ...storedSession, serverUrl: normalizeServerUrl(storedSession.serverUrl) }
+  : {
+      serverUrl: normalizeServerUrl(read<string>(SERVER_KEY)),
+      account: null,
+      accessToken: '',
+      refreshToken: '',
+    }
 
 export function getSession(): StoredSession {
   return session
@@ -38,8 +61,9 @@ export function getServerUrl(): string {
 }
 
 export function saveServerUrl(serverUrl: string): void {
-  session.serverUrl = serverUrl
-  uni.setStorageSync(SERVER_KEY, serverUrl)
+  const normalized = normalizeServerUrl(serverUrl)
+  session.serverUrl = normalized
+  uni.setStorageSync(SERVER_KEY, normalized)
 }
 
 

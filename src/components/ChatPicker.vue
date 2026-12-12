@@ -83,7 +83,7 @@ function showsGroup(index: number): boolean {
   left: 0;
   right: 0;
   bottom: 0;
-  background: rgba(13, 18, 15, 0.38);
+  background: rgba(13, 20, 33, 0.38);
   backdrop-filter: blur(3rpx);
 }
 
@@ -99,7 +99,7 @@ function showsGroup(index: number): boolean {
   padding: 20rpx 28rpx 28rpx;
   border-radius: 40rpx;
   background: var(--surface);
-  box-shadow: 0 -24rpx 80rpx rgba(18, 24, 21, 0.16);
+  box-shadow: 0 -24rpx 80rpx rgba(15, 23, 42, 0.16);
   animation: ck-in 180ms ease-out;
 }
 
@@ -119,7 +119,7 @@ function showsGroup(index: number): boolean {
   display: block;
   padding: 16rpx 4rpx 10rpx;
   color: var(--muted);
-  font-size: 23rpx;
+  font-size: var(--text-xs);
   font-weight: 600;
   letter-spacing: 0.02em;
 }
@@ -154,7 +154,7 @@ function showsGroup(index: number): boolean {
 }
 
 .ck-head text {
-  font-size: 38rpx;
+  font-size: var(--text-lg);
   line-height: 1.3;
   font-weight: 700;
   letter-spacing: -0.03em;
@@ -181,12 +181,12 @@ function showsGroup(index: number): boolean {
   padding: 56rpx 0;
   text-align: center;
   color: var(--muted);
-  font-size: 26rpx;
+  font-size: var(--text-xs);
 }
 
 .ck-row.is-current {
-  border-color: rgba(47, 93, 80, 0.35);
-  background: rgba(47, 93, 80, 0.06);
+  border-color: rgba(22, 119, 255, 0.32);
+  background: rgba(22, 119, 255, 0.06);
 }
 
 .ck-row-main {
@@ -198,13 +198,13 @@ function showsGroup(index: number): boolean {
 }
 
 .ck-row-label {
-  font-size: 29rpx;
+  font-size: var(--text-sm);
   font-weight: 550;
   color: var(--ink);
 }
 
 .ck-row-desc {
-  font-size: 23rpx;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: var(--muted);
 }

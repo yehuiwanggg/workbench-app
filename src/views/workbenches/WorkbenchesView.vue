@@ -1,0 +1,361 @@
+<script setup lang="ts">
+import { computed, onMounted, watch } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
+import WorkbenchCard from './components/WorkbenchCard.vue'
+import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
+import WorkbenchPairingSheet from './components/WorkbenchPairingSheet.vue'
+import { useWorkbenches } from './useWorkbenches'
+import { useSession } from '@/stores/session'
+import type { TabKey } from '@/types/navigation'
+
+const props = defineProps<{ active: boolean }>()
+const emit = defineEmits<{ navigate: [tab: TabKey] }>()
+
+const session = useSession()
+const {
+  rows,
+  loading,
+  error,
+  onlineCount,
+  currentId,
+  editing,
+  aliasDraft,
+  adding,
+  codeDraft,
+  deviceDraft,
+  addBusy,
+  addError,
+  canAdd,
+  label,
+  metaText,
+  openRename,
+  cancelRename,
+  saveRename,
+  openAdd,
+  cancelAdd,
+  onCodeInput,
+  submitAdd,
+  load,
+  select,
+} = useWorkbenches()
+
+const greeting = computed(() => {
+  const hour = new Date().getHours()
+  if (hour < 6) return '夜深了'
+  if (hour < 12) return '早上好'
+  if (hour < 18) return '下午好'
+  return '晚上好'
+})
+
+const initial = computed(() => {
+  const name = session.account?.displayName || session.account?.username || 'W'
+  return name.slice(0, 1).toUpperCase()
+})
+
+function openWorkbench(row: Parameters<typeof select>[0]): void {
+  select(row)
+  emit('navigate', 'sessions')
+}
+
+async function confirmAdd(): Promise<void> {
+  const paired = await submitAdd()
+  if (!paired) return
+  uni.showToast({ title: '已绑定工作台', icon: 'none' })
+  emit('navigate', 'sessions')
+}
+
+function setAliasDraft(value: string): void {
+  aliasDraft.value = value
+}
+
+function setDeviceName(value: string): void {
+  deviceDraft.value = value
+}
+
+onMounted(() => {
+  if (props.active) void load()
+})
+
+watch(() => props.active, (active) => {
+  if (active) void load()
+})
+
+// 别的 Tab 也能直接落到「添加工作台」表单，不用先切到工作台再点一次。
+defineExpose({ refresh: load, beginAdd: openAdd })
+</script>
+
+<template>
+  <view class="pw-page with-tabbar">
+    <view class="pw-page-head top-row">
+      <view class="top-copy">
+        <text class="pw-eyebrow">{{ greeting }}，{{ session.account?.displayName || session.account?.username }}</text>
+        <text class="pw-page-title">工作台</text>
+      </view>
+      <view class="head-actions">
+        <view class="avatar" role="button" aria-label="打开我的" @tap="emit('navigate', 'profile')">{{ initial }}</view>
+      </view>
+    </view>
+
+    <view v-if="loading" class="list">
+      <view v-for="n in 2" :key="n" class="wb-skeleton">
+        <view class="skeleton-icon pw-skeleton" />
+        <view class="skeleton-copy">
+          <view class="skeleton-title pw-skeleton" />
+          <view class="skeleton-sub pw-skeleton" />
+        </view>
+      </view>
+    </view>
+
+    <view v-else-if="error" class="state-block">
+      <view class="state-mark"><AppIcon name="alert" :size="26" tone="orange" /></view>
+      <text class="state-title">没连上控制面</text>
+      <text class="state-text">{{ error }}</text>
+      <view class="pw-btn is-ghost state-btn" role="button" @tap="load">重试</view>
+    </view>
+
+    <view v-else-if="rows.length === 0" class="state-block">
+      <view class="empty-illustration">
+        <view class="empty-screen">
+          <view class="empty-line" />
+          <view class="empty-line short" />
+        </view>
+        <view class="empty-stand" />
+      </view>
+      <text class="state-title">还没有工作台</text>
+      <text class="state-text">在电脑端「设置 → 手机远程」生成配对码，再用「添加工作台」完成配对。</text>
+      <view class="pw-btn is-primary state-btn" role="button" @tap="openAdd">添加工作台</view>
+    </view>
+
+    <view v-else class="list">
+      <view class="list-head">
+        <text class="section-title">全部工作台</text>
+        <text class="section-count">{{ onlineCount }} / {{ rows.length }} 在线</text>
+      </view>
+      <WorkbenchCard
+        v-for="row in rows"
+        :key="row.binding.id"
+        :row="row"
+        :label="label(row)"
+        :meta="metaText(row)"
+        :current="row.binding.id === currentId"
+        @open="openWorkbench(row)"
+        @rename="openRename(row)"
+      />
+      <view class="wb-add" role="button" @tap="openAdd">
+        <AppIcon name="plus" :size="18" :stroke-width="2" tone="primary" />
+        <text>添加工作台</text>
+      </view>
+    </view>
+
+    <WorkbenchAliasSheet
+      :visible="editing !== null"
+      :value="aliasDraft"
+      @update:value="setAliasDraft"
+      @cancel="cancelRename"
+      @save="saveRename(editing)"
+    />
+
+    <WorkbenchPairingSheet
+      :visible="adding"
+      :code="codeDraft"
+      :device-name="deviceDraft"
+      :busy="addBusy"
+      :error="addError"
+      :can-submit="canAdd"
+      @update:code="onCodeInput"
+      @update:device-name="setDeviceName"
+      @cancel="cancelAdd"
+      @submit="confirmAdd"
+    />
+  </view>
+</template>
+
+<style scoped lang="scss">
+.top-row {
+  display: flex;
+  align-items: flex-end;
+  justify-content: space-between;
+  margin-top: 24rpx;
+  margin-bottom: 40rpx;
+}
+
+.top-copy {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+}
+
+.head-actions {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+}
+
+.avatar {
+  width: 88rpx;
+  height: 88rpx;
+  border-radius: 50%;
+  background: var(--primary);
+  color: #ffffff;
+  font-size: var(--text-lg);
+  font-weight: 600;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  box-shadow: 0 8rpx 18rpx var(--primary-glow);
+}
+
+.list {
+  display: flex;
+  flex-direction: column;
+  gap: 16rpx;
+}
+
+/* 只有一台工作台时底部会空出很大一块，用同尺寸的添加入口收住页面。 */
+.wb-add {
+  min-height: 96rpx;
+  margin-top: 8rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 10rpx;
+  border: 1rpx dashed var(--line-strong);
+  border-radius: 32rpx;
+  background: rgba(255, 255, 255, 0.55);
+  color: var(--primary);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.wb-add:active {
+  background: var(--primary-soft);
+}
+
+.list-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 4rpx 6rpx;
+}
+
+.section-title {
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--ink-2);
+}
+
+.section-count {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.state-block {
+  margin-top: 96rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 16rpx;
+  padding: 0 32rpx;
+  text-align: center;
+}
+
+.state-mark {
+  width: 96rpx;
+  height: 96rpx;
+  border-radius: 28rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  background: var(--orange-soft);
+}
+
+.state-title {
+  font-size: var(--text-lg);
+  font-weight: 650;
+}
+
+.state-text {
+  max-width: 560rpx;
+  color: var(--muted);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.state-btn {
+  width: 320rpx;
+  margin-top: 16rpx;
+}
+
+.empty-illustration {
+  width: 200rpx;
+  height: 160rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  margin-bottom: 8rpx;
+}
+
+.empty-screen {
+  width: 180rpx;
+  height: 112rpx;
+  border: 3rpx solid var(--line-strong);
+  border-radius: 20rpx;
+  background: var(--surface);
+  display: flex;
+  flex-direction: column;
+  justify-content: center;
+  gap: 14rpx;
+  padding: 0 28rpx;
+}
+
+.empty-line {
+  height: 10rpx;
+  border-radius: 6rpx;
+  background: var(--surface-3);
+}
+
+.empty-line.short {
+  width: 58%;
+}
+
+.empty-stand {
+  width: 64rpx;
+  height: 22rpx;
+  border-radius: 0 0 10rpx 10rpx;
+  background: var(--line);
+}
+
+.wb-skeleton {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+  padding: 30rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 34rpx;
+  background: var(--surface);
+}
+
+.skeleton-icon {
+  width: 72rpx;
+  height: 72rpx;
+  border-radius: 22rpx;
+  flex: none;
+}
+
+.skeleton-copy {
+  flex: 1;
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+}
+
+.skeleton-title {
+  width: 42%;
+  height: 28rpx;
+}
+
+.skeleton-sub {
+  width: 64%;
+  height: 22rpx;
+}
+</style>
