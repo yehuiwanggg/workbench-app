@@ -1,14 +1,18 @@
 <script setup lang="ts">
-import { computed, nextTick, ref } from 'vue'
+import { computed, nextTick, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
+import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
 import ChatApproval from '@/components/ChatApproval.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
+import ChatExecutionCard from '@/components/chat/ChatExecutionCard.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
+import ChatReasoning from '@/components/chat/ChatReasoning.vue'
+import ChatRunSummary from '@/components/chat/ChatRunSummary.vue'
 import {
   answerGatewayAttention,
   cancelGatewaySession,
@@ -24,20 +28,47 @@ import {
   selectGatewaySessionModel,
   setGatewayMode,
   setGatewaySessionPermission,
+  uploadGatewayAttachment,
   type GatewayAnswer,
   type GatewayAttention,
+  type GatewayModelOption,
   type GatewayTimelineItem,
 } from '@/api/gateway'
+import { readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
+import {
+  followGatewaySession,
+  type GatewayAssistantStreamFrame,
+  type GatewayFollowHandle,
+  type GatewayFollowSnapshot,
+} from '@/api/gateway-follow'
 import { currentBinding } from '@/services/bindings'
 import { checkWorkbenchConnection, describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
+import {
+  accumulateUpwardScroll,
+  FOLLOW_RELEASE_FALLBACK_DELTA,
+  shouldReleaseFollow,
+} from '@/utils/chat-scroll'
 
 interface ChatItem {
   key: string
   role: 'user' | 'assistant' | 'note' | 'tool'
   text: string
   seq?: number
+  reasoning?: string
+}
+
+interface ExecutionStep {
+  key: string
+  label: string
+  status: 'running' | 'ok' | 'error'
+  meta?: string
+}
+
+interface CompletedRun {
+  durationMs: number
+  steps: ExecutionStep[]
 }
 
 /**
@@ -70,7 +101,8 @@ const loading = ref(true)
 const sending = ref(false)
 const error = ref('')
 const anchor = ref('')
-const scrollTop = ref(0)
+// 流式输出时用瞬时贴底，只有用户主动回到底部（点「最新」、发送消息）才带动画。
+const scrollAnimated = ref(false)
 // 用户往上翻历史时不抢滚动位置；回到底部后恢复自动跟随。
 const stickToBottom = ref(true)
 const showJump = ref(false)
@@ -80,13 +112,30 @@ const loadingHistory = ref(false)
 // 能否操作这台工作台：头部在线点、输入框和两个 chip 都看这一个状态。
 const online = ref(true)
 
-const picker = ref<'' | 'model' | 'permission'>('')
+const picker = ref<'' | 'model' | 'permission' | 'reasoning'>('')
 const modelOptions = ref<PickerOption[]>([])
+const modelCatalog = ref<GatewayModelOption[]>([])
 const permissionOptions = ref<PickerOption[]>([])
 const modelLabel = ref('默认模型')
 const permissionCurrent = ref('')
 const permissionDefault = ref<string | null>(null)
-const currentModel = ref<{ provider: string; model: string } | null>(null)
+const currentModel = ref<{ provider: string; model: string; reasoningEffort?: string } | null>(null)
+// 选完模型后暂存 provider/model，等用户在二级面板里选完推理等级再一起提交。
+const pendingModel = ref<{ provider: string; model: string; label: string } | null>(null)
+const reasoningOptions = ref<PickerOption[]>([])
+const reasoningCurrent = ref('')
+// assistant-stream 的增量文本单独渲染，避免每个 token 都去改时间线数组。
+const liveAssistant = ref('')
+const liveReasoning = ref('')
+const liveStreaming = ref(false)
+const liveFlushing = ref(false)
+// 当前执行卡：工具步骤只保留这一轮，结束后清空，避免下一轮继续显示上一轮的命令。
+const execSteps = ref<ExecutionStep[]>([])
+const execStartedAt = ref<number | null>(null)
+const execExpanded = ref(false)
+// 一轮结束后把用时挂到该轮第一条 assistant 消息的 seq 上，滚动/轮询刷新后仍保留「已完成」。
+const completedRuns = ref<Record<number, CompletedRun>>({})
+const execAnchorSeq = ref<number | null>(null)
 // 手机端接管提问时，待回答的问题由桥的 attention 队列推送；一次只处理当前会话的一条。
 const attention = ref<GatewayAttention | null>(null)
 const answering = ref(false)
@@ -98,43 +147,92 @@ const permissionLabel = computed(() => {
   return loaded?.label ?? PERMISSION_LABELS[permissionCurrent.value] ?? permissionCurrent.value
 })
 
-const pickerOptions = computed(() => (picker.value === 'model' ? modelOptions.value : permissionOptions.value))
+const pickerOptions = computed(() => {
+  if (picker.value === 'model') return modelOptions.value
+  if (picker.value === 'reasoning') return reasoningOptions.value
+  return permissionOptions.value
+})
 const pickerCurrent = computed(() => {
   if (picker.value === 'permission') return permissionCurrent.value
+  if (picker.value === 'reasoning') return reasoningCurrent.value
   const model = currentModel.value
   return model === null ? '' : `${model.provider}\u0000${model.model}`
 })
+const pickerTitle = computed(() => {
+  if (picker.value === 'model') return '选择模型'
+  if (picker.value === 'reasoning') return '选择推理等级'
+  return '权限模式'
+})
 
 const showTyping = computed(() => {
-  if (!running.value || sending.value) return false
+  if (!running.value || sending.value || liveAssistant.value !== '' || liveReasoning.value !== '' || liveFlushing.value) {
+    return false
+  }
   const last = messages.value[messages.value.length - 1]
   return !last || last.role !== 'assistant'
 })
 
+function completedRunOf(item: ChatItem): CompletedRun | null {
+  if (item.seq === undefined) return null
+  return completedRuns.value[item.seq] ?? null
+}
+
+watch(
+  running,
+  (value) => {
+    // 轮询可能比 turn/end 更早把 running 置为 false；这里不能立刻清执行状态，
+    // 否则 finishExecution 拿不到本轮开始时间，完成摘要会丢。
+    if (value && execStartedAt.value === null) execStartedAt.value = Date.now()
+  },
+  { immediate: true },
+)
+
 let loaded = false
 let polling = false
 let pollTimer: ReturnType<typeof setInterval> | null = null
+// SSE 长连接负责 token 级增量；断开时退回 1s 轮询，保证最终时间线仍然完整。
+let follow: GatewayFollowHandle | null = null
+let followStopped = true
+let followRetryTimer: ReturnType<typeof setTimeout> | null = null
+let followRetryDelay = 1_000
+let liveScrollTimer: ReturnType<typeof setTimeout> | null = null
+let liveFlushTimer: ReturnType<typeof setTimeout> | null = null
 // 提交答案后，服务端要等 Agent 真正开跑才把 running 置为 true；这段窗口内不能立刻停表。
 let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
 let summarySyncedAt = 0
 let attentionPolling = false
 let attentionTimer: ReturnType<typeof setInterval> | null = null
-// 记录上一次滚动位置，用滚动方向判断用户是否在往上翻历史；不依赖 scrollHeight 与视口高度换算。
+// 记录上一次滚动位置，只对「手指正在滑/刚滑完」的滚动做方向判断；不依赖 scrollHeight 与视口高度换算。
 let lastScrollTop = 0
+// 连续上滑累计像素：慢速拖动每次回调只有几像素，靠累计才能识别出用户真的在往上翻。
+let scrollUpDistance = 0
+// 手指是否按在滚动区上；按住期间以及刚松手的惯性阶段，自动贴底要让路。
+let userTouching = false
+let lastTouchAt = 0
 // 手指移动超过阈值就取消长按复制，避免滚动列表时误触「已复制」。
 let copyTimer: ReturnType<typeof setTimeout> | null = null
 let copyStart: { x: number; y: number; text: string } | null = null
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
 let hasHidden = false
+let keyboardHandler: ((result: { height: number }) => void) | null = null
 
 onLoad((query) => {
   const raw = query as Record<string, string | undefined> | undefined
   sessionId.value = String(raw?.id ?? '')
+  completedRuns.value = {}
+  execAnchorSeq.value = null
   if (sessionId.value === '') {
     error.value = '缺少会话 id'
     loading.value = false
     return
+  }
+  if (typeof uni.onKeyboardHeightChange === 'function') {
+    keyboardHandler = (result) => {
+      // 软键盘弹起只是视口变矮：本来就在底部才重新贴底，正在翻历史时不能把人拽回去。
+      if (result.height > 0) void autoScrollToBottom()
+    }
+    uni.onKeyboardHeightChange(keyboardHandler)
   }
   void load()
 })
@@ -146,10 +244,14 @@ onShow(() => {
   }
   // 会话页在前台时由手机接管提问；离开页面立即还给桌面，避免问题被手机静默吞掉。
   void activateAttentionBridge()
-  if (!hasHidden) return
+  if (!hasHidden) {
+    if (loaded) startFollowing()
+    return
+  }
   hasHidden = false
   if (loaded) {
     void refresh()
+    startFollowing()
   }
   void refreshConnection()
 })
@@ -158,6 +260,7 @@ onHide(() => {
   hasHidden = true
   stopPolling()
   stopAttentionPolling()
+  stopFollowing()
   void setGatewayMode('passthrough').catch(() => {
     // 模式切回失败不阻塞页面离开；下次进入会重新尝试接管。
   })
@@ -166,6 +269,13 @@ onHide(() => {
 onUnload(() => {
   stopPolling()
   stopAttentionPolling()
+  stopFollowing()
+  if (keyboardHandler) {
+    if (typeof uni.offKeyboardHeightChange === 'function') {
+      uni.offKeyboardHeightChange(keyboardHandler)
+    }
+    keyboardHandler = null
+  }
   void setGatewayMode('passthrough').catch(() => {
     // 应用被系统回收时请求可能发不出去，下次进入会重新设置。
   })
@@ -195,8 +305,11 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
   const result: ChatItem[] = []
   items.forEach((item, index) => {
     const text = typeof item.text === 'string' ? item.text.trim() : ''
-    if (text === '') return
-    const key = `${item.seq ?? index}-${item.kind}`
+    const reasoning = typeof item.reasoning === 'string' ? item.reasoning.trim() : ''
+    if (text === '' && reasoning === '') return
+    // 工具事件会同时来自历史时间线和实时 follow，统一按 callId 归并，
+    // 避免同一个工具调用在消息流里出现两次。
+    const key = item.kind === 'tool' && item.callId ? `tool-${item.callId}` : `${item.seq ?? index}-${item.kind}`
     if (item.kind === 'user') {
       if (isInjectedContext(text)) return
       result.push({ key, role: 'user', text, seq: item.seq })
@@ -205,13 +318,23 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
     if (item.kind === 'assistant') {
       const previous = result[result.length - 1]
       if (previous?.role === 'assistant') {
-        previous.text = `${previous.text}\n\n${text}`
+        if (text !== '' && !previous.text.includes(text)) previous.text = `${previous.text}\n\n${text}`
+        if (reasoning !== '') previous.reasoning = previous.reasoning ? `${previous.reasoning}\n\n${reasoning}` : reasoning
         return
       }
-      result.push({ key, role: 'assistant', text, seq: item.seq })
+      result.push({
+        key,
+        role: 'assistant',
+        text,
+        ...(reasoning !== '' ? { reasoning } : {}),
+        seq: item.seq,
+      })
       return
     }
     if (item.kind === 'tool') {
+      // 正在执行的工具由底部执行卡展示；时间线里只保留已完成的行，
+      // 否则同一个命令会同时出现在消息流和执行卡里。
+      if (item.status === 'running') return
       result.push({ key, role: 'tool', text, seq: item.seq })
       return
     }
@@ -222,7 +345,55 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
   return result
 }
 
+function mergeAdjacentAssistants(items: ChatItem[]): ChatItem[] {
+  const merged: ChatItem[] = []
+  for (const item of items) {
+    const previous = merged[merged.length - 1]
+    if (item.role === 'assistant' && previous?.role === 'assistant') {
+      if (item.text !== '' && !previous.text.includes(item.text)) previous.text = `${previous.text}\n\n${item.text}`
+      if (item.reasoning) previous.reasoning = previous.reasoning ? `${previous.reasoning}\n\n${item.reasoning}` : item.reasoning
+      continue
+    }
+    merged.push(item)
+  }
+  return merged
+}
+
+/**
+ * 历史时间线同样带 turn/start 和 turn/end。打开一个已完成的会话时，
+ * 用这两条事件还原「已完成，用时」，不用依赖本轮是否刚好在页面上实时跑完。
+ */
+function recordCompletedRuns(items: GatewayTimelineItem[]): void {
+  let turnStartedAt: number | null = null
+  let anchorSeq: number | undefined
+  for (const item of items) {
+    if (item.type === 'turn/start') {
+      turnStartedAt = eventTime(item.time)
+      anchorSeq = undefined
+      continue
+    }
+    if (item.kind === 'assistant' && turnStartedAt !== null && anchorSeq === undefined) {
+      if (typeof item.seq === 'number') anchorSeq = item.seq
+      continue
+    }
+    if (item.type === 'turn/end' && turnStartedAt !== null) {
+      if (anchorSeq !== undefined && completedRuns.value[anchorSeq] === undefined) {
+        completedRuns.value = {
+          ...completedRuns.value,
+          [anchorSeq]: {
+            durationMs: Math.max(0, eventTime(item.time) - turnStartedAt),
+            steps: [],
+          },
+        }
+      }
+      turnStartedAt = null
+      anchorSeq = undefined
+    }
+  }
+}
+
 function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: number; shown: number } {
+  recordCompletedRuns(items)
   const next = toChatItems(items)
   const current = messages.value.filter((item) => !item.key.startsWith('local-'))
   const maxSeq = current.reduce<number | undefined>((max, item) => {
@@ -235,7 +406,7 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: 
     if (item.seq !== undefined && maxSeq !== undefined && item.seq < maxSeq && !byKey.has(item.key)) continue
     byKey.set(item.key, item)
   }
-  const merged = Array.from(byKey.values())
+  const merged = mergeAdjacentAssistants(Array.from(byKey.values()))
   const limited = limitLatest > 0 && merged.length > limitLatest ? merged.slice(-limitLatest) : merged
   // 服务端时间线偶尔比本地乐观消息晚一拍；在它回显前保留本地那条，避免发送后气泡闪一下消失。
   const pending = messages.value.filter((item) => item.key.startsWith('local-'))
@@ -269,9 +440,11 @@ async function load(): Promise<void> {
     loaded = true
     loading.value = false
     void loadCatalogs()
-    await scrollToBottom(true)
+    // 首次进入会话默认停在最新消息处，属于用户主动姿态，直接重新贴底。
+    await pinToBottom()
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
+    startFollowing()
   } catch (cause) {
     error.value = describeConnectionError(cause)
     loading.value = false
@@ -288,7 +461,7 @@ async function refresh(force = false): Promise<void> {
       const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30 })
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? state.cursor
-      await scrollToBottom(stickToBottom.value)
+      if (stickToBottom.value) await autoScrollToBottom()
     }
     running.value = state.running
     // 桌面端可能改了模型/权限；低频同步会话摘要，让手机和桌面端保持一致。
@@ -314,6 +487,262 @@ function stopPolling(): void {
     clearInterval(pollTimer)
     pollTimer = null
   }
+}
+
+function scheduleLiveScroll(): void {
+  // 用户按住滚动区时直接不排程：松手后下一段输出会重新排队，不会在手指底下抢滚动。
+  if (!stickToBottom.value || userTouching || liveScrollTimer !== null) return
+  liveScrollTimer = setTimeout(() => {
+    liveScrollTimer = null
+    // 排程到执行之间用户可能已经上滑；执行时再确认一次贴底意愿，不能拿旧状态把人拖回底部。
+    if (!stickToBottom.value || userTouching) return
+    void autoScrollToBottom()
+  }, 80)
+}
+
+function clearLiveTimer(): void {
+  if (liveFlushTimer !== null) {
+    clearTimeout(liveFlushTimer)
+    liveFlushTimer = null
+  }
+}
+
+function clearLiveMessage(): void {
+  clearLiveTimer()
+  liveAssistant.value = ''
+  liveReasoning.value = ''
+  liveStreaming.value = false
+  liveFlushing.value = false
+}
+
+function handleAssistantStream(frame: GatewayAssistantStreamFrame): void {
+  if (frame.type === 'start') {
+    clearLiveTimer()
+    liveAssistant.value = ''
+    liveReasoning.value = ''
+    liveStreaming.value = true
+    liveFlushing.value = false
+    running.value = true
+    return
+  }
+  if (frame.type === 'chunk') {
+    const chunk = frame.chunk
+    if (chunk?.type === 'text-delta' && typeof chunk.text === 'string' && chunk.text !== '') {
+      liveAssistant.value += chunk.text
+      liveStreaming.value = true
+      scheduleLiveScroll()
+    } else if (chunk?.type === 'reasoning-delta' && typeof chunk.text === 'string' && chunk.text !== '') {
+      liveReasoning.value += chunk.text
+      liveStreaming.value = true
+      scheduleLiveScroll()
+    }
+    return
+  }
+  if (frame.type === 'end') {
+    liveStreaming.value = false
+    if (liveAssistant.value === '' && liveReasoning.value === '') return
+    // 流结束后 DSH 才把 assistant 消息写进时间线；留一小段重叠窗口，
+    // 等 refresh 拿到最终消息再撤掉临时气泡，避免正文/思考闪一下就消失。
+    liveFlushing.value = true
+    clearLiveTimer()
+    liveFlushTimer = setTimeout(() => {
+      liveFlushTimer = null
+      clearLiveMessage()
+      void refresh(true)
+    }, 800)
+  }
+}
+
+function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
+  const compact = messages.value.length <= 3 && hasMoreHistory.value
+  const applied = applyTimeline(snapshot.items, compact ? 3 : 0)
+  hasMoreHistory.value = snapshot.hasMore || applied.total > applied.shown
+  const current = cursor.value ?? 0
+  cursor.value = Math.max(current, snapshot.cursor)
+  if (snapshot.items.length > 0) loading.value = false
+  // 打开一个正在执行的会话时，当前轮已经开始，snapshot 里已经带着工具调用；
+  // 把它们补进执行卡，否则要等到下一次工具事件才会显示卡片。
+  if (running.value) {
+    const lastUserSeq = snapshot.items.reduce((max, item) => {
+      return item.kind === 'user' ? Math.max(max, item.seq ?? 0) : max
+    }, 0)
+    snapshot.items
+      .filter((item) => item.kind === 'tool' && (item.seq ?? 0) > lastUserSeq)
+      .forEach((item) => trackExecutionStep(item))
+    if (execSteps.value.length > 0 && execStartedAt.value === null) execStartedAt.value = Date.now()
+  }
+  if (stickToBottom.value) scheduleLiveScroll()
+}
+
+const TOOL_LABELS: Record<string, string> = {
+  bash: '运行命令',
+  shell: '运行命令',
+  run_command: '运行命令',
+  terminal: '运行命令',
+  read: '读取文件',
+  read_file: '读取文件',
+  write: '写入文件',
+  write_file: '写入文件',
+  edit: '编辑文件',
+  grep: '搜索内容',
+  glob: '查找文件',
+  web_search: '搜索网页',
+  web_fetch: '读取网页',
+  todo_write: '更新计划',
+}
+
+function truncate(value: string, max = 72): string {
+  return value.length > max ? `${value.slice(0, max - 1)}…` : value
+}
+
+/** 从工具参数里挑一段最能说明当前动作的值，放在执行卡的标题下。 */
+function toolArgumentOf(item: GatewayTimelineItem): string {
+  let value: unknown = item.arguments
+  if (typeof value === 'string') {
+    const raw = value.trim()
+    if (raw === '') return ''
+    try {
+      value = JSON.parse(raw)
+    } catch {
+      return truncate(raw)
+    }
+  }
+  if (value === null || typeof value !== 'object') return ''
+  const record = value as Record<string, unknown>
+  for (const key of ['command', 'file_path', 'pattern', 'path', 'query', 'url', 'description', 'prompt']) {
+    const next = record[key]
+    if (typeof next === 'string' && next.trim() !== '') return truncate(next.trim())
+  }
+  const queries = record.queries
+  if (Array.isArray(queries) && typeof queries[0] === 'string' && queries[0].trim() !== '') {
+    return truncate(queries[0].trim())
+  }
+  return ''
+}
+
+function executionStepOf(item: GatewayTimelineItem): Pick<ExecutionStep, 'label' | 'meta'> {
+  const name = item.toolName || ''
+  return {
+    label: TOOL_LABELS[name] ?? (name || '执行工具'),
+    meta: toolArgumentOf(item),
+  }
+}
+
+/** DSH 事件里的 time 可能是秒或毫秒；统一成毫秒，缺省才退回本机时间。 */
+function eventTime(value?: number): number {
+  if (typeof value === 'number' && Number.isFinite(value) && value > 0) {
+    return value < 1_000_000_000_000 ? value * 1000 : value
+  }
+  return Date.now()
+}
+
+function beginExecution(at?: number): void {
+  execStartedAt.value = eventTime(at)
+  execAnchorSeq.value = null
+  running.value = true
+}
+
+function finishExecution(at?: number): void {
+  const startedAt = execStartedAt.value
+  if (startedAt !== null) {
+    const durationMs = Math.max(0, eventTime(at) - startedAt)
+    const lastAssistant = [...messages.value].reverse().find((item) => item.role === 'assistant')
+    const anchorSeq = execAnchorSeq.value ?? lastAssistant?.seq
+    if (anchorSeq !== undefined) {
+      completedRuns.value = {
+        ...completedRuns.value,
+        [anchorSeq]: { durationMs, steps: execSteps.value.map((step) => ({ ...step })) },
+      }
+    }
+  }
+  running.value = false
+  execStartedAt.value = null
+  execAnchorSeq.value = null
+  execSteps.value = []
+  execExpanded.value = false
+}
+
+function trackExecutionStep(item: GatewayTimelineItem): void {
+  const key = item.callId || `tool-${item.seq ?? execSteps.value.length}`
+  const detail = executionStepOf(item)
+  const existing = execSteps.value.find((step) => step.key === key)
+  const status: ExecutionStep['status'] = item.status === 'error'
+    ? 'error'
+    : item.status === 'ok'
+      ? 'ok'
+      : 'running'
+  if (existing) {
+    existing.label = detail.label
+    // tool/result 往往不带 arguments，不能把 tool/call 已经展示的命令/路径清空。
+    if (detail.meta) existing.meta = detail.meta
+    existing.status = status
+    return
+  }
+  // tool/result 可能与 tool/call 断线错过；没有起始步骤时补一条完结记录。
+  execSteps.value.push({ key, ...detail, status })
+  if (execSteps.value.length > 12) execSteps.value.splice(0, execSteps.value.length - 12)
+}
+
+function handleFollowEvent(item: GatewayTimelineItem): void {
+  applyTimeline([item])
+  if (typeof item.seq === 'number') cursor.value = Math.max(cursor.value ?? 0, item.seq)
+  if (item.type === 'turn/start') beginExecution(item.time)
+  if (item.type === 'turn/end') finishExecution(item.time)
+  if (item.kind === 'tool') trackExecutionStep(item)
+  if (item.kind === 'assistant') {
+    if (execStartedAt.value !== null && execAnchorSeq.value === null && typeof item.seq === 'number') {
+      execAnchorSeq.value = item.seq
+    }
+    // 时间线回显的已经是完整正文，立即撤掉临时气泡，避免同一段话/思考短暂出现两遍。
+    if ((liveAssistant.value !== '' || liveReasoning.value !== '') && !liveStreaming.value) clearLiveMessage()
+  }
+  if (item.kind === 'user' || item.kind === 'assistant') running.value = true
+  if (stickToBottom.value) scheduleLiveScroll()
+}
+
+function scheduleFollowReconnect(): void {
+  if (followStopped || followRetryTimer !== null) return
+  followRetryTimer = setTimeout(() => {
+    followRetryTimer = null
+    startFollowing()
+  }, followRetryDelay)
+  followRetryDelay = Math.min(followRetryDelay * 2, 10_000)
+}
+
+function startFollowing(): void {
+  if (follow !== null || sessionId.value === '') return
+  followStopped = false
+  follow = followGatewaySession(sessionId.value, {
+    onOpen: () => {
+      followRetryDelay = 1_000
+    },
+    onSnapshot: handleFollowSnapshot,
+    onEvent: handleFollowEvent,
+    onAssistantStream: handleAssistantStream,
+    onError: () => {
+      follow = null
+      scheduleFollowReconnect()
+    },
+    onClose: () => {
+      follow = null
+      scheduleFollowReconnect()
+    },
+  }, { maxMessages: 30 })
+}
+
+function stopFollowing(): void {
+  followStopped = true
+  if (followRetryTimer !== null) {
+    clearTimeout(followRetryTimer)
+    followRetryTimer = null
+  }
+  follow?.stop()
+  follow = null
+  if (liveScrollTimer !== null) {
+    clearTimeout(liveScrollTimer)
+    liveScrollTimer = null
+  }
+  clearLiveMessage()
 }
 
 async function refreshAttentions(): Promise<void> {
@@ -361,16 +790,19 @@ async function submitQuestion(answers: GatewayAnswer[]): Promise<void> {
   const current = attention.value
   if (!current || answering.value) return
   answering.value = true
+  // 先收起卡片再发请求：回答接口只需把答案交给桥，不能因为后续刷新慢
+  // 让用户一直盯着「提交中」。失败时再把卡片放回来。
+  attention.value = null
   try {
     await answerGatewayAttention(current.id, answers)
-    attention.value = null
     toast('已提交')
-    await refreshAttentions()
     // 回答后 Agent 会立刻开始下一轮；先启动轮询并给 running 一个宽限窗口，回复才能自动出现。
     keepPollingUntil = Date.now() + 60_000
     startPolling()
-    await refresh(true)
+    void refreshAttentions()
+    void refresh(true)
   } catch (cause) {
+    attention.value = current
     toast(cause instanceof Error ? cause.message : '提交失败，请重试')
   } finally {
     answering.value = false
@@ -381,15 +813,16 @@ async function submitApproval(decision: 'allow' | 'reject' | 'cancel'): Promise<
   const current = attention.value
   if (!current || current.kind !== 'approval' || answering.value) return
   answering.value = true
+  attention.value = null
   try {
     await decideGatewayAttention(current.id, decision)
-    attention.value = null
     toast(decision === 'allow' ? '已允许' : '已拒绝')
-    await refreshAttentions()
     keepPollingUntil = Date.now() + 60_000
     startPolling()
-    await refresh(true)
+    void refreshAttentions()
+    void refresh(true)
   } catch (cause) {
+    attention.value = current
     toast(cause instanceof Error ? cause.message : '提交失败，请重试')
   } finally {
     answering.value = false
@@ -406,9 +839,18 @@ function refreshModelLabel(): void {
     modelLabel.value = '默认模型'
     return
   }
-  const found = modelOptions.value.find((item) => item.value === `${model.provider}\u0000${model.model}`)
+  const found = modelCatalog.value.find(
+    (item) => item.provider === model.provider && item.model === model.model,
+  )
+  const effort = model.reasoningEffort
+    ? found?.reasoning?.efforts.find((item) => item.id === model.reasoningEffort)
+    : undefined
   // 目录加载完后仍找不到，说明桌面端当前的 provider 已被移除，提示用户重新选可用模型。
-  modelLabel.value = found ? found.label : modelOptions.value.length > 0 ? '请选择模型' : model.model
+  modelLabel.value = found
+    ? `${found.name}${effort ? ` · ${effort.name}` : ''}`
+    : modelOptions.value.length > 0
+      ? '请选择模型'
+      : model.model
 }
 
 async function syncSessionMeta(force = false): Promise<void> {
@@ -442,6 +884,7 @@ async function loadCatalogs(): Promise<void> {
   const tasks: Array<Promise<unknown>> = []
   if (modelOptions.value.length === 0) {
     tasks.push(listGatewayModels().then((models) => {
+      modelCatalog.value = models
       modelOptions.value = models.map((item) => ({
         value: `${item.provider}\u0000${item.model}`,
         label: item.name,
@@ -477,17 +920,29 @@ async function openPicker(kind: 'model' | 'permission'): Promise<void> {
   picker.value = kind
   // 模型目录会跟着桌面端配置变化，每次打开模型选择都重新拉一次，避免手机一直显示旧 provider。
   const stale = kind === 'model' ? modelOptions.value.length === 0 : permissionOptions.value.length === 0
-  if (kind === 'model') modelOptions.value = []
+  if (kind === 'model') {
+    modelOptions.value = []
+    modelCatalog.value = []
+  }
   if (stale || kind === 'model') await loadCatalogs()
 }
 
 function closePicker(): void {
   picker.value = ''
+  if (pendingModel.value !== null) {
+    pendingModel.value = null
+    reasoningOptions.value = []
+    reasoningCurrent.value = ''
+  }
 }
 
 async function chooseOption(value: string): Promise<void> {
   if (picker.value === 'model') {
-    await applyModel(value)
+    await chooseModel(value)
+    return
+  }
+  if (picker.value === 'reasoning') {
+    await applyReasoning(value)
     return
   }
   if (picker.value === 'permission') {
@@ -495,13 +950,53 @@ async function chooseOption(value: string): Promise<void> {
   }
 }
 
-async function applyModel(value: string): Promise<void> {
+/** 模型选完先看目录里有没有推理等级；有就进第二级，没有就直接提交。 */
+async function chooseModel(value: string): Promise<void> {
   const [provider, model] = value.split('\u0000')
   if (!provider || !model) return
+  const option = modelCatalog.value.find((item) => item.provider === provider && item.model === model)
+  const efforts = option?.reasoning?.efforts ?? []
   picker.value = ''
+  if (efforts.length > 1) {
+    pendingModel.value = { provider, model, label: option?.name ?? model }
+    reasoningOptions.value = efforts.map((effort) => ({
+      value: effort.id,
+      label: effort.name,
+      ...(effort.description ? { description: effort.description } : {}),
+    }))
+    reasoningCurrent.value =
+      currentModel.value?.provider === provider && currentModel.value.model === model
+        ? currentModel.value.reasoningEffort ?? option?.reasoning?.defaultEffort ?? ''
+        : option?.reasoning?.defaultEffort ?? ''
+    picker.value = 'reasoning'
+    return
+  }
+  const effort = efforts.length === 1 ? efforts[0]?.id : option?.reasoning?.defaultEffort
+  await applyModelSelection(provider, model, effort)
+}
+
+async function applyReasoning(value: string): Promise<void> {
+  const target = pendingModel.value
+  if (target === null) return
+  picker.value = ''
+  await applyModelSelection(target.provider, target.model, value)
+}
+
+async function applyModelSelection(provider: string, model: string, reasoningEffort?: string): Promise<void> {
+  pendingModel.value = null
+  reasoningOptions.value = []
+  reasoningCurrent.value = ''
   try {
-    const result = await selectGatewaySessionModel(sessionId.value, { provider, model })
-    currentModel.value = { provider: result.selected.provider, model: result.selected.model }
+    const result = await selectGatewaySessionModel(sessionId.value, {
+      provider,
+      model,
+      ...(reasoningEffort ? { reasoningEffort } : {}),
+    })
+    currentModel.value = {
+      provider: result.selected.provider,
+      model: result.selected.model,
+      ...(result.selected.reasoningEffort ? { reasoningEffort: result.selected.reasoningEffort } : {}),
+    }
     refreshModelLabel()
   } catch (cause) {
     toast(cause instanceof Error ? cause.message : '切换模型失败')
@@ -552,12 +1047,27 @@ function startsAssistantRun(index: number): boolean {
   return cursor < 0 || messages.value[cursor]?.role !== 'assistant'
 }
 
-async function scrollToBottom(force = false): Promise<void> {
-  if (!force) return
+/** 用户明确要回到底部（发送、点「最新」、首次加载）：重新打开自动贴底。 */
+async function pinToBottom(animate = false): Promise<void> {
   stickToBottom.value = true
   showJump.value = false
-  lastScrollTop = 0
+  scrollUpDistance = 0
+  await scrollToAnchor(animate)
+}
+
+/**
+ * 流式输出、轮询和工具事件触发的自动贴底。
+ * 执行前重新确认贴底意愿：排程之后用户可能已经开始上滑，不能拿旧状态把人拖回底部。
+ */
+async function autoScrollToBottom(): Promise<void> {
+  if (!stickToBottom.value || userTouching) return
+  await scrollToAnchor(false)
+}
+
+async function scrollToAnchor(animate: boolean): Promise<void> {
+  scrollAnimated.value = animate
   await nextTick()
+  // scroll-into-view 只有值真正变化才会滚动；先清空再设目标，重复贴底才生效。
   anchor.value = ''
   await nextTick()
   anchor.value = 'chat-bottom'
@@ -567,12 +1077,35 @@ function onScroll(event: Event): void {
   const detail = (event as unknown as { detail?: { scrollTop?: number } }).detail
   const top = detail?.scrollTop
   if (typeof top !== 'number') return
-  // 只有用户把内容往回拉（scrollTop 明显变小）才显示「最新」；程序化滚到底会走 scrolltolower。
-  if (top < lastScrollTop - 24) {
-    stickToBottom.value = false
-    showJump.value = true
-  }
+  const delta = top - lastScrollTop
   lastScrollTop = top
+  // 只有手指参与（含刚松手的惯性）才可能是用户上滑；正文自己变长变短、程序化贴底
+  // 也会产生滚动事件，把它们当成「离开底部」会让跟随莫名其妙地停掉。
+  const fingerScrolling = userTouching || Date.now() - lastTouchAt < 800
+  if (!fingerScrolling) {
+    // 兜底：个别基座收不到触摸事件时，退化回大阈值判断，至少不会完全卡死跟随。
+    if (delta <= -FOLLOW_RELEASE_FALLBACK_DELTA) {
+      stickToBottom.value = false
+      showJump.value = true
+    }
+    return
+  }
+  scrollUpDistance = accumulateUpwardScroll(scrollUpDistance, delta)
+  if (!shouldReleaseFollow(scrollUpDistance)) return
+  scrollUpDistance = 0
+  stickToBottom.value = false
+  showJump.value = true
+}
+
+function onTouchStart(): void {
+  userTouching = true
+  lastTouchAt = Date.now()
+  scrollUpDistance = 0
+}
+
+function onTouchEnd(): void {
+  userTouching = false
+  lastTouchAt = Date.now()
 }
 
 function onScrollToLower(): void {
@@ -621,7 +1154,7 @@ function onScrollToUpper(): void {
   if (hasMoreHistory.value) void loadHistory()
 }
 
-async function send(text: string): Promise<void> {
+async function send(text: string, attachment?: PickedAttachment): Promise<void> {
   if (sending.value) return
   // 离线时先把话拦住，不然要等十几秒超时才知道发不出去。
   if (!online.value) {
@@ -629,11 +1162,24 @@ async function send(text: string): Promise<void> {
     return
   }
   sending.value = true
-  const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text }
+  const displayText = attachment
+    ? `${text}${text !== '' ? '\n' : ''}[文件] ${attachment.name}`
+    : text
+  const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text: displayText }
   messages.value = [...messages.value, optimistic]
-  await scrollToBottom(true)
+  await pinToBottom(true)
   try {
-    await promptGatewaySession(sessionId.value, text)
+    let receiptId: string | undefined
+    if (attachment) {
+      const data = await readAttachmentBase64(attachment)
+      const uploaded = await uploadGatewayAttachment(sessionId.value, attachment.name, data)
+      receiptId = uploaded.receiptId
+    }
+    await promptGatewaySession(
+      sessionId.value,
+      text,
+      attachment && receiptId ? { name: attachment.name, receiptId } : undefined,
+    )
     running.value = true
     // 立刻刷一次拿到服务端排队/开始事件，比等下一轮轮询更跟手。
     await new Promise((resolve) => setTimeout(resolve, 180))
@@ -724,7 +1270,7 @@ function more(): void {
 </script>
 
 <template>
-  <view class="pw-screen cw-chat-screen">
+  <view class="pw-screen cw-chat-screen" :class="{ 'has-exec': execSteps.length > 0, 'exec-expanded': execExpanded }">
     <AppStatusBar />
     <ChatHeader
       :title="title"
@@ -762,12 +1308,15 @@ function more(): void {
         class="cw-scroll"
         scroll-y
         :scroll-into-view="anchor"
-        :scroll-with-animation="true"
-        :lower-threshold="80"
+        :scroll-with-animation="scrollAnimated"
+        :lower-threshold="24"
         :upper-threshold="80"
         @scroll="onScroll"
         @scrolltolower="onScrollToLower"
         @scrolltoupper="onScrollToUpper"
+        @touchstart="onTouchStart"
+        @touchend="onTouchEnd"
+        @touchcancel="onTouchEnd"
       >
         <view v-if="hasMoreHistory" class="cw-history-more" role="button" @tap="loadHistory">
           <text>{{ loadingHistory ? '加载中…' : '下拉加载更多历史' }}</text>
@@ -796,7 +1345,16 @@ function more(): void {
               </view>
               <text>{{ modelLabel }}</text>
             </view>
+            <ChatRunSummary
+              v-if="completedRunOf(item)"
+              :duration-ms="completedRunOf(item)?.durationMs ?? 0"
+              :steps="completedRunOf(item)?.steps ?? []"
+            />
+            <view v-if="item.reasoning" class="cw-reasoning-block">
+              <ChatReasoning :text="item.reasoning" />
+            </view>
             <view
+              v-if="item.text"
               class="cw-assistant-bubble"
               @touchstart="startCopyPress($event, item.text)"
               @touchmove="moveCopyPress"
@@ -812,6 +1370,22 @@ function more(): void {
           </view>
           <view v-else :id="messageElementId(item.key)" class="cw-system-note">{{ item.text }}</view>
         </template>
+
+        <view v-if="liveAssistant || liveReasoning" class="cw-assistant">
+          <view v-if="startsAssistantRun(messages.length)" class="cw-assistant-label">
+            <view class="cw-assistant-mark">
+              <AppIcon name="sparkle" :size="12" :stroke-width="2" tone="primary" />
+            </view>
+            <text>{{ modelLabel }}</text>
+          </view>
+          <view v-if="liveReasoning" class="cw-reasoning-block">
+            <ChatReasoning :text="liveReasoning" :running="liveStreaming" />
+          </view>
+          <view v-if="liveAssistant" class="cw-assistant-bubble">
+            <ChatMarkdown :text="liveAssistant" />
+            <text v-if="liveStreaming" class="cw-stream-caret">▍</text>
+          </view>
+        </view>
 
         <view v-if="showTyping" class="cw-assistant">
           <view v-if="startsAssistantRun(messages.length)" class="cw-assistant-label">
@@ -831,9 +1405,17 @@ function more(): void {
         <view id="chat-bottom" class="cw-bottom-anchor" />
       </scroll-view>
 
-      <view v-if="showJump" class="cw-jump-bottom" role="button" aria-label="回到最新消息" @tap="scrollToBottom(true)">
+      <view v-if="showJump" class="cw-jump-bottom" role="button" aria-label="回到最新消息" @tap="pinToBottom(true)">
         <AppIcon name="arrow-down" :size="17" :stroke-width="2.2" tone="primary" />
       </view>
+    </view>
+
+    <view v-if="running && !sending && !loading && !error" class="cw-exec-layer">
+      <ChatExecutionCard
+        :steps="execSteps"
+        :started-at="execStartedAt"
+        @update:expanded="execExpanded = $event"
+      />
     </view>
 
     <view v-if="attention && !loading && !error" class="cw-question-layer">
@@ -867,21 +1449,41 @@ function more(): void {
 
     <ChatPicker
       :visible="picker !== ''"
-      :title="picker === 'model' ? '选择模型' : '权限模式'"
+      :title="pickerTitle"
       :options="pickerOptions"
       :current="pickerCurrent"
       @close="closePicker"
       @select="chooseOption"
     />
+    <AppUpdateProgress />
   </view>
 </template>
 
 <style scoped lang="scss">
+.cw-chat-screen {
+  position: relative;
+}
+
 .cw-chat-body {
   position: relative;
   flex: 1;
   min-height: 0;
   display: flex;
+}
+
+/* 当前执行卡浮在输入框上方：只占底部一小条，不抢聊天正文的滚动位置。 */
+.cw-exec-layer {
+  position: absolute;
+  left: 24rpx;
+  right: 24rpx;
+  bottom: calc(246rpx + env(safe-area-inset-bottom));
+  z-index: 20;
+  pointer-events: none;
+}
+
+/* 思考块和回答气泡之间留一点呼吸，历史消息和实时消息表现一致。 */
+.cw-reasoning-block {
+  margin: 0 0 10rpx;
 }
 
 /* 手机端问题卡按底部弹层呈现：遮住正文、浮在输入框上方，避免被聊天滚动区裁掉。 */
@@ -912,6 +1514,15 @@ function more(): void {
   min-height: 0;
   padding: 20rpx 24rpx 8rpx;
   box-sizing: border-box;
+}
+
+/* 执行卡浮在输入框上方时给正文留出同等空间，最后一条消息不会被卡片压住。 */
+.cw-chat-screen.has-exec .cw-scroll {
+  padding-bottom: 180rpx;
+}
+
+.cw-chat-screen.exec-expanded .cw-scroll {
+  padding-bottom: 260rpx;
 }
 
 .cw-empty {
@@ -989,5 +1600,25 @@ function more(): void {
   border-radius: 50%;
   background: rgba(255, 255, 255, 0.96);
   box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.14);
+}
+
+/* 流式正文末尾的光标，告诉用户这段还在增长。 */
+.cw-stream-caret {
+  display: inline-block;
+  margin-left: 2rpx;
+  color: var(--primary);
+  animation: cw-caret-blink 1s steps(2, start) infinite;
+}
+
+@keyframes cw-caret-blink {
+  to {
+    visibility: hidden;
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .cw-stream-caret {
+    animation: none;
+  }
 }
 </style>

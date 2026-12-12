@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
 import AppIcon from './AppIcon.vue'
+import { chooseAttachment, type PickedAttachment } from '@/services/attachment-picker'
 
 const props = defineProps<{
   running?: boolean
@@ -12,20 +13,51 @@ const props = defineProps<{
 }>()
 
 const emit = defineEmits<{
-  send: [text: string]
+  send: [text: string, attachment?: PickedAttachment]
   stop: []
   pickModel: []
   pickPermission: []
 }>()
 
 const draft = ref('')
+const attachment = ref<PickedAttachment | null>(null)
+const attaching = ref(false)
 
-// 只有输入了内容才让发送键亮起，避免空按一下没有任何反馈。
-const canSend = computed(() => draft.value.trim().length > 0 && !props.running && !props.offline)
+// 文字和附件至少有一样才让发送键亮起；运行中不允许再发。
+const canSend = computed(
+  () =>
+    (draft.value.trim().length > 0 || attachment.value !== null) &&
+    !props.running &&
+    !props.offline &&
+    !attaching.value,
+)
 
 const placeholderText = computed(
   () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…'),
 )
+
+async function attach(): Promise<void> {
+  if (props.offline || attaching.value) return
+  attaching.value = true
+  try {
+    attachment.value = await chooseAttachment()
+  } catch (error) {
+    const message = error instanceof Error ? error.message : '选择文件失败'
+    if (message !== '已取消选择') toast(message)
+  } finally {
+    attaching.value = false
+  }
+}
+
+function removeAttachment(): void {
+  attachment.value = null
+}
+
+function fileSize(bytes: number): string {
+  if (!Number.isFinite(bytes) || bytes <= 0) return ''
+  if (bytes < 1024 * 1024) return `${Math.max(1, Math.round(bytes / 1024))} KB`
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
 
 function send(): void {
   if (props.offline) {
@@ -33,9 +65,10 @@ function send(): void {
     return
   }
   const value = draft.value.trim()
-  if (!value || props.running) return
-  emit('send', value)
+  if ((!value && !attachment.value) || props.running || attaching.value) return
+  emit('send', value, attachment.value ?? undefined)
   draft.value = ''
+  attachment.value = null
 }
 
 /** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */
@@ -85,7 +118,7 @@ function toast(title: string): void {
           aria-label="停止运行"
           @tap="emit('stop')"
         >
-          <AppIcon name="stop" :size="13" tone="white" />
+          <AppIcon name="stop" :size="20" tone="white" />
         </view>
         <view
           v-else
@@ -98,7 +131,25 @@ function toast(title: string): void {
           <AppIcon name="arrow-up" :size="18" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
         </view>
       </view>
+      <view v-if="attachment" class="cw-attachment">
+        <AppIcon name="file" :size="15" :stroke-width="1.8" tone="muted" />
+        <text class="cw-attachment-name">{{ attachment.name }}</text>
+        <text v-if="fileSize(attachment.size)" class="cw-attachment-size">{{ fileSize(attachment.size) }}</text>
+        <view class="cw-attachment-remove" role="button" aria-label="移除文件" @tap="removeAttachment">
+          <AppIcon name="x" :size="12" :stroke-width="2" tone="muted" />
+        </view>
+      </view>
       <view class="cw-toolbar">
+        <view
+          class="cw-add"
+          :class="{ 'is-disabled': offline || attaching }"
+          role="button"
+          aria-label="选择文件"
+          @tap="attach"
+        >
+          <AppIcon v-if="!attaching" name="plus" :size="16" :stroke-width="2.2" tone="muted" />
+          <text v-else class="cw-add-loading">…</text>
+        </view>
         <view
           class="cw-chip"
           :class="{ 'is-disabled': offline }"
@@ -117,7 +168,7 @@ function toast(title: string): void {
           aria-label="选择模型"
           @tap="pick('model')"
         >
-          <text>{{ model || '默认模型' }}</text>
+          <text class="cw-chip-text">{{ model || '默认模型' }}</text>
           <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />
         </view>
       </view>
@@ -211,8 +262,45 @@ function toast(title: string): void {
 }
 
 .cw-send.is-stop {
-  background: var(--ink);
-  box-shadow: none;
+  background: var(--primary);
+  box-shadow: 0 6rpx 16rpx rgba(22, 119, 255, 0.28);
+}
+
+.cw-attachment {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+  margin: 2rpx 0 4rpx;
+  padding: 8rpx 10rpx 8rpx 12rpx;
+  border-radius: 14rpx;
+  background: var(--surface-2);
+  font-size: var(--text-xs);
+  line-height: 32rpx;
+}
+
+.cw-attachment-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  color: var(--ink);
+}
+
+.cw-attachment-size {
+  flex: none;
+  color: var(--faint);
+}
+
+.cw-attachment-remove {
+  width: 40rpx;
+  height: 40rpx;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
 }
 
 .cw-toolbar {
@@ -221,6 +309,28 @@ function toast(title: string): void {
   gap: 8rpx;
   min-width: 0;
   padding: 0 0 0 2rpx;
+}
+
+.cw-add {
+  width: 56rpx;
+  height: 56rpx;
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+  transition: background-color 160ms ease;
+}
+
+.cw-add.is-disabled {
+  opacity: 0.55;
+}
+
+.cw-add-loading {
+  color: var(--faint);
+  font-size: 24rpx;
+  line-height: 1;
 }
 
 .cw-chip {
@@ -241,7 +351,18 @@ function toast(title: string): void {
 .cw-chip-model {
   margin-left: auto;
   max-width: 46%;
+  min-width: 0;
+  flex: 0 1 auto;
   overflow: hidden;
+}
+
+/* text 是 flex 子项，省略号必须落在真正承载文字的元素上；
+ * 只在 chip 容器上写 text-overflow 不会生效。 */
+.cw-chip-text {
+  display: block;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
   text-overflow: ellipsis;
 }
 

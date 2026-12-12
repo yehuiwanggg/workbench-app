@@ -40,7 +40,10 @@
       "path": "pages/session/index",
       "style": {
         "navigationBarTitleText": "会话详情",
-        "navigationStyle": "custom"
+        "navigationStyle": "custom",
+        "app-plus": {
+          "softinputMode": "adjustResize"
+        }
       }
     },
     {

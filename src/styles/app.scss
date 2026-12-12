@@ -35,12 +35,12 @@ page {
   --shadow-float: 0 16rpx 40rpx rgba(15, 23, 42, 0.1);
   --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "PingFang SC", "HarmonyOS Sans SC", "MiSans", "Microsoft YaHei", system-ui, sans-serif;
   --mono: "SF Mono", "Cascadia Code", "JetBrains Mono", Consolas, monospace;
-  /* 字号只保留 5 档：12 / 14 / 16 / 20 / 28px（按 390pt 视口折算 rpx）。 */
-  --text-xs: 24rpx;
-  --text-sm: 28rpx;
-  --text-base: 32rpx;
-  --text-lg: 40rpx;
-  --text-xl: 56rpx;
+  /* 字体用 px 固定，避免 rpx 随宽屏放大；基础正文 14px，标题档位 18 / 24px。 */
+  --text-xs: 12px;
+  --text-sm: 13px;
+  --text-base: 14px;
+  --text-lg: 18px;
+  --text-xl: 24px;
   background: var(--bg);
   color: var(--ink);
   font-family: var(--font);

@@ -21,8 +21,25 @@ export interface GatewaySession {
   running: boolean
   blank: boolean
   updatedAt: number
-  model: { provider: string; model: string } | null
+  model: { provider: string; model: string; reasoningEffort?: string } | null
   permission?: string | null
+}
+
+/** 文件先上传换 receiptId，prompt 只携带这个轻量凭证。 */
+export interface GatewayPromptAttachment {
+  name: string
+  receiptId: string
+}
+
+export interface GatewayReasoningOption {
+  id: string
+  name: string
+  description?: string
+}
+
+export interface GatewayReasoningInfo {
+  efforts: GatewayReasoningOption[]
+  defaultEffort?: string
 }
 
 export interface GatewayModelOption {
@@ -30,6 +47,7 @@ export interface GatewayModelOption {
   providerName: string
   model: string
   name: string
+  reasoning?: GatewayReasoningInfo
 }
 
 export interface GatewayPermissionOption {
@@ -46,6 +64,13 @@ export interface GatewayTimelineItem {
   text: string
   status?: string
   images?: number
+  /** assistant/message 里的思考正文；与 text 分开存，避免混进回答气泡。 */
+  reasoning?: string
+  /** tool/call、tool/result 的工具名和调用关联，用于当前执行卡。 */
+  toolName?: string
+  callId?: string
+  arguments?: string
+  turn?: number
 }
 
 export interface GatewaySessionState {
@@ -118,8 +143,9 @@ export interface GatewayHealth {
 
 interface RequestOptions {
   path: string
-  method?: 'GET' | 'POST'
+  method?: 'GET' | 'POST' | 'DELETE'
   body?: Record<string, unknown>
+  timeoutMs?: number
 }
 
 /** 所有工作台请求都打到当前绑定的那台机器；没有绑定就不发请求。 */
@@ -141,7 +167,7 @@ function request<T>(
       url: `${gatewayBaseUrl(binding)}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
-      timeout: 15_000,
+      timeout: options.timeoutMs ?? 15_000,
       header: {
         'content-type': 'application/json',
         authorization: `Bearer ${binding.deviceToken}`,
@@ -187,6 +213,14 @@ export function createGatewaySession(workspaceId?: string): Promise<{
   return request({ path: '/sessions', method: 'POST', body: workspaceId ? { workspaceId } : {} })
 }
 
+/** “删除聊天”在 DSH 里是工作区归档，聊天记录仍保留，只是从手机和桌面列表隐藏。 */
+export function archiveGatewaySession(sessionId: string): Promise<{ ok: boolean; sessionId: string; archived: boolean }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}`,
+    method: 'DELETE',
+  })
+}
+
 export async function getGatewaySessionState(sessionId: string): Promise<{ ok: boolean; sessionId: string } & GatewaySessionState> {
   const result = await request<{ ok: boolean; state?: GatewaySessionState } & GatewaySessionState>({
     path: `/sessions/${encodeURIComponent(sessionId)}/state`,
@@ -209,11 +243,36 @@ export function readGatewayTimeline(
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/timeline?${query.join('&')}` })
 }
 
-export function promptGatewaySession(sessionId: string, text: string): Promise<{ ok: boolean; accepted: boolean; requestId: string }> {
+export function promptGatewaySession(
+  sessionId: string,
+  text: string,
+  attachment?: GatewayPromptAttachment,
+): Promise<{ ok: boolean; accepted: boolean; requestId: string }> {
+  // 文件消息把文件名写进文本段，时间线刷新后仍能看到附件名；
+  // 桥接端识别到这段「[文件] 名称」后不会再补一条裸的 [文件]。
+  const label = attachment
+    ? `${text !== '' ? `${text}\n` : ''}[文件] ${attachment.name}`
+    : text
+  const content: Array<Record<string, string>> = [{ type: 'text', text: label }]
+  if (attachment) content.push({ type: 'file', receiptId: attachment.receiptId })
   return request({
     path: `/sessions/${encodeURIComponent(sessionId)}/prompt`,
     method: 'POST',
-    body: { content: [{ type: 'text', text }], mode: 'queue' },
+    body: { content, mode: 'queue' },
+  })
+}
+
+/** 上传文件到当前会话的 DSH 附件仓，返回 prompt 可引用的 receiptId。 */
+export function uploadGatewayAttachment(
+  sessionId: string,
+  name: string,
+  data: string,
+): Promise<{ ok: boolean; sessionId: string; receiptId: string }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/attachments`,
+    method: 'POST',
+    body: { name, data },
+    timeoutMs: 120_000,
   })
 }
 
@@ -226,7 +285,11 @@ export async function listGatewayModels(): Promise<GatewayModelOption[]> {
   const result = await request<{
     ok: boolean
     catalog?: {
-      groups: Array<{ id: string; name: string; models: Array<{ id: string; name: string }> }>
+      groups: Array<{
+        id: string
+        name: string
+        models: Array<{ id: string; name: string; reasoning?: GatewayReasoningInfo }>
+      }>
     }
   }>({ path: '/models' })
   const groups = result.catalog?.groups ?? []
@@ -238,6 +301,9 @@ export async function listGatewayModels(): Promise<GatewayModelOption[]> {
         providerName: group.name,
         model: model.id,
         name: model.name || model.id,
+        ...(model.reasoning && Array.isArray(model.reasoning.efforts)
+          ? { reasoning: model.reasoning }
+          : {}),
       })
     })
   })

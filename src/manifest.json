@@ -2,8 +2,8 @@
     "name" : "Workbench 远程",
     "appid" : "__UNI__99DA4AF",
     "description" : "手机远程查看和操作桌面工作台",
-    "versionName" : "0.1.0",
-    "versionCode" : "100",
+    "versionName" : "0.1.3",
+    "versionCode" : "103",
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
@@ -30,7 +30,8 @@
                 "permissions" : [
                     "<uses-permission android:name=\"android.permission.INTERNET\"/>",
                     "<uses-permission android:name=\"android.permission.ACCESS_NETWORK_STATE\"/>",
-                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>"
+                    "<uses-permission android:name=\"android.permission.ACCESS_WIFI_STATE\"/>",
+                    "<uses-permission android:name=\"android.permission.REQUEST_INSTALL_PACKAGES\"/>"
                 ]
             },
             "ios" : {

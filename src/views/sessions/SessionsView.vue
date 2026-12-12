@@ -1,7 +1,8 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import {
+  archiveGatewaySession,
   createGatewaySession,
   getGatewayHealth,
   listGatewaySessions,
@@ -39,6 +40,11 @@ const error = ref('')
 const workbenchName = ref('本机工作台')
 const connected = ref(false)
 const activeProject = ref('')
+const deletingId = ref('')
+
+let pressTimer: ReturnType<typeof setTimeout> | null = null
+let pressPoint: { x: number; y: number } | null = null
+let suppressOpen = false
 
 const rows = computed<RecentSession[]>(() => sessions.value.map((item) => ({
   id: item.id,
@@ -70,6 +76,8 @@ const needPairing = computed(() => error.value.includes('配对'))
 onMounted(() => {
   if (props.active) void load()
 })
+
+onUnmounted(cancelPress)
 
 // Tab 每次重新激活时静默刷新：保留旧内容，不再把整页替换成「正在读取」。
 watch(() => props.active, (active) => {
@@ -139,7 +147,78 @@ async function newSession(): Promise<void> {
   }
 }
 
+function touchPoint(event: Event): { x: number; y: number } | null {
+  const touch = (event as unknown as {
+    touches?: Array<{ clientX?: number; clientY?: number; pageX?: number; pageY?: number }>
+  }).touches?.[0]
+  const x = typeof touch?.clientX === 'number' ? touch.clientX : touch?.pageX
+  const y = typeof touch?.clientY === 'number' ? touch.clientY : touch?.pageY
+  if (typeof x !== 'number' || typeof y !== 'number') return null
+  return { x, y }
+}
+
+function cancelPress(): void {
+  if (pressTimer) {
+    clearTimeout(pressTimer)
+    pressTimer = null
+  }
+  pressPoint = null
+}
+
+function startSessionPress(event: Event, item: RecentSession): void {
+  if (deletingId.value !== '') return
+  cancelPress()
+  const point = touchPoint(event)
+  if (!point) return
+  pressPoint = point
+  pressTimer = setTimeout(() => {
+    pressTimer = null
+    suppressOpen = true
+    setTimeout(() => { suppressOpen = false }, 800)
+    requestDelete(item)
+  }, 550)
+}
+
+function moveSessionPress(event: Event): void {
+  if (!pressTimer || !pressPoint) return
+  const point = touchPoint(event)
+  if (!point) return
+  if (Math.abs(point.x - pressPoint.x) > 12 || Math.abs(point.y - pressPoint.y) > 12) cancelPress()
+}
+
+function requestDelete(item: RecentSession): void {
+  uni.showActionSheet({
+    itemList: ['删除聊天'],
+    success: () => {
+      uni.showModal({
+        title: '删除聊天',
+        content: `确定删除「${item.title}」？删除后聊天记录会从列表隐藏。`,
+        confirmText: '删除',
+        confirmColor: '#d93025',
+        success: (result) => {
+          if (result.confirm) void removeSession(item)
+        },
+      })
+    },
+  })
+}
+
+async function removeSession(item: RecentSession): Promise<void> {
+  if (deletingId.value !== '') return
+  deletingId.value = item.id
+  try {
+    await archiveGatewaySession(item.id)
+    sessions.value = sessions.value.filter((session) => session.id !== item.id)
+    toast('已删除聊天')
+  } catch (cause) {
+    toast(cause instanceof Error ? cause.message : '删除失败')
+  } finally {
+    deletingId.value = ''
+  }
+}
+
 function openSession(item: RecentSession): void {
+  if (suppressOpen) return
   emit('openSession', item.id)
 }
 
@@ -259,7 +338,12 @@ defineExpose({ refresh: load, setProject })
         v-for="item in recent"
         :key="item.id"
         class="pw-row session-row"
+        :class="{ 'is-deleting': deletingId === item.id }"
         role="button"
+        @touchstart="startSessionPress($event, item)"
+        @touchmove="moveSessionPress"
+        @touchend="cancelPress"
+        @touchcancel="cancelPress"
         @tap="openSession(item)"
       >
         <view class="session-icon"><AppIcon name="message" :size="19" tone="primary" /></view>
@@ -339,6 +423,11 @@ defineExpose({ refresh: load, setProject })
   border: none;
   border-radius: 0;
   box-shadow: none;
+}
+
+.session-row.is-deleting {
+  opacity: 0.5;
+  pointer-events: none;
 }
 
 .session-list .session-row {

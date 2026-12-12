@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import { checkForUpdate, getAppVersion } from '@/services/app-update'
 import { currentBinding, listBindings } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { signOut, useSession } from '@/stores/session'
@@ -20,6 +21,7 @@ function readBoundName(): string {
 }
 
 boundName.value = readBoundName()
+const appVersion = getAppVersion()
 
 const displayName = computed(
   () => session.account?.displayName || session.account?.username || 'yyy',
@@ -40,6 +42,10 @@ watch(() => props.active, (active) => {
 
 function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
+}
+
+function checkUpdate(): void {
+  void checkForUpdate({ manual: true })
 }
 
 function confirmLogout(): void {
@@ -112,10 +118,16 @@ defineExpose({ refresh })
         <text class="pw-row-value">查看</text>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
-      <view class="pw-row" role="button" @tap="toast('Workbench 0.1.0')">
+      <view class="pw-row" role="button" @tap="toast(`Workbench ${appVersion.versionName}`)">
         <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">关于 Workbench</text></view>
-        <text class="pw-row-value">0.1.0</text>
+        <text class="pw-row-value">{{ appVersion.versionName }}</text>
+        <AppIcon name="chevron-right" :size="15" tone="faint" />
+      </view>
+      <view class="pw-row" role="button" @tap="checkUpdate">
+        <view class="pw-row-icon"><AppIcon name="refresh" :size="20" tone="primary" /></view>
+        <view class="pw-row-main"><text class="pw-row-title">检查更新</text></view>
+        <text class="pw-row-value">{{ appVersion.versionName }}</text>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
       <view class="pw-row" role="button" @tap="switchAccount">
@@ -131,7 +143,7 @@ defineExpose({ refresh })
       </view>
     </view>
 
-    <text class="version-note">Workbench for Mobile · 0.1.0</text>
+    <text class="version-note">Workbench for Mobile · {{ appVersion.versionName }}</text>
   </view>
 </template>
 

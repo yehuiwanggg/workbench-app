@@ -76,7 +76,7 @@ const ICONS: Record<string, string> = {
     '<path d="M14.5 4H18a2 2 0 0 1 2 2v12a2 2 0 0 1-2 2h-3.5"/><path d="m10 16-4-4 4-4M6 12h9"/>',
   terminal:
     '<rect x="3" y="4" width="18" height="16" rx="2.2"/><path d="m7 9.5 2.8 2.5L7 14.5M12.5 15h4.5"/>',
-  stop: '<rect x="7" y="7" width="10" height="10" rx="2"/>',
+  stop: '<rect x="6" y="6" width="12" height="12" rx="2.4"/>',
   play: '<path d="M8 5.6v12.8L18.5 12z"/>',
   git:
     '<circle cx="6.6" cy="6" r="2"/><circle cx="17.4" cy="6" r="2"/><circle cx="6.6" cy="18" r="2"/><path d="M6.6 8v8M8.6 6h5.8a3 3 0 0 1 3 3v3"/>',

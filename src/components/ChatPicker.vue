@@ -198,9 +198,14 @@ function showsGroup(index: number): boolean {
 }
 
 .ck-row-label {
+  display: block;
+  max-width: 100%;
+  overflow: hidden;
   font-size: var(--text-sm);
   font-weight: 550;
   color: var(--ink);
+  white-space: nowrap;
+  text-overflow: ellipsis;
 }
 
 .ck-row-desc {

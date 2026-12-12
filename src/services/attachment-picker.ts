@@ -1,0 +1,282 @@
+export interface PickedAttachment {
+  name: string
+  size: number
+  path: string
+  /** H5 的原生 File；App 端为空。 */
+  file?: File
+  /** Android SAF 返回的 content:// URI。 */
+  uri?: string
+}
+
+export const MAX_ATTACHMENT_BYTES = 20 * 1024 * 1024
+
+interface ChooseFileResult {
+  tempFiles?: Array<{ path?: string; name?: string; size?: number; file?: File }>
+  tempFilePaths?: string[]
+}
+
+type ChooseFile = (options: {
+  count: number
+  type: string
+  success: (result: ChooseFileResult) => void
+  fail: (error: { errMsg?: string }) => void
+}) => void
+
+function pickH5File(): Promise<PickedAttachment> {
+  const chooseFile = (uni as unknown as { chooseFile?: ChooseFile }).chooseFile
+  if (typeof chooseFile !== 'function') return Promise.reject(new Error('当前环境不支持选择文件'))
+  return new Promise((resolve, reject) => {
+    chooseFile({
+      count: 1,
+      type: 'all',
+      success: (result) => {
+        const picked = result.tempFiles?.[0]
+        const path = picked?.path ?? result.tempFilePaths?.[0] ?? ''
+        const name = picked?.name ?? nameFromPath(path)
+        const size = Number(picked?.size ?? picked?.file?.size ?? 0)
+        if (size > MAX_ATTACHMENT_BYTES) {
+          reject(new Error('文件超过 20 MB 上限'))
+          return
+        }
+        if (!picked?.file && path === '') {
+          reject(new Error('没有拿到文件'))
+          return
+        }
+        resolve({ name: name || 'attachment', size, path, file: picked?.file })
+      },
+      fail: (error) => reject(new Error(pickErrorMessage(error?.errMsg))),
+    })
+  })
+}
+
+function pickAppFile(): Promise<PickedAttachment> {
+  return new Promise((resolve, reject) => {
+    const plusApi = (globalThis as { plus?: any }).plus
+    if (!plusApi?.android || !plusApi?.io) {
+      reject(new Error('当前环境不支持选择文件'))
+      return
+    }
+    const activity = plusApi.android.runtimeMainActivity()
+    const Intent = plusApi.android.importClass('android.content.Intent')
+    const OpenableColumns = plusApi.android.importClass('android.provider.OpenableColumns')
+    const intent = new Intent('android.intent.action.GET_CONTENT')
+    intent.setType('*/*')
+    intent.addCategory('android.intent.category.OPENABLE')
+    const requestCode = 0x5742
+    const previous = activity.onActivityResult
+    let settled = false
+    const finish = (callback: () => void) => {
+      if (settled) return
+      settled = true
+      activity.onActivityResult = previous
+      callback()
+    }
+    activity.onActivityResult = (code: number, resultCode: number, data: any) => {
+      if (code !== requestCode) {
+        if (typeof previous === 'function') previous.call(activity, code, resultCode, data)
+        return
+      }
+      if (resultCode !== -1 || !data) {
+        finish(() => reject(new Error('已取消选择')))
+        return
+      }
+      try {
+        const uri = data.getData()
+        const uriText = String(uri?.toString() ?? '')
+        const resolver = activity.getContentResolver()
+        let name = ''
+        let size = 0
+        let path = ''
+        const cursor = resolver.query(uri, null, null, null, null)
+        if (cursor) {
+          try {
+            if (cursor.moveToFirst()) {
+              const nameIndex = cursor.getColumnIndex(OpenableColumns.DISPLAY_NAME)
+              const sizeIndex = cursor.getColumnIndex(OpenableColumns.SIZE)
+              const dataIndex = cursor.getColumnIndex('_data')
+              if (nameIndex >= 0) name = String(cursor.getString(nameIndex) ?? '')
+              if (sizeIndex >= 0) size = Number(cursor.getLong(sizeIndex) ?? 0)
+              if (dataIndex >= 0) path = String(cursor.getString(dataIndex) ?? '')
+            }
+          } finally {
+            cursor.close()
+          }
+        }
+        if (path === '') path = pathFromContentUri(uriText)
+        if (path === '' && uriText !== '') {
+          try {
+            path = plusApi.io.convertLocalFileSystemURL(uriText)
+          } catch {
+            path = ''
+          }
+        }
+        if (!name) name = nameFromPath(path)
+        if (path === '' && uriText === '') {
+          finish(() => reject(new Error('无法访问所选文件')))
+          return
+        }
+        if (size > MAX_ATTACHMENT_BYTES) {
+          finish(() => reject(new Error('文件超过 20 MB 上限')))
+          return
+        }
+        finish(() => resolve({ name: name || 'attachment', size, path, uri: uriText }))
+      } catch (error) {
+        finish(() => reject(new Error(error instanceof Error ? error.message : '选择文件失败')))
+      }
+    }
+    activity.startActivityForResult(intent, requestCode)
+  })
+}
+
+export function chooseAttachment(): Promise<PickedAttachment> {
+  // #ifdef APP-PLUS
+  return pickAppFile()
+  // #endif
+  // #ifndef APP-PLUS
+  return pickH5File()
+  // #endif
+}
+
+export async function readAttachmentBase64(attachment: PickedAttachment): Promise<string> {
+  if (attachment.file) return readBrowserFile(attachment.file)
+  // #ifdef APP-PLUS
+  // SAF/文件管理器通常返回 content://。plus.io 在部分机型能直接解析，
+  // 解析不到时再退回 _data 映射出来的本地路径，避免只认 storage 路径。
+  const candidates = [attachment.uri, attachment.path].filter(
+    (item, index, list): item is string => Boolean(item) && list.indexOf(item) === index,
+  )
+  let lastError: unknown = new Error('无法访问文件')
+  for (const candidate of candidates) {
+    try {
+      return await readAppFile(candidate)
+    } catch (error) {
+      lastError = error
+    }
+  }
+  // 部分 Android 文件提供方不允许按路径二次打开，plus.io 也解析不了 content://。
+  // 此时把流复制到应用私有目录，再用 plus.io 读取，兼容 SAF 返回的云盘/文档提供方。
+  if (attachment.uri?.startsWith('content://')) {
+    let copied: { path: string; cleanup: () => void } | null = null
+    try {
+      copied = copyContentUriToLocal(attachment.uri, attachment.name)
+      return await readAppFile(copied.path)
+    } catch (error) {
+      lastError = error
+    } finally {
+      copied?.cleanup()
+    }
+  }
+  throw lastError instanceof Error ? lastError : new Error('读取文件失败')
+  // #endif
+  // #ifndef APP-PLUS
+  if (attachment.path.startsWith('blob:')) {
+    const response = await fetch(attachment.path)
+    return readBrowserFile(await response.blob())
+  }
+  throw new Error('无法读取文件内容')
+  // #endif
+}
+
+function readBrowserFile(file: Blob): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const reader = new FileReader()
+    reader.onerror = () => reject(new Error('读取文件失败'))
+    reader.onload = () => {
+      const result = String(reader.result ?? '')
+      const comma = result.indexOf(',')
+      resolve(comma >= 0 ? result.slice(comma + 1) : result)
+    }
+    reader.readAsDataURL(file)
+  })
+}
+
+/**
+ * Android SAF 的 content:// 流复制到应用私有目录。
+ * plus.io 只保证相对路径和 file:// 本地路径可读，部分文件提供方又不给 _data，
+ * 因此用原生 ContentResolver 拷一份临时文件，读完立即删除。
+ */
+function copyContentUriToLocal(uriText: string, name: string): { path: string; cleanup: () => void } {
+  const plusApi = (globalThis as { plus?: any }).plus
+  if (!plusApi?.android || !plusApi?.io) throw new Error('当前环境不支持读取文件')
+  const activity = plusApi.android.runtimeMainActivity()
+  const Uri = plusApi.android.importClass('android.net.Uri')
+  const File = plusApi.android.importClass('java.io.File')
+  const Files = plusApi.android.importClass('java.nio.file.Files')
+  const resolver = activity.getContentResolver()
+  const input = resolver.openInputStream(Uri.parse(uriText))
+  if (!input) throw new Error('无法打开所选文件')
+  const baseDir = String(plusApi.io.convertLocalFileSystemURL('_doc')).replace(/^file:\/\//, '')
+  const dir = new File(baseDir, 'attachments')
+  dir.mkdirs()
+  const safeName = name.replace(/[^\w.\-\u4e00-\u9fa5]+/g, '_') || 'attachment'
+  const target = new File(dir, `${Date.now()}-${safeName}`)
+  try {
+    Files.copy(input, target.toPath())
+  } finally {
+    input.close()
+  }
+  return {
+    path: plusApi.io.convertAbsoluteFileSystem(target.getAbsolutePath()),
+    cleanup: () => {
+      try {
+        target.delete()
+      } catch {
+        // 清理失败不影响已经读到的内容。
+      }
+    },
+  }
+}
+
+function readAppFile(path: string): Promise<string> {
+  return new Promise((resolve, reject) => {
+    const plusApi = (globalThis as { plus?: any }).plus
+    if (!plusApi?.io) {
+      reject(new Error('当前环境不支持读取文件'))
+      return
+    }
+    plusApi.io.resolveLocalFileSystemURL(
+      path,
+      (entry: any) => {
+        entry.file(
+          (file: any) => {
+            const reader = new plusApi.io.FileReader()
+            reader.onloadend = (event: { target?: { result?: string } }) => {
+              const result = String(event.target?.result ?? '')
+              const comma = result.indexOf(',')
+              if (comma < 0) reject(new Error('读取文件失败'))
+              else resolve(result.slice(comma + 1))
+            }
+            reader.onerror = () => reject(new Error('读取文件失败'))
+            reader.readAsDataURL(file)
+          },
+          () => reject(new Error('读取文件失败')),
+        )
+      },
+      () => reject(new Error('无法访问文件')),
+    )
+  })
+}
+
+function pathFromContentUri(uri: string): string {
+  if (uri === '') return ''
+  const decoded = decodeURIComponent(uri)
+  const marker = '/document/'
+  const index = decoded.indexOf(marker)
+  if (index < 0) return ''
+  const docId = decoded.slice(index + marker.length)
+  if (docId.startsWith('primary:')) return `/storage/emulated/0/${docId.slice('primary:'.length)}`
+  const colon = docId.indexOf(':')
+  if (colon > 0) return `/storage/${docId.slice(0, colon)}/${docId.slice(colon + 1)}`
+  return ''
+}
+
+function nameFromPath(path: string): string {
+  const clean = path.split('?')[0] ?? ''
+  const name = clean.slice(clean.lastIndexOf('/') + 1)
+  return name === '' ? 'attachment' : name
+}
+
+function pickErrorMessage(message?: string): string {
+  const text = message ?? '选择文件失败'
+  return text.toLowerCase().includes('cancel') ? '已取消选择' : text
+}

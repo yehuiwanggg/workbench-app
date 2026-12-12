@@ -1,0 +1,303 @@
+import { fetchLatestRelease, type AppRelease } from '@/api/releases'
+import { getServerUrl } from '@/services/token-store'
+import {
+  beginUpdateDownload,
+  finishUpdateDownload,
+  markUpdateInstalling,
+  markUpdatePreparing,
+  normalizeDownloadPercent,
+  setUpdateDownloadProgress,
+} from '@/stores/update-progress'
+
+export interface AppVersionInfo {
+  versionName: string
+  versionCode: number
+}
+
+const DEFAULT_VERSION_NAME = '0.1.0'
+const DEFAULT_VERSION_CODE = 100
+const CHECK_DELAY_MS = 1800
+const APK_CACHE_KEY = 'workbench.update.apk.v1'
+
+export interface CachedApk {
+  versionCode: number
+  versionName: string
+  filePath: string
+  fileSize: number
+  savedAt: number
+}
+
+let checking = false
+
+/** 同步版本信息用于「我的」页展示；真正的更新判断仍以原生版本号为准。 */
+export function getAppVersion(): AppVersionInfo {
+  try {
+    const info = uni.getAppBaseInfo()
+    const versionCode = Number.parseInt(info.appVersionCode || '', 10)
+    return {
+      versionName: info.appVersion || DEFAULT_VERSION_NAME,
+      versionCode: Number.isFinite(versionCode) && versionCode > 0 ? versionCode : DEFAULT_VERSION_CODE,
+    }
+  } catch {
+    return { versionName: DEFAULT_VERSION_NAME, versionCode: DEFAULT_VERSION_CODE }
+  }
+}
+
+export function isNativeApp(): boolean {
+  try {
+    return uni.getSystemInfoSync().uniPlatform === 'app'
+  } catch {
+    return false
+  }
+}
+
+export function shouldPromptUpdate(release: AppRelease, current: AppVersionInfo): boolean {
+  return release.versionCode > current.versionCode
+}
+
+export function isForceUpdate(release: AppRelease, current: AppVersionInfo): boolean {
+  return release.force || (release.minSupportedVersionCode !== null && current.versionCode < release.minSupportedVersionCode)
+}
+
+/** 已保存的安装包与远端发布记录是否完全匹配。 */
+export function canUseCachedApk(
+  cache: CachedApk | null,
+  release: AppRelease,
+  actualSize?: number | null,
+): boolean {
+  if (!cache || !cache.filePath) return false
+  if (cache.versionCode !== release.versionCode) return false
+  if (cache.fileSize <= 0) return false
+  if (release.fileSize !== null && cache.fileSize !== release.fileSize) return false
+  if (actualSize !== undefined && actualSize !== null && actualSize !== cache.fileSize) return false
+  return true
+}
+
+/** App 已经升到缓存对应版本后，旧安装包不再需要保留。 */
+export function shouldCleanCachedApk(cache: CachedApk | null, current: AppVersionInfo): boolean {
+  return cache !== null && cache.versionCode <= current.versionCode
+}
+
+function readCachedApk(): CachedApk | null {
+  try {
+    const value = uni.getStorageSync(APK_CACHE_KEY) as Partial<CachedApk> | null | undefined
+    if (!value || typeof value !== 'object') return null
+    if (typeof value.versionCode !== 'number' || typeof value.filePath !== 'string') return null
+    if (typeof value.fileSize !== 'number') return null
+    return {
+      versionCode: value.versionCode,
+      versionName: typeof value.versionName === 'string' ? value.versionName : '',
+      filePath: value.filePath,
+      fileSize: value.fileSize,
+      savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
+    }
+  } catch {
+    return null
+  }
+}
+
+function writeCachedApk(cache: CachedApk): void {
+  try {
+    uni.setStorageSync(APK_CACHE_KEY, cache)
+  } catch {
+    // 缓存不可用时只影响下次是否重新下载，不影响本次安装。
+  }
+}
+
+function clearCachedApk(): void {
+  const cache = readCachedApk()
+  if (cache?.filePath) {
+    uni.removeSavedFile({ filePath: cache.filePath, complete: () => undefined })
+  }
+  try {
+    uni.removeStorageSync(APK_CACHE_KEY)
+  } catch {
+    // 忽略本地存储清理失败。
+  }
+}
+
+/** 启动检查更新前调用：安装成功后的首次启动会清掉上一版安装包。 */
+export function cleanupUpdateCache(current: AppVersionInfo = getAppVersion()): void {
+  const cache = readCachedApk()
+  if (shouldCleanCachedApk(cache, current)) clearCachedApk()
+}
+
+function resolveCachedApk(release: AppRelease): Promise<string | null> {
+  return new Promise((resolve) => {
+    const cache = readCachedApk()
+    if (!cache || cache.versionCode !== release.versionCode) {
+      resolve(null)
+      return
+    }
+    uni.getSavedFileInfo({
+      filePath: cache.filePath,
+      success: (info) => {
+        if (canUseCachedApk(cache, release, info.size)) {
+          resolve(cache.filePath)
+          return
+        }
+        clearCachedApk()
+        resolve(null)
+      },
+      fail: () => {
+        clearCachedApk()
+        resolve(null)
+      },
+    })
+  })
+}
+
+function saveDownloadedApk(tempFilePath: string, release: AppRelease): Promise<string> {
+  return new Promise((resolve) => {
+    uni.saveFile({
+      tempFilePath,
+      success: (result) => {
+        writeCachedApk({
+          versionCode: release.versionCode,
+          versionName: release.versionName,
+          filePath: result.savedFilePath,
+          fileSize: release.fileSize ?? 0,
+          savedAt: Date.now(),
+        })
+        resolve(result.savedFilePath)
+      },
+      fail: () => resolve(tempFilePath),
+    })
+  })
+}
+
+function toast(title: string): void {
+  uni.showToast({ title, icon: 'none' })
+}
+
+function formatSize(bytes: number | null): string {
+  if (!bytes || bytes <= 0) return ''
+  return `${(bytes / 1024 / 1024).toFixed(1)} MB`
+}
+
+function normalizeDownloadUrl(url: string): string {
+  if (/^https?:\/\//i.test(url)) return url
+  return `${getServerUrl().replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`
+}
+
+function showInstallError(message: string): void {
+  uni.showModal({
+    title: '更新失败',
+    content: message,
+    showCancel: false,
+    confirmText: '知道了',
+  })
+}
+
+function installApk(filePath: string): void {
+  // 这里同样不用 uni.showLoading：它在 App 端是原生等待框，和下载覆盖层叠加会闪两次。
+  markUpdateInstalling()
+  plus.runtime.install(
+    filePath,
+    { force: false },
+    () => {
+      finishUpdateDownload()
+      plus.runtime.restart()
+    },
+    (error) => {
+      finishUpdateDownload()
+      showInstallError(error.message || '无法启动安装程序，请允许本应用安装未知来源应用后重试。')
+    },
+  )
+}
+
+async function downloadAndInstall(release: AppRelease): Promise<void> {
+  // #ifdef APP-PLUS
+  const cachedPath = await resolveCachedApk(release)
+  if (cachedPath) {
+    installApk(cachedPath)
+    return
+  }
+  clearCachedApk()
+  // 进度改用页面内覆盖层：uni.showLoading 每调一次都会先 close 再重建原生等待框，
+  // 按百分比反复调用就是等待框持续销毁重建，下载时看起来一直在闪。
+  beginUpdateDownload(release.versionName)
+  let lastPercent = -1
+  const task = uni.downloadFile({
+    url: normalizeDownloadUrl(release.downloadUrl),
+    success: async (result) => {
+      if (result.statusCode !== 200) {
+        finishUpdateDownload()
+        showInstallError('安装包下载失败，请稍后重试。')
+        return
+      }
+      markUpdatePreparing()
+      const filePath = await saveDownloadedApk(result.tempFilePath, release)
+      finishUpdateDownload()
+      installApk(filePath)
+    },
+    fail: () => {
+      finishUpdateDownload()
+      showInstallError('无法连接更新服务器，请检查手机网络后重试。')
+    },
+  })
+  task.onProgressUpdate((progress) => {
+    // 只在显示的百分比真正变化时写状态，避免每字节回调都触发一次渲染。
+    const percent = normalizeDownloadPercent(progress.progress)
+    if (percent === lastPercent) return
+    lastPercent = percent
+    setUpdateDownloadProgress(percent, progress.totalBytesWritten, progress.totalBytesExpectedToWrite)
+  })
+  // #endif
+}
+
+function promptUpdate(release: AppRelease, current: AppVersionInfo): void {
+  const force = isForceUpdate(release, current)
+  const lines = [
+    `新版本：${release.versionName}（${release.versionCode}）`,
+    `大小：${formatSize(release.fileSize) || '未知'}`,
+    ...release.changelog.slice(0, 6),
+  ]
+  if (force) lines.push('', '此版本为必要更新，完成后才能继续使用。')
+  uni.showModal({
+    title: '发现新版本',
+    content: lines.filter(Boolean).join('\n'),
+    showCancel: !force,
+    confirmText: '立即更新',
+    cancelText: '稍后',
+    success: (result) => {
+      if (result.confirm) void downloadAndInstall(release)
+    },
+  })
+}
+
+/**
+ * 检查更新。manual=false 时用于启动后的静默检查，网络失败不打扰用户。
+ */
+export async function checkForUpdate(options: { silent?: boolean; manual?: boolean } = {}): Promise<void> {
+  const manual = options.manual === true
+  if (!isNativeApp()) {
+    if (manual) toast('请在手机 App 内检查更新')
+    return
+  }
+  if (checking) return
+  checking = true
+  try {
+    const current = getAppVersion()
+    cleanupUpdateCache(current)
+    const release = await fetchLatestRelease('android')
+    if (!release || !shouldPromptUpdate(release, current)) {
+      if (manual) toast('已是最新版本')
+      return
+    }
+    promptUpdate(release, current)
+  } catch {
+    if (manual) toast('检查更新失败，请稍后重试')
+  } finally {
+    checking = false
+  }
+}
+
+/** 启动后延迟检查，避免和首屏登录、会话加载抢焦点。 */
+export function scheduleUpdateCheck(): void {
+  // #ifdef APP-PLUS
+  setTimeout(() => {
+    void checkForUpdate({ silent: true })
+  }, CHECK_DELAY_MS)
+  // #endif
+}

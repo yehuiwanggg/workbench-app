@@ -1,12 +1,15 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onShow } from '@dcloudio/uni-app'
+import { onShow, onUnload } from '@dcloudio/uni-app'
 import AppStatusBar from '@/components/AppStatusBar.vue'
+import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
 import { ApiError } from '@/api/http'
 import { detectDeviceName } from '@/services/device-identity'
+import { getAppVersion } from '@/services/app-update'
 import { signIn, signUp, useSession } from '@/stores/session'
 
 const session = useSession()
+const appVersion = getAppVersion()
 const mode = ref<'login' | 'register'>('login')
 const username = ref('')
 const password = ref('')
@@ -16,8 +19,55 @@ const error = ref('')
 
 const isRegister = computed(() => mode.value === 'register')
 
+const HOME_URL = '/pages/shell/index'
+let navigatingHome = false
+
+/**
+ * 登录成功后的统一入口。App 端在软键盘收起/页面事件尚未结束时直接 reLaunch
+ * 偶发被忽略，这里让当前事件先结束，再用 redirectTo 兜底，确保一定离开登录页。
+ */
+function openHome(): void {
+  if (navigatingHome) return
+  navigatingHome = true
+  setTimeout(() => {
+    let settled = false
+    const fallback = (): void => {
+      if (settled) return
+      settled = true
+      uni.redirectTo({
+        url: HOME_URL,
+        success: () => {
+          navigatingHome = false
+        },
+        fail: () => {
+          navigatingHome = false
+          busy.value = false
+          error.value = '登录成功，但首页打开失败，请重试'
+        },
+      })
+    }
+    uni.reLaunch({
+      url: HOME_URL,
+      success: () => {
+        // 页面销毁后模块仍在内存里，复位标记才能在退出登录后再次跳转。
+        settled = true
+        navigatingHome = false
+      },
+      fail: fallback,
+    })
+    // 少数 App 基座不回调 fail 也不真正销毁登录页，留一个短看门狗兜底。
+    setTimeout(() => {
+      if (!settled) fallback()
+    }, 600)
+  }, 80)
+}
+
 onShow(() => {
-  if (session.signedIn) uni.reLaunch({ url: '/pages/shell/index' })
+  if (session.signedIn) openHome()
+})
+
+onUnload(() => {
+  navigatingHome = false
 })
 
 function toggleMode(next: 'login' | 'register'): void {
@@ -65,11 +115,12 @@ async function submit(): Promise<void> {
     } else {
       await signIn(username.value, password.value, detectDeviceName())
     }
-    uni.reLaunch({ url: '/pages/shell/index' })
+    openHome()
   } catch (value) {
     showError(value)
   } finally {
-    busy.value = false
+    // 已经触发跳转时保持按钮忙碌态，避免 80ms 过渡窗口里被重复点击。
+    if (!navigatingHome) busy.value = false
   }
 }
 </script>
@@ -161,8 +212,9 @@ async function submit(): Promise<void> {
         </button>
       </view>
 
-      <text class="login-foot">Workbench for Mobile · 0.1.0</text>
+      <text class="login-foot">Workbench for Mobile · {{ appVersion.versionName }}</text>
     </view>
+    <AppUpdateProgress />
   </view>
 </template>
 
