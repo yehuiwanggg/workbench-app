@@ -7,7 +7,7 @@ import { ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
 
-const props = defineProps<{ items: QueueRow[]; running: boolean }>()
+const props = defineProps<{ items: QueueRow[]; running: boolean; busyIds: string[] }>()
 const emit = defineEmits<{
   (event: 'edit', item: QueueRow, text: string): void
   (event: 'remove', item: QueueRow): void
@@ -30,6 +30,10 @@ function textOf(item: QueueRow): string {
     }
   }
   return parts.join(' ') || '排队消息'
+}
+
+function busy(item: QueueRow): boolean {
+  return props.busyIds.includes(item.id)
 }
 
 function openEdit(item: QueueRow): void {
@@ -55,13 +59,13 @@ function saveEdit(item: QueueRow): void {
     <view v-for="item in items" :key="item.id" class="cw-queue-row">
       <text class="cw-queue-text">{{ textOf(item) }}</text>
       <view class="cw-queue-actions">
-        <view class="cw-queue-action" role="button" aria-label="编辑" @tap="openEdit(item)">
+        <view class="cw-queue-action" :class="{ 'is-busy': busy(item) }" role="button" aria-label="编辑" @tap="openEdit(item)">
           <AppIcon name="edit" :size="14" :stroke-width="1.8" tone="muted" />
         </view>
-        <view class="cw-queue-action" role="button" aria-label="删除" @tap="emit('remove', item)">
+        <view class="cw-queue-action" :class="{ 'is-busy': busy(item) }" role="button" aria-label="删除" @tap="emit('remove', item)">
           <AppIcon name="trash" :size="14" :stroke-width="1.8" tone="muted" />
         </view>
-        <view v-if="running" class="cw-queue-action" role="button" aria-label="立即插队" @tap="emit('steer', item)">
+        <view v-if="running" class="cw-queue-action" :class="{ 'is-busy': busy(item) }" role="button" aria-label="立即插队" @tap="emit('steer', item)">
           <AppIcon name="arrow-up" :size="14" :stroke-width="2" tone="primary" />
         </view>
       </view>

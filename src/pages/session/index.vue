@@ -725,27 +725,55 @@ watch(running, (value) => {
   if (value) startTodoPolling()
 })
 
+// 每条排队消息操作期间的忙标记：按钮立即置灰并拦住重复点击，避免「没反应→多点几次」。
+const queueBusy = ref<string[]>([])
+
+function queueItemBusy(id: string): boolean {
+  return queueBusy.value.includes(id)
+}
+
+function setQueueBusy(id: string, busy: boolean): void {
+  if (busy) {
+    if (!queueBusy.value.includes(id)) queueBusy.value = [...queueBusy.value, id]
+    return
+  }
+  queueBusy.value = queueBusy.value.filter((value) => value !== id)
+}
+
 async function editQueueItem(item: QueueRow, text: string): Promise<void> {
+  if (queueItemBusy(item.id)) return
+  setQueueBusy(item.id, true)
   try {
     await updateGatewayQueueItem(sessionId.value, item.id, { action: 'edit', text })
+    toast('已修改')
     await refreshQueue()
   } catch (cause) {
     toast(errorText(cause, '修改排队消息失败'))
+  } finally {
+    setQueueBusy(item.id, false)
   }
 }
 
 async function removeQueueItem(item: QueueRow): Promise<void> {
+  if (queueItemBusy(item.id)) return
+  setQueueBusy(item.id, true)
   try {
     await updateGatewayQueueItem(sessionId.value, item.id, { action: 'remove' })
+    toast('已删除')
     await refreshQueue()
   } catch (cause) {
     toast(errorText(cause, '删除排队消息失败'))
+  } finally {
+    setQueueBusy(item.id, false)
   }
 }
 
 async function steerQueueItem(item: QueueRow): Promise<void> {
+  if (queueItemBusy(item.id)) return
+  setQueueBusy(item.id, true)
   try {
     await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
+    toast('已插队')
     await refreshQueue()
     if (stickToBottom.value) void pinToBottom()
   } catch (cause) {
@@ -754,6 +782,8 @@ async function steerQueueItem(item: QueueRow): Promise<void> {
       ? '当前任务已结束，排队消息会按顺序执行'
       : errorText(cause, '插队失败')
     toast(message)
+  } finally {
+    setQueueBusy(item.id, false)
   }
 }
 
@@ -1479,6 +1509,8 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     toast('工作台离线，暂时不能发送')
     return
   }
+  // 当前轮还在跑时，这条消息会进 DSH 队列；先记下来，受理后立刻给排队反馈。
+  const queueing = running.value
   sending.value = true
   const files = attachments.slice(0, MAX_ATTACHMENTS)
   const displayText = [text, ...files.map((file) => `[文件] ${file.name}`)]
@@ -1496,8 +1528,15 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     await promptGatewaySession(sessionId.value, text, receipts)
     running.value = true
-    // 运行中再发会进队列：提示已被接受后立刻拉一次 queue，排队行不用等下一个 2.5 秒轮询。
-    void refreshQueue()
+    // 运行中再发会进队列：受理后立刻提示并连拉两次 queue（第二次兜住 DSH 入队稍晚的情况），
+    // 排队行不用等下一个 2.5 秒轮询。
+    if (queueing) {
+      toast('已加入排队')
+      void refreshQueue()
+      setTimeout(() => void refreshQueue(), 400)
+    } else {
+      void refreshQueue()
+    }
     // 立刻刷一次拿到服务端排队/开始事件，比等下一轮轮询更跟手。
     await new Promise((resolve) => setTimeout(resolve, 180))
     await refresh(true)
@@ -1725,6 +1764,7 @@ function more(): void {
       v-if="queue.length > 0"
       :items="queue"
       :running="running || sending"
+      :busy-ids="queueBusy"
       @edit="editQueueItem"
       @remove="removeQueueItem"
       @steer="steerQueueItem"
