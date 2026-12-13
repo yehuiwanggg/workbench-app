@@ -24,6 +24,7 @@ import {
   type RunStepView,
 } from '@/components/chat/turn-model'
 import {
+  archiveGatewaySession,
   answerGatewayAttention,
   createGatewaySession,
   decideGatewayAttention,
@@ -39,6 +40,7 @@ import {
   listGatewaySubagents,
   promptGatewaySession,
   readGatewayTimeline,
+  renameGatewaySession,
   stopGatewaySession,
   selectGatewaySessionModel,
   setGatewayMode,
@@ -1913,13 +1915,82 @@ function openDevice(): void {
 }
 
 function more(): void {
+  // 子智能体会话是只读的，不能重命名/归档，只留返回列表。
+  const items = readOnly.value
+    ? ['回到会话列表']
+    : ['重命名会话', '归档会话', '刷新会话', '回到会话列表']
   uni.showActionSheet({
-    itemList: ['刷新会话', '回到会话列表'],
+    itemList: items,
     success: (res) => {
-      if (res.tapIndex === 0) void refresh(true)
-      if (res.tapIndex === 1) back()
+      if (readOnly.value) {
+        if (res.tapIndex === 0) back()
+        return
+      }
+      if (res.tapIndex === 0) renameCurrentSession()
+      if (res.tapIndex === 1) archiveCurrentSession()
+      if (res.tapIndex === 2) void refresh(true)
+      if (res.tapIndex === 3) back()
     },
   })
+}
+
+/** 重命名会话：草稿还没有会话 id，等第一条消息发出去再改。 */
+function renameCurrentSession(): void {
+  if (draftMode.value || sessionId.value === '') {
+    toast('发送第一条消息后才能重命名')
+    return
+  }
+  uni.showModal({
+    title: '重命名会话',
+    editable: true,
+    content: title.value === '会话' ? '' : title.value,
+    placeholderText: '输入会话标题',
+    success: (result) => {
+      if (!result.confirm) return
+      const text = (result.content || '').trim()
+      if (text === '') {
+        toast('标题不能为空')
+        return
+      }
+      void applySessionTitle(text)
+    },
+  })
+}
+
+async function applySessionTitle(text: string): Promise<void> {
+  try {
+    const result = await renameGatewaySession(sessionId.value, text)
+    title.value = result.title
+    toast('已重命名')
+  } catch (cause) {
+    toast(errorText(cause, '重命名失败'))
+  }
+}
+
+/** 归档会话：和 DSH 桌面端一致，归档后从列表隐藏，聊天记录仍保留。 */
+function archiveCurrentSession(): void {
+  if (draftMode.value) {
+    back()
+    return
+  }
+  uni.showModal({
+    title: '归档会话？',
+    content: '归档后从会话列表隐藏，聊天记录仍保留在桌面端。',
+    confirmText: '归档',
+    success: (result) => {
+      if (result.confirm) void applyArchiveSession()
+    },
+  })
+}
+
+async function applyArchiveSession(): Promise<void> {
+  try {
+    await archiveGatewaySession(sessionId.value)
+    toast('已归档')
+    setTimeout(back, 400)
+  } catch (cause) {
+    toast(errorText(cause, '归档失败'))
+  }
 }
 </script>
 

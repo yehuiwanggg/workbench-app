@@ -287,6 +287,18 @@ export function archiveGatewaySession(sessionId: string): Promise<{ ok: boolean;
   })
 }
 
+/** 重命名会话：DSH 会把自定义标题钉住，不再被自动标题覆盖。 */
+export function renameGatewaySession(
+  sessionId: string,
+  title: string,
+): Promise<{ ok: boolean; sessionId: string; title: string; seq: number }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/rename`,
+    method: 'POST',
+    body: { title },
+  })
+}
+
 export async function getGatewaySessionState(
   sessionId: string,
   timeoutMs?: number,
