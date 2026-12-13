@@ -109,8 +109,8 @@ function saveEdit(item: QueueRow): void {
   min-height: 52rpx;
   padding: 8rpx 8rpx 8rpx 20rpx;
   border-radius: 14rpx;
-  border: 1rpx solid #e3e9f4;
-  background: #f8faff;
+  border: 1rpx solid #dde6f4;
+  background: #eef3fb;
 }
 
 .cw-queue-text {
