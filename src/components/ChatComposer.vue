@@ -373,32 +373,26 @@ defineExpose({ restoreInput })
 <style scoped lang="scss">
 .cw-composer-seat {
   flex: none;
-  padding: 10rpx 24rpx calc(14rpx + env(safe-area-inset-bottom));
-  background: rgba(255, 255, 255, 0.94);
+  /* 输入区就是底部整条白底，内容宽度铺满屏幕，避免外面再套一层不同色的背景。 */
+  padding: 8rpx 0 calc(10rpx + env(safe-area-inset-bottom));
+  background: var(--surface);
   border-top: 1rpx solid var(--line);
-  backdrop-filter: blur(20px);
 }
 
 .cw-input-card {
   display: flex;
   flex-direction: column;
   gap: 4rpx;
-  padding: 14rpx 12rpx 10rpx 24rpx;
-  border: 1rpx solid var(--line);
-  border-radius: 32rpx;
-  background: var(--surface);
-  box-shadow: 0 10rpx 30rpx rgba(15, 23, 42, 0.06);
-  transition: border-color 160ms ease, box-shadow 160ms ease;
-}
-
-/* 输入聚焦时给一圈淡蓝光，和网页端输入框的聚焦反馈一致。 */
-.cw-input-card:focus-within {
-  border-color: rgba(22, 119, 255, 0.45);
-  box-shadow: 0 0 0 4rpx rgba(22, 119, 255, 0.08);
+  width: 100%;
+  padding: 12rpx 24rpx 8rpx;
+  border: 0;
+  border-radius: 0;
+  background: transparent;
+  box-shadow: none;
 }
 
 .cw-input-card.is-offline {
-  background: var(--surface-2);
+  background: transparent;
   box-shadow: none;
 }
 
