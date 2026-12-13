@@ -23,6 +23,7 @@
   },
   "devDependencies": {
     "@dcloudio/types": "^3.4.8",
+    "@dcloudio/uni-app-harmony": "^3.0.0-5030920261208002",
     "@dcloudio/uni-app-vue": "3.0.0-5030920261208002",
     "@dcloudio/uni-cli-shared": "3.0.0-5030920261208002",
     "@dcloudio/vite-plugin-uni": "3.0.0-5030920261208002",
