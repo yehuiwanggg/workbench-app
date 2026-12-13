@@ -119,6 +119,9 @@ const changesLoading = new Set<number>()
 const previewSrc = ref('')
 // 草稿会话：还没落库，第一条消息发出时才创建。
 const draftMode = ref(false)
+// 草稿会话里先把模型/权限记在本地，创建会话后再写回 DSH；否则会打到不存在的会话路由。
+const draftModel = ref<{ provider: string; model: string; reasoningEffort?: string } | null>(null)
+const draftPermission = ref<string | null>(null)
 const cursor = ref<number | null>(null)
 const running = ref(false)
 const loading = ref(true)
@@ -1450,6 +1453,13 @@ async function applyModelSelection(provider: string, model: string, reasoningEff
   pendingModel.value = null
   reasoningOptions.value = []
   reasoningCurrent.value = ''
+  // 草稿会话还没落库：只记本地，等创建会话后再写回，避免 /sessions//model 404。
+  if (draftMode.value) {
+    draftModel.value = { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
+    currentModel.value = { provider, model, ...(reasoningEffort ? { reasoningEffort } : {}) }
+    refreshModelLabel()
+    return
+  }
   try {
     const result = await selectGatewaySessionModel(sessionId.value, {
       provider,
@@ -1489,6 +1499,12 @@ async function applyPermission(value: string): Promise<void> {
       })
     })
     if (!confirmed) return
+  }
+  // 草稿会话只记本地，创建后再写回。
+  if (draftMode.value) {
+    draftPermission.value = value
+    permissionCurrent.value = value
+    return
   }
   try {
     const result = await setGatewaySessionPermission(sessionId.value, value)
@@ -1674,6 +1690,25 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       if (id === '') throw new Error('工作台没有返回会话 id')
       sessionId.value = id
       draftMode.value = false
+      // 把草稿里预选的模型/权限写回新会话；失败不阻塞第一条消息。
+      if (draftModel.value) {
+        const selection = draftModel.value
+        draftModel.value = null
+        try {
+          await selectGatewaySessionModel(id, selection)
+        } catch {
+          // 新会话没写回成功时保持默认模型。
+        }
+      }
+      if (draftPermission.value) {
+        const preset = draftPermission.value
+        draftPermission.value = null
+        try {
+          await setGatewaySessionPermission(id, preset)
+        } catch {
+          // 权限写回失败时保持默认权限。
+        }
+      }
       // 会话刚创建：接上实时流和底部任务/排队轮询，行为与正常打开会话一致。
       loaded = true
       startFollowing()
