@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref, watch } from 'vue'
+import { computed, ref } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
@@ -16,8 +16,8 @@ import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import SessionTimeline from '@/components/session/SessionTimeline.vue'
 import { useSessionAttention } from './useSessionAttention'
 import { useSessionFollow } from './useSessionFollow'
+import { useSessionQueue } from './useSessionQueue'
 import { useSessionMenus } from './useSessionMenus'
-import type { QueueRow } from '@/components/chat/queue-types'
 import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import {
@@ -34,18 +34,15 @@ import {
   getGatewaySessionState,
   listGatewayModels,
   listGatewaySessions,
-  listGatewayTodos,
   promptGatewaySession,
   readGatewayTimeline,
   stopGatewaySession,
   selectGatewaySessionModel,
   setGatewayMode,
   setGatewaySessionPermission,
-  updateGatewayQueueItem,
   uploadGatewayAttachment,
   type GatewayModelOption,
   type GatewayPromptAttachment,
-  type GatewayTodo,
   type GatewayImageRef,
   type GatewayChangesSummary,
   type GatewayTimelineItem,
@@ -228,6 +225,26 @@ const { startPolling, stopPolling, startFollowing, stopFollowing } = useSessionF
     relayPolling = false
     clearLiveMessage()
   },
+})
+// 待办/排队消息轮询与操作。
+const {
+  todos,
+  queue,
+  queueBusy,
+  refreshQueue,
+  startTodoPolling,
+  stopTodoPolling,
+  queueItemBusy,
+  editQueueItem,
+  removeQueueItem,
+  steerQueueItem,
+} = useSessionQueue({
+  sessionId,
+  running,
+  sending,
+  toast: (text) => toast(text),
+  refreshSubagents: () => refreshSubagents(),
+  scrollToBottom: () => void pinToBottom(),
 })
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
@@ -682,139 +699,6 @@ async function refresh(force = false): Promise<void> {
     // 轮询失败保持上一帧内容，不打断阅读。
   } finally {
     polling = false
-  }
-}
-
-// 待办/排队轮询：只在会话运行、有排队或有待办时继续，空闲时完全停表。
-let todoPolling = false
-let queuePolling = false
-let todoStopped = false
-let todoTimer: ReturnType<typeof setTimeout> | null = null
-const todos = ref<GatewayTodo[]>([])
-const queue = ref<QueueRow[]>([])
-
-async function refreshTodos(): Promise<void> {
-  if (todoPolling || sessionId.value === '') return
-  todoPolling = true
-  try {
-    todos.value = await listGatewayTodos(sessionId.value, 8_000)
-  } catch {
-    // 任务接口失败不影响聊天，下一轮再试。
-  } finally {
-    todoPolling = false
-  }
-}
-
-async function refreshQueue(): Promise<void> {
-  if (queuePolling || sessionId.value === '') return
-  queuePolling = true
-  try {
-    const state = await getGatewaySessionState(sessionId.value, 8_000)
-    if (Array.isArray(state.queue)) {
-      queue.value = state.queue
-        .filter((item) => item && typeof item.id === 'string' && item.id !== '')
-        .map((item) => ({
-          id: String(item.id),
-          placement: String(item.placement ?? 'queued'),
-          content: Array.isArray(item.content) ? item.content : [],
-        }))
-    }
-  } catch {
-    // 队列接口失败不影响聊天，下一轮再试。
-  } finally {
-    queuePolling = false
-  }
-}
-
-function scheduleTodoPolling(delay = 2_500): void {
-  if (todoStopped || todoTimer !== null) return
-  todoTimer = setTimeout(async () => {
-    todoTimer = null
-    if (todoStopped) return
-    await Promise.all([refreshTodos(), refreshQueue()])
-    if (running.value) void refreshSubagents()
-    if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0) scheduleTodoPolling()
-  }, delay)
-}
-
-function startTodoPolling(): void {
-  todoStopped = false
-  void refreshTodos()
-  void refreshQueue()
-  scheduleTodoPolling()
-}
-
-function stopTodoPolling(): void {
-  todoStopped = true
-  if (todoTimer !== null) {
-    clearTimeout(todoTimer)
-    todoTimer = null
-  }
-}
-
-watch(running, (value) => {
-  if (value) startTodoPolling()
-})
-
-// 每条排队消息操作期间的忙标记：按钮立即置灰并拦住重复点击，避免「没反应→多点几次」。
-const queueBusy = ref<string[]>([])
-
-function queueItemBusy(id: string): boolean {
-  return queueBusy.value.includes(id)
-}
-
-function setQueueBusy(id: string, busy: boolean): void {
-  if (busy) {
-    if (!queueBusy.value.includes(id)) queueBusy.value = [...queueBusy.value, id]
-    return
-  }
-  queueBusy.value = queueBusy.value.filter((value) => value !== id)
-}
-
-async function editQueueItem(item: QueueRow, text: string): Promise<void> {
-  if (queueItemBusy(item.id)) return
-  setQueueBusy(item.id, true)
-  try {
-    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'edit', text })
-    toast('已修改')
-    await refreshQueue()
-  } catch (cause) {
-    toast(errorText(cause, '修改排队消息失败'))
-  } finally {
-    setQueueBusy(item.id, false)
-  }
-}
-
-async function removeQueueItem(item: QueueRow): Promise<void> {
-  if (queueItemBusy(item.id)) return
-  setQueueBusy(item.id, true)
-  try {
-    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'remove' })
-    toast('已删除')
-    await refreshQueue()
-  } catch (cause) {
-    toast(errorText(cause, '删除排队消息失败'))
-  } finally {
-    setQueueBusy(item.id, false)
-  }
-}
-
-async function steerQueueItem(item: QueueRow): Promise<void> {
-  if (queueItemBusy(item.id)) return
-  setQueueBusy(item.id, true)
-  try {
-    await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
-    toast('已插队')
-    await refreshQueue()
-    void pinToBottom()
-  } catch (cause) {
-    // 当前轮已经结束（或刚好结束）时 DSH 会拒绝 steer；排队消息本来就会按顺序执行，不用报成错误。
-    const message = cause instanceof GatewayError && /steer/i.test(cause.message)
-      ? '当前任务已结束，排队消息会按顺序执行'
-      : errorText(cause, '插队失败')
-    toast(message)
-  } finally {
-    setQueueBusy(item.id, false)
   }
 }
 

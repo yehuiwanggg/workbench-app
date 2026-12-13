@@ -1,0 +1,171 @@
+import { ref, watch, type Ref } from 'vue'
+import {
+  getGatewaySessionState,
+  listGatewayTodos,
+  updateGatewayQueueItem,
+  GatewayError,
+  type GatewayTodo,
+} from '@/api/gateway'
+import type { QueueRow } from '@/components/chat/queue-types'
+import { errorText } from '@/services/workbench-connection'
+
+interface SessionQueueOptions {
+  sessionId: Ref<string>
+  running: Ref<boolean>
+  sending: Ref<boolean>
+  toast: (title: string) => void
+  refreshSubagents: () => Promise<void>
+  scrollToBottom: () => void
+}
+
+/**
+ * 待办与排队消息：只在运行、有排队或有待办时继续轮询，空闲时完全停表。
+ * 队列操作失败时保住输入，由页面提示用户。
+ */
+export function useSessionQueue(options: SessionQueueOptions) {
+  const { sessionId, running, sending } = options
+  const todos = ref<GatewayTodo[]>([])
+  const queue = ref<QueueRow[]>([])
+  // 每条排队消息操作期间的忙标记：按钮立即置灰并拦住重复点击，避免「没反应→多点几次」。
+  const queueBusy = ref<string[]>([])
+  let todoPolling = false
+  let queuePolling = false
+  let todoStopped = false
+  let todoTimer: ReturnType<typeof setTimeout> | null = null
+
+  async function refreshTodos(): Promise<void> {
+    if (todoPolling || sessionId.value === '') return
+    todoPolling = true
+    try {
+      todos.value = await listGatewayTodos(sessionId.value, 8_000)
+    } catch {
+      // 任务接口失败不影响聊天，下一轮再试。
+    } finally {
+      todoPolling = false
+    }
+  }
+
+  async function refreshQueue(): Promise<void> {
+    if (queuePolling || sessionId.value === '') return
+    queuePolling = true
+    try {
+      const state = await getGatewaySessionState(sessionId.value, 8_000)
+      if (Array.isArray(state.queue)) {
+        queue.value = state.queue
+          .filter((item) => item && typeof item.id === 'string' && item.id !== '')
+          .map((item) => ({
+            id: String(item.id),
+            placement: String(item.placement ?? 'queued'),
+            content: Array.isArray(item.content) ? item.content : [],
+          }))
+      }
+    } catch {
+      // 队列接口失败不影响聊天，下一轮再试。
+    } finally {
+      queuePolling = false
+    }
+  }
+
+  function scheduleTodoPolling(delay = 2_500): void {
+    if (todoStopped || todoTimer !== null) return
+    todoTimer = setTimeout(async () => {
+      todoTimer = null
+      if (todoStopped) return
+      await Promise.all([refreshTodos(), refreshQueue()])
+      if (running.value) void options.refreshSubagents()
+      if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0) scheduleTodoPolling()
+    }, delay)
+  }
+
+  function startTodoPolling(): void {
+    todoStopped = false
+    void refreshTodos()
+    void refreshQueue()
+    scheduleTodoPolling()
+  }
+
+  function stopTodoPolling(): void {
+    todoStopped = true
+    if (todoTimer !== null) {
+      clearTimeout(todoTimer)
+      todoTimer = null
+    }
+  }
+
+  watch(running, (value) => {
+    if (value) startTodoPolling()
+  })
+
+  function queueItemBusy(id: string): boolean {
+    return queueBusy.value.includes(id)
+  }
+
+  function setQueueBusy(id: string, busy: boolean): void {
+    if (busy) {
+      if (!queueBusy.value.includes(id)) queueBusy.value = [...queueBusy.value, id]
+      return
+    }
+    queueBusy.value = queueBusy.value.filter((value) => value !== id)
+  }
+
+  async function editQueueItem(item: QueueRow, text: string): Promise<void> {
+    if (queueItemBusy(item.id)) return
+    setQueueBusy(item.id, true)
+    try {
+      await updateGatewayQueueItem(sessionId.value, item.id, { action: 'edit', text })
+      options.toast('已修改')
+      await refreshQueue()
+    } catch (cause) {
+      options.toast(errorText(cause, '修改排队消息失败'))
+    } finally {
+      setQueueBusy(item.id, false)
+    }
+  }
+
+  async function removeQueueItem(item: QueueRow): Promise<void> {
+    if (queueItemBusy(item.id)) return
+    setQueueBusy(item.id, true)
+    try {
+      await updateGatewayQueueItem(sessionId.value, item.id, { action: 'remove' })
+      options.toast('已删除')
+      await refreshQueue()
+    } catch (cause) {
+      options.toast(errorText(cause, '删除排队消息失败'))
+    } finally {
+      setQueueBusy(item.id, false)
+    }
+  }
+
+  async function steerQueueItem(item: QueueRow): Promise<void> {
+    if (queueItemBusy(item.id)) return
+    setQueueBusy(item.id, true)
+    try {
+      await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
+      options.toast('已插队')
+      await refreshQueue()
+      options.scrollToBottom()
+    } catch (cause) {
+      // 当前轮已经结束（或刚好结束）时 DSH 会拒绝 steer；排队消息本来就会按顺序执行，不用报成错误。
+      const message = cause instanceof GatewayError && /steer/i.test(cause.message)
+        ? '当前任务已结束，排队消息会按顺序执行'
+        : errorText(cause, '插队失败')
+      options.toast(message)
+    } finally {
+      setQueueBusy(item.id, false)
+    }
+  }
+
+  return {
+    todos,
+    queue,
+    queueBusy,
+    refreshTodos,
+    refreshQueue,
+    startTodoPolling,
+    stopTodoPolling,
+    queueItemBusy,
+    editQueueItem,
+    removeQueueItem,
+    steerQueueItem,
+  }
+}
