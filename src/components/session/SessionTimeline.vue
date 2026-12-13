@@ -254,7 +254,11 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
           </view>
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
-        <view v-else-if="item.role === 'assistant'" :id="messageElementId(item.key)" class="cw-assistant">
+        <view
+          v-else-if="item.role === 'assistant' && (item.text || (item.imageRefs && item.imageRefs.length))"
+          :id="messageElementId(item.key)"
+          class="cw-assistant"
+        >
           <view v-if="item.text" class="cw-assistant-bubble">
             <ChatMarkdown :text="item.text" />
           </view>

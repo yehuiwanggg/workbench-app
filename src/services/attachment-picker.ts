@@ -122,12 +122,26 @@ function pickH5Files(): Promise<PickedAttachment[]> {
             reject(new Error(`「${name || '文件'}」超过 20 MB 上限`))
             return
           }
-          if (item.file || path !== '') files.push({ name: name || 'attachment', size, path, file: item.file })
+          // 浏览器会给出 File.type；没有时按扩展名推断，否则图片会被当成普通文件上传。
+          const declared = (item.file?.type ?? '').toLowerCase()
+          const mediaType = declared.startsWith('image/') ? declared : imageMediaTypeOf(name || path)
+          const kind = mediaType.startsWith('image/') ? 'image' as const : 'file' as const
+          if (item.file || path !== '') {
+            files.push({ name: name || 'attachment', size, path, file: item.file, mediaType, kind })
+          }
         }
         // 个别浏览器只回 tempFilePaths，没有 tempFiles。
         if (files.length === 0) {
           for (const path of result.tempFilePaths ?? []) {
-            if (path !== '') files.push({ name: nameFromPath(path), size: 0, path })
+            if (path === '') continue
+            const mediaType = imageMediaTypeOf(path)
+            files.push({
+              name: nameFromPath(path),
+              size: 0,
+              path,
+              mediaType,
+              kind: mediaType.startsWith('image/') ? 'image' : 'file',
+            })
           }
         }
         if (files.length === 0) reject(new Error('没有拿到文件'))
