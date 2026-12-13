@@ -25,6 +25,11 @@ const emit = defineEmits<{
   (event: 'close'): void
 }>()
 
+/** 最新创建的排最上面；列表里正在运行的还会有呼吸动画。 */
+const orderedItems = computed(() =>
+  [...props.items].sort((left, right) => (Number(right.createdAt) || 0) - (Number(left.createdAt) || 0)),
+)
+
 function titleOf(child: GatewaySubagent): string {
   return child.label || child.name || '子智能体'
 }
@@ -62,9 +67,10 @@ function durationOf(child: GatewaySubagent): string {
       </view>
       <scroll-view scroll-y class="cw-sub-list" :style="listStyle">
         <view
-          v-for="child in items"
+          v-for="child in orderedItems"
           :key="child.id"
           class="cw-sub-row"
+          :class="{ 'is-running': child.status === 'running' }"
           role="button"
           @tap="emit('select', child)"
         >
@@ -151,6 +157,34 @@ function durationOf(child: GatewaySubagent): string {
 .cw-sub-dot.is-running {
   background: #0b63f0;
   box-shadow: 0 0 0 4rpx rgba(11, 99, 240, 0.16);
+  animation: cw-sub-dot-pulse 1.4s ease-in-out infinite;
+}
+
+@keyframes cw-sub-dot-pulse {
+  0%,
+  100% {
+    transform: scale(1);
+    box-shadow: 0 0 0 4rpx rgba(11, 99, 240, 0.16);
+  }
+  50% {
+    transform: scale(1.35);
+    box-shadow: 0 0 0 8rpx rgba(11, 99, 240, 0.06);
+  }
+}
+
+.cw-sub-row.is-running .cw-sub-meta {
+  color: #0b63f0;
+  animation: cw-sub-meta-breath 1.6s ease-in-out infinite;
+}
+
+@keyframes cw-sub-meta-breath {
+  0%,
+  100% {
+    opacity: 0.62;
+  }
+  50% {
+    opacity: 1;
+  }
 }
 
 .cw-sub-dot.is-completed {

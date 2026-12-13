@@ -33,6 +33,7 @@ const emit = defineEmits<{
     <view
       v-if="(subagentTotal ?? 0) > 0"
       class="cw-agent"
+      :class="{ 'is-running': (subagentRunning ?? 0) > 0 }"
       role="button"
       aria-label="子智能体"
       @tap="emit('subagents')"
@@ -143,6 +144,36 @@ const emit = defineEmits<{
   align-items: center;
   justify-content: center;
   flex: none;
+}
+
+/* 有子智能体在跑：图标外圈呼吸扩散，折叠状态下也能看出后台还在执行。 */
+.cw-agent.is-running::before {
+  content: '';
+  position: absolute;
+  left: 50%;
+  top: 50%;
+  width: 56rpx;
+  height: 56rpx;
+  margin: -28rpx 0 0 -28rpx;
+  border-radius: 50%;
+  border: 2rpx solid rgba(11, 99, 240, 0.42);
+  animation: cw-agent-ring 1.6s ease-out infinite;
+  pointer-events: none;
+}
+
+@keyframes cw-agent-ring {
+  0% {
+    transform: scale(0.72);
+    opacity: 0.9;
+  }
+  70% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
+  100% {
+    transform: scale(1.2);
+    opacity: 0;
+  }
 }
 
 .cw-agent-badge {
