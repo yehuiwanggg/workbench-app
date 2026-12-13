@@ -357,6 +357,7 @@ let copyStart: { x: number; y: number; text: string } | null = null
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
 let hasHidden = false
 let keyboardHandler: ((result: { height: number }) => void) | null = null
+let resizeHandler: (() => void) | null = null
 
 onLoad((query) => {
   const raw = query as Record<string, string | undefined> | undefined
@@ -391,10 +392,11 @@ onLoad((query) => {
   }
   if (typeof uni.onWindowResize === 'function') {
     // 自由窗口拖拽/分屏会实时改变可视高度：根容器跟着重算，弹层也重新量。
-    uni.onWindowResize(() => {
+    resizeHandler = () => {
       syncScreenHeight()
       measureQuestionCard()
-    })
+    }
+    uni.onWindowResize(resizeHandler)
   }
   syncScreenHeight()
   void load()
@@ -450,7 +452,8 @@ onUnload(() => {
     keyboardHandler = null
   }
   if (typeof uni.offWindowResize === 'function') {
-    uni.offWindowResize(measureQuestionCard)
+    if (resizeHandler !== null) uni.offWindowResize(resizeHandler)
+    resizeHandler = null
   }
   void setGatewayMode('passthrough').catch(() => {
     // 应用被系统回收时请求可能发不出去，下次进入会重新设置。
