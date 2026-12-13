@@ -68,6 +68,7 @@ import {
 import { currentBinding, isRelayGateway } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
+import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import {
@@ -140,7 +141,10 @@ const title = ref('会话')
 const subtitle = ref('本机工作台')
 const messages = ref<ChatItem[]>([])
 // 图片按 attachmentId 缓存成 data URL，重复进会话不重复下载。
-const imageData = ref<Record<string, string>>({})
+// 会话内图片 data URI 缓存：长会话/多图不能无限涨内存，超过上限按最久未使用淘汰。
+const IMAGE_CACHE_LIMIT = 60
+const imageCache = ref<BoundedCache<string>>(emptyBoundedCache())
+const imageData = computed(() => imageCache.value.values)
 const imageLoading = new Set<string>()
 // 每轮文件改动摘要按事件 seq 缓存。
 const changesSummary = ref<Record<number, GatewayChangesSummary>>({})
@@ -441,6 +445,8 @@ onHide(() => {
 })
 
 onUnload(() => {
+  // 离开会话后图片 data URI 没有复用价值，主动释放。
+  imageCache.value = emptyBoundedCache()
   stopPolling()
   stopAttentionPolling()
   stopFollowing()
@@ -675,7 +681,12 @@ async function hydrateImages(items: GatewayTimelineItem[]): Promise<void> {
     try {
       const result = await getGatewayImage(sessionId.value, id)
       if (result.data) {
-        imageData.value = { ...imageData.value, [id]: `data:${result.mediaType || ref.mediaType};base64,${result.data}` }
+        imageCache.value = putBounded(
+          imageCache.value,
+          id,
+          `data:${result.mediaType || ref.mediaType};base64,${result.data}`,
+          IMAGE_CACHE_LIMIT,
+        )
       }
     } catch {
       // 单张图片失败不影响消息正文。
