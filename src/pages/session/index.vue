@@ -107,6 +107,9 @@ const subagentTitle = ref('')
 const readOnly = computed(() => subagentParent.value !== '')
 const subagents = ref<GatewaySubagent[]>([])
 const showSubagents = ref(false)
+// 子智能体气泡贴着头部下沿出现，并把剩余高度传给列表，避免遮住标题栏。
+const subagentTop = ref(0)
+const subagentMaxHeight = ref(0)
 const title = ref('会话')
 const subtitle = ref('本机工作台')
 const messages = ref<ChatItem[]>([])
@@ -879,9 +882,46 @@ async function refreshSubagents(): Promise<void> {
   }
 }
 
-function toggleSubagents(): void {
-  showSubagents.value = !showSubagents.value
-  if (showSubagents.value) void refreshSubagents()
+function measureSubagentAnchor(): Promise<void> {
+  return new Promise((resolve) => {
+    const info = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    const windowHeight = Number(info.windowHeight) || 600
+    const fallback = (): void => {
+      const status = Number(info.statusBarHeight) || 0
+      const rpx = (Number(info.windowWidth) || 375) / 750
+      subagentTop.value = status + 104 * rpx
+      subagentMaxHeight.value = Math.max(240, windowHeight - subagentTop.value - 16)
+      resolve()
+    }
+    try {
+      uni.createSelectorQuery()
+        .select('.cw-head')
+        .boundingClientRect((result) => {
+          const rect = Array.isArray(result) ? result[0] : result
+          const bottom = rect && typeof rect.bottom === 'number' ? rect.bottom : 0
+          if (bottom <= 0) {
+            fallback()
+            return
+          }
+          subagentTop.value = bottom + 6
+          subagentMaxHeight.value = Math.max(240, windowHeight - subagentTop.value - 16)
+          resolve()
+        })
+        .exec()
+    } catch {
+      fallback()
+    }
+  })
+}
+
+async function toggleSubagents(): Promise<void> {
+  if (showSubagents.value) {
+    showSubagents.value = false
+    return
+  }
+  await measureSubagentAnchor()
+  showSubagents.value = true
+  void refreshSubagents()
 }
 
 function openSubagent(child: GatewaySubagent): void {
@@ -1878,6 +1918,8 @@ function more(): void {
     <SessionSubagentsPopover
       v-if="showSubagents"
       :items="subagents"
+      :top="subagentTop"
+      :max-height="subagentMaxHeight"
       @close="showSubagents = false"
       @select="openSubagent"
     />

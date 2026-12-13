@@ -3,10 +3,22 @@
  * 会话页头部的子智能体气泡：列出当前会话的直接子智能体、状态和耗时。
  * 点一行进入该子智能体的只读会话页。
  */
+import { computed } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import type { GatewaySubagent } from '@/api/gateway'
 
-defineProps<{ items: GatewaySubagent[] }>()
+const props = defineProps<{ items: GatewaySubagent[]; top?: number; maxHeight?: number }>()
+
+// 气泡默认贴着头部下沿；父组件量到头部位置后传进来，避免遮住标题栏。
+const popStyle = computed(() => ({
+  top: props.top && props.top > 0 ? `${props.top}px` : '104rpx',
+  ...(props.maxHeight && props.maxHeight > 0 ? { maxHeight: `${props.maxHeight}px` } : {}),
+}))
+const listStyle = computed(() =>
+  props.maxHeight && props.maxHeight > 0
+    ? { maxHeight: `${Math.max(160, props.maxHeight - 56)}px` }
+    : {},
+)
 
 const emit = defineEmits<{
   (event: 'select', child: GatewaySubagent): void
@@ -43,12 +55,12 @@ function durationOf(child: GatewaySubagent): string {
 
 <template>
   <view class="cw-sub-mask" @tap="emit('close')">
-    <view class="cw-sub-pop" @tap.stop>
+    <view class="cw-sub-pop" :style="popStyle" @tap.stop>
       <view class="cw-sub-head">
         <text class="cw-sub-title">子智能体</text>
         <text class="cw-sub-count">{{ items.length }}</text>
       </view>
-      <scroll-view scroll-y class="cw-sub-list">
+      <scroll-view scroll-y class="cw-sub-list" :style="listStyle">
         <view
           v-for="child in items"
           :key="child.id"
