@@ -28,6 +28,18 @@
   text-align: center;
 }
 
+/* 聊天记录的时间分隔：间隔超过 5 分钟才出现一次。 */
+.cw-msg-time {
+  display: flex;
+  justify-content: center;
+  margin: 18rpx 0 10rpx;
+}
+
+.cw-msg-time text {
+  color: var(--faint);
+  font-size: 20rpx;
+  font-variant-numeric: tabular-nums;
+}
 .cw-user-row {
   display: flex;
   justify-content: flex-end;
@@ -90,7 +102,19 @@
   max-height: 82vh;
 }
 /* 回答和下一次提问之间留一口气，避免气泡贴上去。 */
-.cw-assistant + .cw-user-row {
+.cw-assistant + /* 聊天记录的时间分隔：间隔超过 5 分钟才出现一次。 */
+.cw-msg-time {
+  display: flex;
+  justify-content: center;
+  margin: 18rpx 0 10rpx;
+}
+
+.cw-msg-time text {
+  color: var(--faint);
+  font-size: 20rpx;
+  font-variant-numeric: tabular-nums;
+}
+.cw-user-row {
   margin-top: 6rpx;
 }
 

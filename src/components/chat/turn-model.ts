@@ -13,6 +13,8 @@ export interface ChatTimelineItem {
   role: 'user' | 'assistant' | 'note' | 'tool'
   text: string
   seq?: number
+  /** 事件时间（epoch ms）；聊天记录的时间分隔用它。 */
+  time?: number
   reasoning?: string
   /** 工具行的展示名，例如「读取文件」「运行命令」。 */
   toolLabel?: string

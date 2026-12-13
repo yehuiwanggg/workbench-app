@@ -467,6 +467,7 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
         role: 'user',
         text,
         seq: item.seq,
+        ...(typeof item.time === 'number' ? { time: item.time } : {}),
         ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
       })
       return
@@ -485,6 +486,7 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
         ...(reasoning !== '' ? { reasoning } : {}),
         ...(item.imageRefs && item.imageRefs.length > 0 ? { imageRefs: item.imageRefs } : {}),
         seq: item.seq,
+        ...(typeof item.time === 'number' ? { time: item.time } : {}),
       })
       return
     }
@@ -510,7 +512,13 @@ function toChatItems(items: GatewayTimelineItem[]): ChatItem[] {
       return
     }
     if (item.kind === 'approval') {
-      result.push({ key, role: 'note', text: `等待桌面端审批：${text}`, seq: item.seq })
+      result.push({
+        key,
+        role: 'note',
+        text: `等待桌面端审批：${text}`,
+        seq: item.seq,
+        ...(typeof item.time === 'number' ? { time: item.time } : {}),
+      })
     }
   })
   return result
@@ -675,6 +683,38 @@ function changesForRun(index: number): GatewayChangesSummary | null {
   const panel = runPanelOf(index)
   if (!panel || panel.changesSeq === undefined) return null
   return changesSummary.value[panel.changesSeq] ?? null
+}
+
+/** 事件时间可能是秒或毫秒，统一成毫秒。 */
+function normalizeTimeMs(value?: number): number {
+  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
+  return value < 1_000_000_000_000 ? value * 1000 : value
+}
+
+/** 聊天记录的时间标签：当天只显示时分，跨天带日期。 */
+function messageTimeOf(value?: number): string {
+  const ms = normalizeTimeMs(value)
+  if (ms === 0) return ''
+  const date = new Date(ms)
+  const now = new Date()
+  const hm = `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  if (date.toDateString() === now.toDateString()) return hm
+  const yesterday = new Date(now.getFullYear(), now.getMonth(), now.getDate() - 1)
+  if (date.toDateString() === yesterday.toDateString()) return `昨天 ${hm}`
+  if (date.getFullYear() === now.getFullYear()) return `${date.getMonth() + 1}月${date.getDate()}日 ${hm}`
+  return `${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, '0')}-${String(date.getDate()).padStart(2, '0')} ${hm}`
+}
+
+/** 与上一条消息间隔超过 5 分钟才插一条时间，避免每条都顶一行。 */
+function showMessageTime(index: number): boolean {
+  const current = normalizeTimeMs(messages.value[index]?.time)
+  if (current === 0) return false
+  for (let i = index - 1; i >= 0; i -= 1) {
+    const previous = normalizeTimeMs(messages.value[i]?.time)
+    if (previous === 0) continue
+    return current - previous >= 5 * 60_000
+  }
+  return true
 }
 
 /** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */
@@ -1973,6 +2013,9 @@ function more(): void {
         </view>
 
         <template v-for="(item, index) in messages" :key="item.key">
+          <view v-if="showMessageTime(index)" class="cw-msg-time">
+            <text>{{ messageTimeOf(item.time) }}</text>
+          </view>
           <ChatRunPanel :run="runPanelOf(index)" :image-src="imageData" :changes="changesForRun(index)" />
           <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
             <view
