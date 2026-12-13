@@ -117,12 +117,11 @@ const moreMenuRight = ref(0)
 const moreMenuMaxHeight = ref(0)
 const moreMenuItems = computed<MoreMenuItem[]>(() =>
   readOnly.value
-    ? [{ key: 'back', label: '回到会话列表' }]
+    ? [{ key: 'refresh', label: '刷新会话' }]
     : [
         { key: 'rename', label: '重命名会话' },
         { key: 'archive', label: '归档会话' },
         { key: 'refresh', label: '刷新会话' },
-        { key: 'back', label: '回到会话列表' },
       ],
 )
 // 子智能体气泡贴着头部下沿出现，并把剩余高度传给列表，避免遮住标题栏。
@@ -1956,13 +1955,12 @@ function more(): void {
   }
 }
 
-/** 气泡菜单选中项：关掉气泡再执行，避免弹窗/页面切换把气泡留在最上层。 */
+/** 气泡菜单选中项：关掉气泡再执行，避免弹窗把气泡留在最上层。 */
 function selectMore(key: string): void {
   showMoreMenu.value = false
   if (key === 'rename') renameCurrentSession()
   else if (key === 'archive') archiveCurrentSession()
   else if (key === 'refresh') void refresh(true)
-  else if (key === 'back') back()
 }
 
 /** 重命名会话：草稿还没有会话 id，等第一条消息发出去再改。 */
