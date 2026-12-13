@@ -11,6 +11,7 @@ import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import ChatQuestion from '@/components/ChatQuestion.vue'
 import SessionTodoCard from '@/components/SessionTodoCard.vue'
 import SessionQueueList from '@/components/SessionQueueList.vue'
+import SessionMoreMenu, { type MoreMenuItem } from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
@@ -109,6 +110,21 @@ const subagentTitle = ref('')
 const readOnly = computed(() => subagentParent.value !== '')
 const subagents = ref<GatewaySubagent[]>([])
 const showSubagents = ref(false)
+// 「…」气泡菜单：位置按三个点的实际位置量，点外面关闭。
+const showMoreMenu = ref(false)
+const moreMenuTop = ref(0)
+const moreMenuRight = ref(0)
+const moreMenuMaxHeight = ref(0)
+const moreMenuItems = computed<MoreMenuItem[]>(() =>
+  readOnly.value
+    ? [{ key: 'back', label: '回到会话列表' }]
+    : [
+        { key: 'rename', label: '重命名会话' },
+        { key: 'archive', label: '归档会话' },
+        { key: 'refresh', label: '刷新会话' },
+        { key: 'back', label: '回到会话列表' },
+      ],
+)
 // 子智能体气泡贴着头部下沿出现，并把剩余高度传给列表，避免遮住标题栏。
 const subagentTop = ref(0)
 const subagentMaxHeight = ref(0)
@@ -1915,23 +1931,38 @@ function openDevice(): void {
 }
 
 function more(): void {
-  // 子智能体会话是只读的，不能重命名/归档，只留返回列表。
-  const items = readOnly.value
-    ? ['回到会话列表']
-    : ['重命名会话', '归档会话', '刷新会话', '回到会话列表']
-  uni.showActionSheet({
-    itemList: items,
-    success: (res) => {
-      if (readOnly.value) {
-        if (res.tapIndex === 0) back()
-        return
-      }
-      if (res.tapIndex === 0) renameCurrentSession()
-      if (res.tapIndex === 1) archiveCurrentSession()
-      if (res.tapIndex === 2) void refresh(true)
-      if (res.tapIndex === 3) back()
-    },
-  })
+  try {
+    uni.createSelectorQuery()
+      .select('.cw-more')
+      .boundingClientRect((result) => {
+        const rect = Array.isArray(result) ? result[0] : result
+        const info = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+        const width = Number(info.windowWidth) || 375
+        const height = Number(info.windowHeight) || 600
+        const status = Number(info.statusBarHeight) || 0
+        const top = rect && typeof rect.bottom === 'number' && rect.bottom > 0 ? rect.bottom + 6 : status + 56
+        moreMenuTop.value = top
+        moreMenuRight.value =
+          rect && typeof rect.right === 'number' && rect.right > 0 ? Math.max(8, width - rect.right) : 12
+        moreMenuMaxHeight.value = Math.max(180, height - top - 22)
+        showMoreMenu.value = true
+      })
+      .exec()
+  } catch {
+    moreMenuTop.value = 96
+    moreMenuRight.value = 12
+    moreMenuMaxHeight.value = 0
+    showMoreMenu.value = true
+  }
+}
+
+/** 气泡菜单选中项：关掉气泡再执行，避免弹窗/页面切换把气泡留在最上层。 */
+function selectMore(key: string): void {
+  showMoreMenu.value = false
+  if (key === 'rename') renameCurrentSession()
+  else if (key === 'archive') archiveCurrentSession()
+  else if (key === 'refresh') void refresh(true)
+  else if (key === 'back') back()
 }
 
 /** 重命名会话：草稿还没有会话 id，等第一条消息发出去再改。 */
@@ -2015,6 +2046,15 @@ async function applyArchiveSession(): Promise<void> {
       :max-height="subagentMaxHeight"
       @close="showSubagents = false"
       @select="openSubagent"
+    />
+    <SessionMoreMenu
+      v-if="showMoreMenu"
+      :items="moreMenuItems"
+      :top="moreMenuTop"
+      :right="moreMenuRight"
+      :max-height="moreMenuMaxHeight"
+      @close="showMoreMenu = false"
+      @select="selectMore"
     />
 
     <view v-if="loading" class="cw-skeleton-wrap">
