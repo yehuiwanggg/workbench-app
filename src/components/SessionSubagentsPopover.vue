@@ -97,6 +97,7 @@ function durationOf(child: GatewaySubagent): string {
   top: 104rpx;
   right: 20rpx;
   width: 560rpx;
+  max-width: calc(100vw - 40rpx);
   max-height: 70vh;
   display: flex;
   flex-direction: column;
