@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, ref, watch } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
@@ -14,6 +14,7 @@ import SessionQueueList from '@/components/SessionQueueList.vue'
 import SessionMoreMenu from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import SessionTimeline from '@/components/session/SessionTimeline.vue'
+import { useSessionAttention } from './useSessionAttention'
 import { useSessionMenus } from './useSessionMenus'
 import type { QueueRow } from '@/components/chat/queue-types'
 import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
@@ -24,15 +25,12 @@ import {
   type RunPanelView,
 } from '@/components/chat/turn-model'
 import {
-  answerGatewayAttention,
   createGatewaySession,
-  decideGatewayAttention,
   GatewayError,
   getGatewayChanges,
   getGatewayImage,
   getGatewayPermissionCatalog,
   getGatewaySessionState,
-  listGatewayAttentions,
   listGatewayModels,
   listGatewaySessions,
   listGatewayTodos,
@@ -44,8 +42,6 @@ import {
   setGatewaySessionPermission,
   updateGatewayQueueItem,
   uploadGatewayAttachment,
-  type GatewayAnswer,
-  type GatewayAttention,
   type GatewayModelOption,
   type GatewayPromptAttachment,
   type GatewayTodo,
@@ -192,6 +188,31 @@ const {
   scheduleFollow: () => scheduleLiveScroll(),
   lastAssistantSeq: () => [...messages.value].reverse().find((item) => item.role === 'assistant')?.seq,
 })
+// 提问/审批接管：轮询桥的 attention 队列，离开页面时归还桌面端。
+const {
+  attention,
+  foreignAttention,
+  answering,
+  questionMaxHeight,
+  questionCardStyle,
+  measureQuestionCard,
+  refreshAttentions,
+  startAttentionPolling,
+  stopAttentionPolling,
+  openForeignAttention,
+  activateAttentionBridge,
+  submitQuestion,
+  submitApproval,
+} = useSessionAttention({
+  sessionId,
+  toast: (text) => toast(text),
+  refresh: (force) => refresh(force),
+  startPolling: () => startPolling(),
+  keepPolling: () => {
+    keepPollingUntil = Date.now() + 60_000
+  },
+  syncSessionMeta: () => syncSessionMeta(),
+})
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
@@ -217,40 +238,6 @@ const currentModel = ref<{ provider: string; model: string; reasoningEffort?: st
 const pendingModel = ref<{ provider: string; model: string; label: string } | null>(null)
 const reasoningOptions = ref<PickerOption[]>([])
 const reasoningCurrent = ref('')
-// 手机端接管提问时，待回答的问题由桥的 attention 队列推送；一次只处理当前会话的一条。
-const attention = ref<GatewayAttention | null>(null)
-// 其他会话的待处理项：当前页不渲染，但必须给入口，否则 15 秒后会被桥自动取消。
-const foreignAttention = ref<{ sessionId: string; count: number } | null>(null)
-const answering = ref(false)
-// 自由窗口/分屏下 vh 不可靠：弹层出现时量一次实际可视高度，卡片按 px 限制并在内部滚动。
-const questionMaxHeight = ref(0)
-const questionCardStyle = computed(() =>
-  questionMaxHeight.value > 0 ? { maxHeight: `${questionMaxHeight.value}px` } : {},
-)
-
-function measureQuestionCard(): void {
-  if (!attention.value) return
-  void nextTick(() => {
-    uni.createSelectorQuery()
-      .select('.cw-question-layer')
-      .boundingClientRect((result) => {
-        const rect = Array.isArray(result) ? result[0] : result
-        const height = rect && typeof rect.height === 'number' ? rect.height : 0
-        if (height <= 0) return
-        const info = uni.getSystemInfoSync()
-        const rpx = (info.windowWidth || 375) / 750
-        const safe = (info as { safeAreaInsets?: { bottom?: number } }).safeAreaInsets?.bottom ?? 0
-        questionMaxHeight.value = Math.max(200, Math.floor(height - 48 * rpx - safe))
-      })
-      .exec()
-  })
-}
-
-watch(attention, (value) => {
-  if (value) measureQuestionCard()
-  else questionMaxHeight.value = 0
-})
-
 const permissionLabel = computed(() => {
   if (permissionCurrent.value === '') return '默认权限'
   // chip 必须和下拉里的名字一致，否则用户在两个地方看到两个叫法。
@@ -327,8 +314,6 @@ let followRetryDelay = 1_000
 let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
 let summarySyncedAt = 0
-let attentionPolling = false
-let attentionTimer: ReturnType<typeof setInterval> | null = null
 // 中继地址没有流式通道，只能靠轮询；空闲时放慢到 2 秒，运行中回到 1 秒。
 let relayPolling = false
 let pollDelayMs = 1_000
@@ -955,102 +940,6 @@ function stopFollowing(): void {
   follow?.stop()
   follow = null
   clearLiveMessage()
-}
-
-async function refreshAttentions(): Promise<void> {
-  if (attentionPolling || sessionId.value === '') return
-  attentionPolling = true
-  try {
-    const items = await listGatewayAttentions()
-    const pending = items.filter((item) => {
-      if (item.status !== 'pending') return false
-      if (item.kind === 'question') return item.questions.length > 0
-      return item.kind === 'approval'
-    })
-    const next = pending.find((item) => item.sessionId === sessionId.value)
-    attention.value = next ?? null
-    const others = pending.filter((item) => item.sessionId !== sessionId.value)
-    foreignAttention.value = others.length > 0
-      ? { sessionId: others[0].sessionId, count: others.length }
-      : null
-    void syncSessionMeta()
-  } catch {
-    // 旧网关没有 attention 路由或短暂断网时保持当前卡片，不打断会话。
-  } finally {
-    attentionPolling = false
-  }
-}
-
-function startAttentionPolling(): void {
-  if (attentionTimer) return
-  attentionTimer = setInterval(() => void refreshAttentions(), 1200)
-}
-
-/** 其他会话有等待确认的提问/审批：跳到那个会话再展示卡片。 */
-function openForeignAttention(): void {
-  const target = foreignAttention.value
-  if (!target) return
-  uni.redirectTo({ url: `/pages/session/index?id=${encodeURIComponent(target.sessionId)}` })
-}
-
-function stopAttentionPolling(): void {
-  if (attentionTimer) {
-    clearInterval(attentionTimer)
-    attentionTimer = null
-  }
-}
-
-async function activateAttentionBridge(): Promise<void> {
-  try {
-    await setGatewayMode('bridge')
-    await refreshAttentions()
-    startAttentionPolling()
-  } catch {
-    // 无法切换模式时聊天照常可用，只是问题会留给桌面端回答。
-  }
-}
-
-async function submitQuestion(answers: GatewayAnswer[]): Promise<void> {
-  const current = attention.value
-  if (!current || answering.value) return
-  answering.value = true
-  // 先收起卡片再发请求：回答接口只需把答案交给桥，不能因为后续刷新慢
-  // 让用户一直盯着「提交中」。失败时再把卡片放回来。
-  attention.value = null
-  try {
-    await answerGatewayAttention(current.id, answers)
-    toast('已提交')
-    // 回答后 Agent 会立刻开始下一轮；先启动轮询并给 running 一个宽限窗口，回复才能自动出现。
-    keepPollingUntil = Date.now() + 60_000
-    startPolling()
-    void refreshAttentions()
-    void refresh(true)
-  } catch (cause) {
-    attention.value = current
-    toast(errorText(cause, '提交失败，请重试'))
-  } finally {
-    answering.value = false
-  }
-}
-
-async function submitApproval(decision: 'allow' | 'reject' | 'cancel'): Promise<void> {
-  const current = attention.value
-  if (!current || current.kind !== 'approval' || answering.value) return
-  answering.value = true
-  attention.value = null
-  try {
-    await decideGatewayAttention(current.id, decision)
-    toast(decision === 'allow' ? '已允许' : '已拒绝')
-    keepPollingUntil = Date.now() + 60_000
-    startPolling()
-    void refreshAttentions()
-    void refresh(true)
-  } catch (cause) {
-    attention.value = current
-    toast(errorText(cause, '提交失败，请重试'))
-  } finally {
-    answering.value = false
-  }
 }
 
 function toast(titleText: string): void {
