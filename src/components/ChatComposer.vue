@@ -28,9 +28,11 @@ const attaching = ref(false)
 // auto-height 在 App 端会把内部容器撑到全高、盖住下面的模型/权限行，
 // 这里改成按行数自己算高度：最多 6 行，再多就在输入框内部滚动。
 const MAX_INPUT_LINES = 6
-const lineCount = ref(1)
+// 默认给两行高度：单行输入框在手机上显得局促，也不方便先看一眼再发。
+const MIN_INPUT_LINES = 2
+const lineCount = ref(MIN_INPUT_LINES)
 const inputHeight = computed(() => {
-  const lines = Math.min(MAX_INPUT_LINES, Math.max(1, lineCount.value))
+  const lines = Math.min(MAX_INPUT_LINES, Math.max(MIN_INPUT_LINES, lineCount.value))
   return `${lines * 44 + 16}rpx`
 })
 
@@ -410,7 +412,7 @@ defineExpose({ restoreInput })
 .cw-input {
   flex: 1;
   min-width: 0;
-  min-height: 52rpx;
+  min-height: 88rpx;
   max-height: 300rpx;
   padding: 8rpx 0;
   border: 0;
