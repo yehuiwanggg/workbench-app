@@ -2,7 +2,8 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
-import { currentBinding } from '@/services/bindings'
+import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
+import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
 import { groupSessionsByProject, type SessionProject } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -18,8 +19,22 @@ const loading = ref(true)
 const refreshing = ref(false)
 const loadedOnce = ref(false)
 const error = ref('')
+// 顶部工作台切换：列出所有绑定，选中后按新绑定重新加载。
+const bindings = ref<WorkbenchBinding[]>([])
+const currentId = ref(currentBinding()?.id ?? '')
 
 const projects = computed<SessionProject[]>(() => groupSessionsByProject(sessions.value))
+
+/** 切工作台：写当前绑定后清空重拉，旧请求由 loadToken 丢弃。 */
+function switchWorkbench(id: string): void {
+  if (id === currentId.value) return
+  setCurrentBinding(id)
+  inFlight = false
+  loadedOnce.value = false
+  sessions.value = []
+  currentId.value = id
+  void load()
+}
 
 // 切 Tab 会触发静默刷新；旧请求晚到时不能覆盖新结果。
 let loadToken = 0
@@ -38,6 +53,8 @@ async function load(): Promise<void> {
   if (inFlight) return
   inFlight = true
   const token = ++loadToken
+  currentId.value = currentBinding()?.id ?? ''
+  bindings.value = listBindings()
   if (!loadedOnce.value) loading.value = true
   else refreshing.value = true
   error.value = ''
@@ -92,12 +109,15 @@ defineExpose({ refresh: load })
       </view>
     </view>
 
-    <view class="pw-device-line" role="button" @tap="load">
-      <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-      <AppIcon name="monitor" :size="18" :tone="connected ? 'primary' : 'faint'" />
-      <text>{{ workbenchName }}</text>
-      <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
-    </view>
+    <WorkbenchSwitcher
+      :items="bindings"
+      :current-id="currentId"
+      :name="workbenchName"
+      :connected="connected"
+      :meta="connected ? `在线 · ${projects.length} 个项目` : '未连接'"
+      @change="switchWorkbench"
+      @manage="emit('navigate', 'workbenches')"
+    />
 
     <view v-if="loading" class="project-list">
       <view v-for="n in 3" :key="n" class="project-skeleton">

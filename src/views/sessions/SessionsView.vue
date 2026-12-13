@@ -6,9 +6,10 @@ import {
   listGatewaySessions,
   type GatewaySession,
 } from '@/api/gateway'
-import { currentBinding } from '@/services/bindings'
+import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
 import { probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
+import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
@@ -40,6 +41,9 @@ const workbenchName = ref('本机工作台')
 const connected = ref(false)
 const activeProject = ref('')
 const deletingId = ref('')
+// 顶部工作台切换：列出所有绑定，选中后按新绑定重新加载。
+const bindings = ref<WorkbenchBinding[]>([])
+const currentId = ref(currentBinding()?.id ?? '')
 
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressPoint: { x: number; y: number } | null = null
@@ -100,9 +104,22 @@ watch(() => props.active, (active) => {
   if (active) void load()
 })
 
+/** 切工作台：写当前绑定后按新绑定清空重拉，避免旧列表残留。 */
+function switchWorkbench(id: string): void {
+  if (id === currentId.value) return
+  setCurrentBinding(id)
+  loadedBindingId = ''
+  loadedOnce.value = false
+  sessions.value = []
+  activeProject.value = ''
+  void load()
+}
+
 async function load(): Promise<void> {
   const token = ++loadToken
   const bindingId = currentBinding()?.id ?? ''
+  currentId.value = bindingId
+  bindings.value = listBindings()
   if (bindingId !== loadedBindingId) {
     loadedBindingId = bindingId
     loadedOnce.value = false
@@ -263,13 +280,15 @@ defineExpose({ refresh: load, setProject })
       </view>
     </view>
 
-    <view class="pw-device-line" role="button" @tap="emit('openDevice')">
-      <view class="pw-online-dot" :class="{ 'is-offline': !connected }" />
-      <AppIcon name="monitor" :size="18" :tone="connected ? 'primary' : 'faint'" />
-      <text>{{ workbenchName }}</text>
-      <text class="pw-device-meta">{{ connected ? `在线 · ${projects.length} 个项目` : '未连接' }}</text>
-      <AppIcon name="chevron-down" :size="16" tone="faint" />
-    </view>
+    <WorkbenchSwitcher
+      :items="bindings"
+      :current-id="currentId"
+      :name="workbenchName"
+      :connected="connected"
+      :meta="connected ? `在线 · ${projects.length} 个项目` : '未连接'"
+      @change="switchWorkbench"
+      @manage="emit('openDevice')"
+    />
 
     <view
       class="pw-new-session"
