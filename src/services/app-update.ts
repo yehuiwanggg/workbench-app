@@ -1,5 +1,6 @@
 import { fetchLatestRelease, type AppRelease } from '@/api/releases'
 import { getServerUrl } from '@/services/token-store'
+import { hasPlusRuntime } from '@/services/platform'
 import {
   beginUpdateDownload,
   finishUpdateDownload,
@@ -230,6 +231,11 @@ function showInstallError(message: string): void {
 }
 
 function installApk(filePath: string): void {
+  // 鸿蒙没有 plus 运行时，走不了 APK 安装；这里兜底避免直接崩在 plus.runtime。
+  if (!hasPlusRuntime()) {
+    showInstallError('当前系统请通过华为应用市场更新。')
+    return
+  }
   // 这里同样不用 uni.showLoading：它在 App 端是原生等待框，和下载覆盖层叠加会闪两次。
   markUpdateInstalling()
   plus.runtime.install(
@@ -297,6 +303,10 @@ function saveWgtFile(tempFilePath: string): Promise<string> {
 }
 
 function installWgt(filePath: string, versionCode: number): void {
+  if (!hasPlusRuntime()) {
+    showInstallError('当前系统不支持资源包热更新，请通过应用市场更新。')
+    return
+  }
   markUpdateInstalling()
   plus.runtime.install(
     filePath,
@@ -417,6 +427,11 @@ export async function checkForUpdate(options: { silent?: boolean; manual?: boole
   const manual = options.manual === true
   if (!isNativeApp()) {
     if (manual) toast('请在手机 App 内检查更新')
+    return
+  }
+  // 鸿蒙原生包没有 plus.runtime，APK/wgt 两条安装路径都不可用。
+  if (!hasPlusRuntime()) {
+    if (manual) toast('鸿蒙版本请通过华为应用市场更新')
     return
   }
   if (checking) return

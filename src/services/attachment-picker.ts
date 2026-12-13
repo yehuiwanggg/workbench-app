@@ -512,7 +512,25 @@ export async function readAttachmentBase64(attachment: PickedAttachment): Promis
   throw new Error(pickAppErrorMessage(lastError))
   // #endif
   // #ifndef APP-PLUS
-  if (attachment.path.startsWith('blob:')) {
+  // 鸿蒙等无 plus 的 App 平台：uni.chooseFile 给的是本地临时路径，
+  // 有 FileSystemManager 就直接读 base64，没有再退回 blob/http fetch。
+  const fileSystem = (uni as { getFileSystemManager?: () => any }).getFileSystemManager?.()
+  if (fileSystem && typeof fileSystem.readFile === 'function' && attachment.path !== '') {
+    try {
+      const data = await new Promise<string>((resolve, reject) => {
+        fileSystem.readFile({
+          filePath: attachment.path,
+          encoding: 'base64',
+          success: (result: { data?: string }) => resolve(String(result?.data ?? '')),
+          fail: (error: unknown) => reject(error),
+        })
+      })
+      if (data !== '') return data
+    } catch {
+      // 读不了再走下面的 blob/网络兜底。
+    }
+  }
+  if (attachment.path.startsWith('blob:') || /^https?:\/\//i.test(attachment.path)) {
     const response = await fetch(attachment.path)
     return readBrowserFile(await response.blob())
   }
