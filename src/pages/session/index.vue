@@ -13,9 +13,8 @@ import SessionTodoCard from '@/components/SessionTodoCard.vue'
 import SessionQueueList from '@/components/SessionQueueList.vue'
 import SessionMoreMenu, { type MoreMenuItem } from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
+import SessionTimeline from '@/components/session/SessionTimeline.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
-import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
-import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
 import type { ExecutionStep } from '@/components/chat/execution-types'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import {
@@ -174,15 +173,7 @@ const sending = ref(false)
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
-const anchor = ref('')
-// 补历史时不用 scroll-into-view 跳回去（会先闪一下再跳），改成量出新增内容高度后
-// 直接把 scroll-top 补偿到原来的消息位置。
-const scrollTopValue = ref(0)
-// 流式输出时用瞬时贴底，只有用户主动回到底部（点「最新」、发送消息）才带动画。
-const scrollAnimated = ref(false)
-// 用户往上翻历史时不抢滚动位置；回到底部后恢复自动跟随。
-const stickToBottom = ref(true)
-const showJump = ref(false)
+const timelineRef = ref<InstanceType<typeof SessionTimeline> | null>(null)
 // 首屏只展示最新 3 条；到顶继续下拉时再按 beforeSeq 往前补历史。
 const hasMoreHistory = ref(false)
 // 首次进入会话会把列表定位到最新消息，过程中 scroll-view 可能回一次"到顶"；
@@ -339,7 +330,6 @@ let follow: GatewayFollowHandle | null = null
 let followStopped = true
 let followRetryTimer: ReturnType<typeof setTimeout> | null = null
 let followRetryDelay = 1_000
-let liveScrollTimer: ReturnType<typeof setTimeout> | null = null
 let liveFlushTimer: ReturnType<typeof setTimeout> | null = null
 // 提交答案后，服务端要等 Agent 真正开跑才把 running 置为 true；这段窗口内不能立刻停表。
 let keepPollingUntil = 0
@@ -352,13 +342,6 @@ let relayPolling = false
 let pollDelayMs = 1_000
 // 离线后定时再探一次：网络恢复/桌面端重开时绿点能自己回来，不用用户重进页面。
 let connectionProbeTimer: ReturnType<typeof setTimeout> | null = null
-// 记录上一次滚动位置，只对「手指正在滑/刚滑完」的滚动做方向判断；不依赖 scrollHeight 与视口高度换算。
-let lastScrollTop = 0
-// 连续上滑累计像素：慢速拖动每次回调只有几像素，靠累计才能识别出用户真的在往上翻。
-let scrollUpDistance = 0
-// 手指是否按在滚动区上；按住期间以及刚松手的惯性阶段，自动贴底要让路。
-let userTouching = false
-let lastTouchAt = 0
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
 let hasHidden = false
 let keyboardHandler: ((result: { height: number }) => void) | null = null
@@ -726,20 +709,6 @@ function changesForRun(index: number): GatewayChangesSummary | null {
   return changesSummary.value[panel.changesSeq] ?? null
 }
 
-/** 事件时间可能是秒或毫秒，统一成毫秒。 */
-function normalizeTimeMs(value?: number): number {
-  if (typeof value !== 'number' || !Number.isFinite(value) || value <= 0) return 0
-  return value < 1_000_000_000_000 ? value * 1000 : value
-}
-
-/** 聊天记录的时间标签：固定 HH:mm，和桌面端消息底部一致。 */
-function messageTimeOf(value?: number): string {
-  const ms = normalizeTimeMs(value)
-  if (ms === 0) return ''
-  const date = new Date(ms)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
-}
-
 /** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */
 function addressOptions(): { parentSessionId?: string; mode?: 'one-shot' | 'continuable' | 'unknown' } {
   return subagentParent.value === '' ? {} : { parentSessionId: subagentParent.value, mode: subagentMode.value }
@@ -808,7 +777,7 @@ async function refresh(force = false): Promise<void> {
       const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000, ...addressOptions() })
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? cursor.value
-      if (stickToBottom.value) await autoScrollToBottom()
+      await autoScrollToBottom()
       return
     }
     // 中继离线时请求会挂在服务端排队（最长 25–30 秒）；轮询用短超时快速失败，
@@ -821,7 +790,7 @@ async function refresh(force = false): Promise<void> {
       latestItems = timeline.items
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? state.cursor
-      if (stickToBottom.value) await autoScrollToBottom()
+      await autoScrollToBottom()
     }
     running.value = state.running
     // 状态已结束但 turn/end 可能没推过来（断线/漏帧）：按状态收表，避免计时一直涨；
@@ -1050,7 +1019,7 @@ async function steerQueueItem(item: QueueRow): Promise<void> {
     await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
     toast('已插队')
     await refreshQueue()
-    if (stickToBottom.value) void pinToBottom()
+    void pinToBottom()
   } catch (cause) {
     // 当前轮已经结束（或刚好结束）时 DSH 会拒绝 steer；排队消息本来就会按顺序执行，不用报成错误。
     const message = cause instanceof GatewayError && /steer/i.test(cause.message)
@@ -1079,15 +1048,9 @@ function stopConnectionProbe(): void {
   }
 }
 
+/** 滚动跟随由时间线组件判断是否贴底，页面只负责触发排程。 */
 function scheduleLiveScroll(): void {
-  // 用户按住滚动区时直接不排程：松手后下一段输出会重新排队，不会在手指底下抢滚动。
-  if (!stickToBottom.value || userTouching || liveScrollTimer !== null) return
-  liveScrollTimer = setTimeout(() => {
-    liveScrollTimer = null
-    // 排程到执行之间用户可能已经上滑；执行时再确认一次贴底意愿，不能拿旧状态把人拖回底部。
-    if (!stickToBottom.value || userTouching) return
-    void autoScrollToBottom()
-  }, 80)
+  timelineRef.value?.scheduleFollow()
 }
 
 function clearLiveTimer(): void {
@@ -1161,7 +1124,7 @@ function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
       .forEach((item) => trackExecutionStep(item))
     adoptOpenTurn(snapshot.items)
   }
-  if (stickToBottom.value) scheduleLiveScroll()
+  scheduleLiveScroll()
 }
 
 const TOOL_LABELS: Record<string, string> = {
@@ -1278,7 +1241,7 @@ function handleFollowEvent(item: GatewayTimelineItem): void {
     if ((liveAssistant.value !== '' || liveReasoning.value !== '') && !liveStreaming.value) clearLiveMessage()
   }
   if (item.kind === 'user' || item.kind === 'assistant') running.value = true
-  if (stickToBottom.value) scheduleLiveScroll()
+  scheduleLiveScroll()
 }
 
 function scheduleFollowReconnect(): void {
@@ -1330,10 +1293,6 @@ function stopFollowing(): void {
   }
   follow?.stop()
   follow = null
-  if (liveScrollTimer !== null) {
-    clearTimeout(liveScrollTimer)
-    liveScrollTimer = null
-  }
   clearLiveMessage()
 }
 
@@ -1653,77 +1612,14 @@ async function applyPermission(value: string): Promise<void> {
   }
 }
 
-/** 用户明确要回到底部（发送、点「最新」、首次加载）：重新打开自动贴底。 */
+/** 用户明确要回到底部（发送、点「最新」、首次加载）。 */
 async function pinToBottom(animate = false): Promise<void> {
-  stickToBottom.value = true
-  showJump.value = false
-  scrollUpDistance = 0
-  await scrollToAnchor(animate)
+  await timelineRef.value?.scrollToBottom(animate)
 }
 
-/**
- * 流式输出、轮询和工具事件触发的自动贴底。
- * 执行前重新确认贴底意愿：排程之后用户可能已经开始上滑，不能拿旧状态把人拖回底部。
- */
+/** 流式输出/轮询触发的自动贴底；是否真的滚动由时间线组件判断。 */
 async function autoScrollToBottom(): Promise<void> {
-  if (!stickToBottom.value || userTouching) return
-  await scrollToAnchor(false)
-}
-
-async function scrollToAnchor(animate: boolean): Promise<void> {
-  scrollAnimated.value = animate
-  await nextTick()
-  // scroll-into-view 只有值真正变化才会滚动；先清空再设目标，重复贴底才生效。
-  anchor.value = ''
-  await nextTick()
-  anchor.value = 'chat-bottom'
-}
-
-function onScroll(event: Event): void {
-  const detail = (event as unknown as { detail?: { scrollTop?: number } }).detail
-  const top = detail?.scrollTop
-  if (typeof top !== 'number') return
-  const delta = top - lastScrollTop
-  lastScrollTop = top
-  // 只有手指参与（含刚松手的惯性）才可能是用户上滑；正文自己变长变短、程序化贴底
-  // 也会产生滚动事件，把它们当成「离开底部」会让跟随莫名其妙地停掉。
-  const fingerScrolling = userTouching || Date.now() - lastTouchAt < 800
-  // scrolltoupper 只在「越过」上边界时触发；如果上一页补完仍停在上边界内，
-  // 用户继续上拉不会再触发事件，这里用滚动位置兜底，避免必须点一下提示才能加载。
-  if (fingerScrolling && top <= 8 && historyReady.value && hasMoreHistory.value) void loadHistory()
-  if (!fingerScrolling) {
-    // 兜底：个别基座收不到触摸事件时，退化回大阈值判断，至少不会完全卡死跟随。
-    if (delta <= -FOLLOW_RELEASE_FALLBACK_DELTA) {
-      stickToBottom.value = false
-      showJump.value = true
-    }
-    return
-  }
-  scrollUpDistance = accumulateUpwardScroll(scrollUpDistance, delta)
-  if (!shouldReleaseFollow(scrollUpDistance)) return
-  scrollUpDistance = 0
-  stickToBottom.value = false
-  showJump.value = true
-}
-
-function onTouchStart(): void {
-  userTouching = true
-  lastTouchAt = Date.now()
-  scrollUpDistance = 0
-}
-
-function onTouchEnd(): void {
-  userTouching = false
-  lastTouchAt = Date.now()
-}
-
-function onScrollToLower(): void {
-  stickToBottom.value = true
-  showJump.value = false
-}
-
-function messageElementId(key: string): string {
-  return `msg-${key}`
+  await timelineRef.value?.autoScrollToBottom()
 }
 
 /** 首屏内容不够滚时自动往前补，最多补 3 页，避免第一次上滑没有可滚动距离。 */
@@ -1745,12 +1641,8 @@ async function loadHistory(): Promise<void> {
     return
   }
   loadingHistory.value = true
-  // 工具行不再单独渲染，锚点必须落在真正有 DOM 的 user/assistant 上，
-  // 否则补历史后找不到元素，位置会跳。
-  const anchorKey = messages.value.find(
-    (item) => item.role === 'user' || (item.role === 'assistant' && item.text !== ''),
-  )?.key
-  const anchorId = anchorKey ? messageElementId(anchorKey) : ''
+  // 锚点要落在真正有 DOM 的 user/assistant 上，由时间线组件量取并补偿位置。
+  const historyAnchor = (await timelineRef.value?.captureHistoryAnchor()) ?? null
   try {
     const page = await readGatewayTimeline(sessionId.value, {
       maxMessages: 30,
@@ -1764,55 +1656,14 @@ async function loadHistory(): Promise<void> {
       hasMoreHistory.value = false
       return
     }
-    // 记录插入前锚点消息在视口里的位置，插入后再量一次，把滚动位置补回原处；
-    // 这样读者视线里那条消息不会动，也不会出现先跳到最旧、再跳回来的闪屏。
-    const beforeTop = anchorId !== '' ? await elementTopOf(anchorId) : null
     messages.value = [...unique, ...messages.value]
     hasMoreHistory.value = page.hasMore === true
-    await nextTick()
-    if (anchorId !== '' && beforeTop !== null) {
-      const afterTop = await elementTopOf(anchorId)
-      if (afterTop !== null) {
-        const delta = afterTop - beforeTop
-        if (Math.abs(delta) > 1) {
-          const target = Math.max(0, lastScrollTop + delta)
-          scrollAnimated.value = false
-          // scroll-top 只在绑定值变化时生效：上一页补偿后绑定值可能残留成和这次
-          // 目标相同的数字，直接赋值会被当成「没变化」而忽略，视图停在顶部，
-          // 下一次上拉就再也触发不了 scrolltoupper。先把绑定值对齐当前真实位置。
-          if (scrollTopValue.value !== lastScrollTop) {
-            scrollTopValue.value = lastScrollTop
-            await nextTick()
-          }
-          scrollTopValue.value = target
-          lastScrollTop = target
-        }
-      }
-    }
+    await timelineRef.value?.applyHistoryInsert(historyAnchor)
   } catch (cause) {
     toast(errorText(cause, '加载历史失败'))
   } finally {
     loadingHistory.value = false
   }
-}
-
-/** 量一个消息节点在视口里的 top；节点还没渲染时返回 null。 */
-function elementTopOf(elementId: string): Promise<number | null> {
-  return new Promise((resolve) => {
-    uni.createSelectorQuery()
-      .select(`#${elementId}`)
-      .boundingClientRect((result) => {
-        const rect = Array.isArray(result) ? result[0] : result
-        resolve(rect && typeof rect.top === 'number' ? rect.top : null)
-      })
-      .exec()
-  })
-}
-
-function onScrollToUpper(): void {
-  // 只认用户自己的上滑：进入会话时的定位、轮询重排都不该自动补一页历史。
-  if (!historyReady.value || loading.value) return
-  if (hasMoreHistory.value) void loadHistory()
 }
 
 async function send(text: string, attachments: PickedAttachment[] = []): Promise<void> {
@@ -2163,96 +2014,22 @@ async function applyArchiveSession(): Promise<void> {
       <view class="pw-btn is-ghost cw-empty-btn" role="button" @tap="load">重试</view>
     </view>
 
-    <view v-else class="cw-chat-body">
-      <scroll-view
-        class="cw-scroll"
-        scroll-y
-        :scroll-into-view="anchor"
-        :scroll-top="scrollTopValue"
-        :scroll-with-animation="scrollAnimated"
-        :lower-threshold="24"
-        :upper-threshold="80"
-        @scroll="onScroll"
-        @scrolltolower="onScrollToLower"
-        @scrolltoupper="onScrollToUpper"
-        @touchstart="onTouchStart"
-        @touchend="onTouchEnd"
-        @touchcancel="onTouchEnd"
-      >
-        <view v-if="hasMoreHistory" class="cw-history-more" role="button" @tap="loadHistory">
-          <text>{{ loadingHistory ? '加载中…' : '下拉加载更多历史' }}</text>
-        </view>
-
-        <view v-if="messages.length === 0 && !showTyping" class="cw-empty cw-empty-inline">
-          <view class="cw-empty-mark"><AppIcon name="message" :size="26" tone="primary" /></view>
-          <text class="cw-empty-title">开始对话</text>
-          <text class="cw-empty-text">在下方输入问题，回复会实时出现在这里。</text>
-        </view>
-
-        <template v-for="(item, index) in messages" :key="item.key">
-          <ChatRunPanel :run="runPanelOf(index)" :image-src="imageData" :changes="changesForRun(index)" />
-          <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
-            <view
-              class="cw-user-bubble"
-            >{{ item.text }}</view>
-            <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
-              <image
-                v-for="ref in item.imageRefs"
-                :key="ref.attachmentId"
-                class="cw-msg-image"
-                :src="imageData[ref.attachmentId] || ''"
-                mode="widthFix"
-                @tap="previewImage(ref)"
-              />
-            </view>
-            <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
-          </view>
-          <view v-else-if="item.role === 'assistant'" :id="messageElementId(item.key)" class="cw-assistant">
-            <view
-              v-if="item.text"
-              class="cw-assistant-bubble"
-            >
-              <ChatMarkdown :text="item.text" />
-            </view>
-            <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
-              <image
-                v-for="ref in item.imageRefs"
-                :key="ref.attachmentId"
-                class="cw-msg-image"
-                :src="imageData[ref.attachmentId] || ''"
-                mode="widthFix"
-                @tap="previewImage(ref)"
-              />
-            </view>
-            <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
-          </view>
-        </template>
-
-        <ChatRunPanel :run="runPanelOf(messages.length)" :image-src="imageData" :changes="changesForRun(messages.length)" />
-
-        <view v-if="liveAssistant" class="cw-assistant">
-          <view class="cw-assistant-bubble">
-            <ChatMarkdown :text="liveAssistant" />
-            <text v-if="liveStreaming" class="cw-stream-caret">▍</text>
-          </view>
-        </view>
-
-        <view v-if="showTyping" class="cw-assistant">
-          <view class="cw-typing">
-            <view class="cw-typing-dot" />
-            <view class="cw-typing-dot" />
-            <view class="cw-typing-dot" />
-            <text class="cw-typing-text">正在生成</text>
-          </view>
-        </view>
-
-        <view id="chat-bottom" class="cw-bottom-anchor" />
-      </scroll-view>
-
-      <view v-if="showJump" class="cw-jump-bottom" role="button" aria-label="回到最新消息" @tap="pinToBottom(true)">
-        <AppIcon name="arrow-down" :size="17" :stroke-width="2.2" tone="primary" />
-      </view>
-    </view>
+    <SessionTimeline
+      v-else
+      ref="timelineRef"
+      :messages="messages"
+      :image-data="imageData"
+      :run-panel-at="runPanelOf"
+      :changes-at="changesForRun"
+      :live-assistant="liveAssistant"
+      :live-streaming="liveStreaming"
+      :show-typing="showTyping"
+      :has-more-history="hasMoreHistory"
+      :loading-history="loadingHistory"
+      :ready="historyReady"
+      @load-history="loadHistory"
+      @preview-image="previewImage"
+    />
 
     <view v-if="attention && !loading && !error" class="cw-question-layer">
       <view class="cw-question-mask" />
@@ -2330,13 +2107,6 @@ async function applyArchiveSession(): Promise<void> {
   position: relative;
 }
 
-.cw-chat-body {
-  position: relative;
-  flex: 1;
-  min-height: 0;
-  display: flex;
-}
-
 /* 问答/授权弹层：从底部铺满内容区，卡片高度按实际可视高度限制，内部自己滚动。 */
 .cw-question-layer {
   position: absolute;
@@ -2367,13 +2137,6 @@ async function applyArchiveSession(): Promise<void> {
   pointer-events: auto;
 }
 
-.cw-scroll {
-  flex: 1;
-  min-height: 0;
-  padding: 20rpx 24rpx 8rpx;
-  box-sizing: border-box;
-}
-
 .cw-empty {
   flex: 1;
   display: flex;
@@ -2382,10 +2145,6 @@ async function applyArchiveSession(): Promise<void> {
   justify-content: center;
   gap: 14rpx;
   padding: 120rpx 48rpx;
-}
-
-.cw-empty-inline {
-  min-height: 60vh;
 }
 
 .cw-empty-mark {
@@ -2417,57 +2176,4 @@ async function applyArchiveSession(): Promise<void> {
   margin-top: 16rpx;
 }
 
-.cw-history-more {
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  min-height: 64rpx;
-  margin-bottom: 10rpx;
-  color: var(--primary);
-  font-size: var(--text-xs);
-  font-weight: 600;
-}
-
-.cw-history-more:active {
-  opacity: 0.7;
-}
-
-.cw-bottom-anchor {
-  height: 24rpx;
-}
-
-.cw-jump-bottom {
-  position: absolute;
-  right: 24rpx;
-  bottom: 24rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  width: 68rpx;
-  height: 68rpx;
-  border: 1rpx solid var(--line);
-  border-radius: 50%;
-  background: rgba(255, 255, 255, 0.96);
-  box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.14);
-}
-
-/* 流式正文末尾的光标，告诉用户这段还在增长。 */
-.cw-stream-caret {
-  display: inline-block;
-  margin-left: 2rpx;
-  color: var(--primary);
-  animation: cw-caret-blink 1s steps(2, start) infinite;
-}
-
-@keyframes cw-caret-blink {
-  to {
-    visibility: hidden;
-  }
-}
-
-@media (prefers-reduced-motion: reduce) {
-  .cw-stream-caret {
-    animation: none;
-  }
-}
 </style>
