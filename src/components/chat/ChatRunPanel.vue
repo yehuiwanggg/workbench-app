@@ -64,6 +64,25 @@ const hasSteps = computed(() => (props.run?.steps.length ?? 0) > 0)
 /** 整轮结束后，个别工具事件可能没收到结果（桥只按事件流归一），不能再转圈。 */
 const isRunning = computed(() => props.run?.running === true)
 
+/** 最近一步：优先找仍在执行的步骤，都结束了就取最后一条动作。 */
+const latestStep = computed<RunStepView | null>(() => {
+  const steps = props.run?.steps ?? []
+  if (steps.length === 0) return null
+  for (let index = steps.length - 1; index >= 0; index -= 1) {
+    if (steps[index].status === 'running') return steps[index]
+  }
+  return steps[steps.length - 1] ?? null
+})
+
+/** 折叠态第二行：正在执行的动作，展开前就能看到当前在做什么。 */
+const actionText = computed<string>(() => {
+  const step = latestStep.value
+  if (!isRunning.value || step === null) return ''
+  const summary = (step.summary || '').trim()
+  if (step.kind === 'reasoning') return summary !== '' ? `思考 ${summary}` : '思考中'
+  return summary !== '' ? `${step.label} · ${summary}` : step.label
+})
+
 function toggle(): void {
   if (!hasSteps.value) return
   expanded.value = !expanded.value
@@ -90,25 +109,28 @@ function toggleStep(step: RunStepView): void {
       aria-label="展开或收起执行过程"
       @tap="toggle"
     >
-      <view v-if="run.running" class="cw-run-pulse" aria-hidden="true" />
-      <AppIcon
-        v-else
-        class="cw-run-done-icon"
-        name="check"
-        :size="12"
-        :stroke-width="2.2"
-        tone="faint"
-      />
-      <text class="cw-run-title">{{ headText }}</text>
-      <text v-if="durationText" class="cw-run-time">，用时 {{ durationText }}</text>
-      <AppIcon
-        v-if="hasSteps"
-        class="cw-run-chevron"
-        :name="expanded ? 'chevron-up' : 'chevron-down'"
-        :size="12"
-        :stroke-width="2"
-        tone="faint"
-      />
+      <view class="cw-run-head-top">
+        <view v-if="run.running" class="cw-run-pulse" aria-hidden="true" />
+        <AppIcon
+          v-else
+          class="cw-run-done-icon"
+          name="check"
+          :size="12"
+          :stroke-width="2.2"
+          tone="faint"
+        />
+        <text class="cw-run-title">{{ headText }}</text>
+        <text v-if="durationText" class="cw-run-time">，用时 {{ durationText }}</text>
+        <AppIcon
+          v-if="hasSteps"
+          class="cw-run-chevron"
+          :name="expanded ? 'chevron-up' : 'chevron-down'"
+          :size="12"
+          :stroke-width="2"
+          tone="faint"
+        />
+      </view>
+      <text v-if="actionText" class="cw-run-action">{{ actionText }}</text>
     </view>
 
     <view v-if="changes && changes.total > 0" class="cw-changes">
@@ -194,16 +216,34 @@ function toggleStep(step: RunStepView): void {
   margin: 6rpx 0 14rpx;
 }
 
-/* 折叠态只占一行：状态 + 用时，和桌面端一致。 */
+/* 折叠态：第一行状态+用时，第二行最近动作；两行都限制在内容区宽度内。 */
 .cw-run-head {
-  display: inline-flex;
-  align-items: center;
-  gap: 8rpx;
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: 2rpx;
   min-height: 44rpx;
   max-width: 100%;
   color: var(--faint);
   font-size: var(--text-xs);
   line-height: 1.5;
+}
+
+.cw-run-head-top {
+  display: inline-flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+  max-width: 100%;
+}
+
+.cw-run-action {
+  max-width: 100%;
+  padding-left: 20rpx;
+  overflow: hidden;
+  color: var(--muted);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cw-run-head.is-expandable:active {
