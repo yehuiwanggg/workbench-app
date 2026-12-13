@@ -15,6 +15,7 @@ import SessionMoreMenu from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import SessionTimeline from '@/components/session/SessionTimeline.vue'
 import { useSessionAttention } from './useSessionAttention'
+import { useSessionFollow } from './useSessionFollow'
 import { useSessionMenus } from './useSessionMenus'
 import type { QueueRow } from '@/components/chat/queue-types'
 import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
@@ -50,11 +51,7 @@ import {
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
-import {
-  followGatewaySession,
-  type GatewayFollowHandle,
-  type GatewayFollowSnapshot,
-} from '@/api/gateway-follow'
+import type { GatewayFollowSnapshot } from '@/api/gateway-follow'
 import { currentBinding, isRelayGateway } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
@@ -213,6 +210,25 @@ const {
   },
   syncSessionMeta: () => syncSessionMeta(),
 })
+// 实时连接与兜底轮询：页面只提供消息处理函数，连接生命周期在 composable 里。
+const { startPolling, stopPolling, startFollowing, stopFollowing } = useSessionFollow({
+  sessionId,
+  running,
+  isLoaded: () => loaded,
+  refresh: () => refresh(),
+  onSnapshot: handleFollowSnapshot,
+  onEvent: handleFollowEvent,
+  onAssistantStream: handleAssistantStream,
+  addressOptions: () => addressOptions(),
+  isRelay: () => isRelayGateway(),
+  onRelayMode: () => {
+    relayPolling = true
+  },
+  onStop: () => {
+    relayPolling = false
+    clearLiveMessage()
+  },
+})
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
@@ -304,12 +320,6 @@ function runPanelOf(index: number): RunPanelView | null {
 
 let loaded = false
 let polling = false
-let pollTimer: ReturnType<typeof setInterval> | null = null
-// SSE 长连接负责 token 级增量；断开时退回 1s 轮询，保证最终时间线仍然完整。
-let follow: GatewayFollowHandle | null = null
-let followStopped = true
-let followRetryTimer: ReturnType<typeof setTimeout> | null = null
-let followRetryDelay = 1_000
 // 提交答案后，服务端要等 Agent 真正开跑才把 running 置为 true；这段窗口内不能立刻停表。
 let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
@@ -675,35 +685,13 @@ async function refresh(force = false): Promise<void> {
   }
 }
 
-function startPolling(delay = 1_000): void {
-  if (pollTimer) {
-    if (pollDelayMs === delay) return
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-  // 桌面端是流式推送；Gateway 只暴露 timeline 快照，用轮询接近流式观感。
-  // 中继链路上空闲时放慢到 2 秒，少和健康检查、发送请求抢通道。
-  pollDelayMs = delay
-  pollTimer = setInterval(() => void refresh(), delay)
-}
-
-function stopPolling(): void {
-  if (pollTimer) {
-    clearInterval(pollTimer)
-    pollTimer = null
-  }
-}
-
-/**
- * 底部任务卡片 + 排队区：todo 投影只读展示，queue 支持编辑/删除/立即插队。
- * 运行中每 2.5 秒拉一次；两者都为空且本会话空闲时停止，不额外常驻轮询。
- */
-const todos = ref<GatewayTodo[]>([])
-const queue = ref<QueueRow[]>([])
-let todoTimer: ReturnType<typeof setTimeout> | null = null
+// 待办/排队轮询：只在会话运行、有排队或有待办时继续，空闲时完全停表。
 let todoPolling = false
 let queuePolling = false
-let todoStopped = true
+let todoStopped = false
+let todoTimer: ReturnType<typeof setTimeout> | null = null
+const todos = ref<GatewayTodo[]>([])
+const queue = ref<QueueRow[]>([])
 
 async function refreshTodos(): Promise<void> {
   if (todoPolling || sessionId.value === '') return
@@ -888,58 +876,6 @@ function handleFollowEvent(item: GatewayTimelineItem): void {
   }
   if (item.kind === 'user' || item.kind === 'assistant') running.value = true
   scheduleLiveScroll()
-}
-
-function scheduleFollowReconnect(): void {
-  if (followStopped || followRetryTimer !== null) return
-  followRetryTimer = setTimeout(() => {
-    followRetryTimer = null
-    startFollowing()
-  }, followRetryDelay)
-  followRetryDelay = Math.min(followRetryDelay * 2, 10_000)
-}
-
-function startFollowing(): void {
-  if (follow !== null || sessionId.value === '') return
-  // 中继地址没有流式通道：follow 会被整包缓冲，25 秒后才以错误结束，
-  // 既拿不到增量，又占住一条桌面端中继通道。这里直接退回轮询。
-  if (isRelayGateway()) {
-    relayPolling = true
-    startPolling(running.value ? 1_000 : 2_000)
-    return
-  }
-  followStopped = false
-  follow = followGatewaySession(sessionId.value, {
-    onOpen: () => {
-      followRetryDelay = 1_000
-      // 断线重连后状态可能已经翻篇（期间漏了 turn/end）：拉一次 state 对账，
-      // 避免「正在执行」的计时一直往上涨。
-      if (loaded) void refresh(true)
-    },
-    onSnapshot: handleFollowSnapshot,
-    onEvent: handleFollowEvent,
-    onAssistantStream: handleAssistantStream,
-    onError: () => {
-      follow = null
-      scheduleFollowReconnect()
-    },
-    onClose: () => {
-      follow = null
-      scheduleFollowReconnect()
-    },
-  }, { maxMessages: 30, ...addressOptions() })
-}
-
-function stopFollowing(): void {
-  followStopped = true
-  relayPolling = false
-  if (followRetryTimer !== null) {
-    clearTimeout(followRetryTimer)
-    followRetryTimer = null
-  }
-  follow?.stop()
-  follow = null
-  clearLiveMessage()
 }
 
 function toast(titleText: string): void {
