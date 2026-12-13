@@ -3,7 +3,7 @@
  * 会话/项目页顶部的工作台卡片：点开列出所有已配对工作台，选中即切换。
  * 气泡位置按卡片实际位置量，宽度跟卡片对齐。
  */
-import { ref } from 'vue'
+import { getCurrentInstance, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import type { WorkbenchBinding } from '@/services/bindings'
 
@@ -20,6 +20,7 @@ const emit = defineEmits<{
   (event: 'manage'): void
 }>()
 
+const instance = getCurrentInstance()
 const open = ref(false)
 const top = ref(0)
 const right = ref(0)
@@ -28,7 +29,10 @@ const maxHeight = ref(0)
 
 function openMenu(): void {
   try {
-    uni.createSelectorQuery()
+    // 页面里同时挂着会话/项目两个视图，各自都有一个 .wb-switch；
+    // 必须限定在本组件内查询，否则会量到另一个隐藏视图的位置，弹层跑偏。
+    const query = instance?.proxy ? uni.createSelectorQuery().in(instance.proxy) : uni.createSelectorQuery()
+    query
       .select('.wb-switch')
       .boundingClientRect((result) => {
         const rect = Array.isArray(result) ? result[0] : result
