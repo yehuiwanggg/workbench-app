@@ -112,12 +112,6 @@ defineExpose({ refresh })
         <text class="pw-row-value">{{ workbenchValue }}</text>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
-      <view class="pw-row" role="button" @tap="emit('navigate', 'projects')">
-        <view class="pw-row-icon"><AppIcon name="git" :size="20" tone="primary" /></view>
-        <view class="pw-row-main"><text class="pw-row-title">项目与 Git</text></view>
-        <text class="pw-row-value">查看</text>
-        <AppIcon name="chevron-right" :size="15" tone="faint" />
-      </view>
       <view class="pw-row" role="button" @tap="toast(`Workbench ${appVersion.versionName}`)">
         <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">关于 Workbench</text></view>
