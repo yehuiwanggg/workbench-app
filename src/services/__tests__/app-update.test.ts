@@ -5,6 +5,7 @@ import {
   shouldCleanCachedApk,
   isForceUpdate,
   shouldPromptUpdate,
+  shouldApplyWgt,
   type CachedApk,
 } from '@/services/app-update'
 
@@ -21,9 +22,30 @@ const release: AppRelease = {
   force: false,
   publishedAt: null,
   downloadUrl: 'http://127.0.0.1:8790/cp/v1/apps/__UNI__99DA4AF/releases/android/app.apk',
+  wgt: null,
 }
 
 describe('App 更新判断', () => {
+  it('wgt 只在高版本且未应用过时提示', () => {
+    const wgtRelease = {
+      ...release,
+      versionCode: 101,
+      wgt: {
+        versionCode: 102,
+        versionName: '0.1.2',
+        fileName: 'app.wgt',
+        fileSize: 1024,
+        sha256: null,
+        publishedAt: null,
+        downloadUrl: 'http://127.0.0.1:8790/app.wgt',
+      },
+    }
+    expect(shouldApplyWgt(wgtRelease, { versionName: '0.1.1', versionCode: 101 })).toBe(true)
+    // APK 已经追上资源包版本时不再需要 wgt
+    expect(shouldApplyWgt(wgtRelease, { versionName: '0.1.2', versionCode: 102 })).toBe(false)
+    expect(shouldApplyWgt({ ...release, wgt: null }, { versionName: '0.1.1', versionCode: 101 })).toBe(false)
+  })
+
   it('只有远端 versionCode 更高才提示更新', () => {
     expect(shouldPromptUpdate(release, { versionName: '0.1.0', versionCode: 100 })).toBe(true)
     expect(shouldPromptUpdate(release, { versionName: '0.1.1', versionCode: 101 })).toBe(false)

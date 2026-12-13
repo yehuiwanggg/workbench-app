@@ -20,6 +20,44 @@ const CHECK_DELAY_MS = 1800
 /** 手动检查失败后的重试延迟：给工作台重连/控制面抖动留出恢复时间。 */
 const MANUAL_RETRY_DELAY_MS = 800
 const APK_CACHE_KEY = 'workbench.update.apk.v1'
+// 已应用的 wgt 版本：APK 版本号不变，只能靠这个标记避免重复提示同一个资源包。
+const WGT_STATE_KEY = 'workbench.update.wgt.v1'
+
+interface WgtState {
+  versionCode: number
+  appliedAt: number
+}
+
+function readWgtState(): WgtState | null {
+  try {
+    const value = uni.getStorageSync(WGT_STATE_KEY) as Partial<WgtState> | null | undefined
+    if (!value || typeof value !== 'object') return null
+    if (typeof value.versionCode !== 'number') return null
+    return { versionCode: value.versionCode, appliedAt: Number(value.appliedAt) || 0 }
+  } catch {
+    return null
+  }
+}
+
+function writeWgtState(versionCode: number): void {
+  try {
+    uni.setStorageSync(WGT_STATE_KEY, { versionCode, appliedAt: Date.now() })
+  } catch {
+    // 写不进去最多下次再提示一次，不影响本次安装。
+  }
+}
+
+/**
+ * 资源包版本高于当前 APK、且没应用过才提示。
+ * APK 已经追上资源包版本时（升级安装后）也不再需要 wgt。
+ */
+export function shouldApplyWgt(release: AppRelease, current: AppVersionInfo): boolean {
+  const wgt = release.wgt
+  if (!wgt) return false
+  if (!Number.isFinite(wgt.versionCode) || wgt.versionCode <= current.versionCode) return false
+  const applied = readWgtState()
+  return applied === null || wgt.versionCode > applied.versionCode
+}
 
 export interface CachedApk {
   versionCode: number
@@ -248,6 +286,88 @@ async function downloadAndInstall(release: AppRelease): Promise<void> {
   // #endif
 }
 
+function saveWgtFile(tempFilePath: string): Promise<string> {
+  return new Promise((resolve) => {
+    uni.saveFile({
+      tempFilePath,
+      success: (result) => resolve(result.savedFilePath),
+      fail: () => resolve(tempFilePath),
+    })
+  })
+}
+
+function installWgt(filePath: string, versionCode: number): void {
+  markUpdateInstalling()
+  plus.runtime.install(
+    filePath,
+    // 资源包的 versionCode 高于 APK，必须允许强制安装，否则会被版本号校验挡下。
+    { force: true },
+    () => {
+      // 先记标记再重启：新包启动时不会再提示同一个资源包。
+      writeWgtState(versionCode)
+      finishUpdateDownload()
+      plus.runtime.restart()
+    },
+    (error) => {
+      finishUpdateDownload()
+      showInstallError(error.message || '资源包安装失败，请稍后重试。')
+    },
+  )
+}
+
+async function downloadAndApplyWgt(release: AppRelease): Promise<void> {
+  // #ifdef APP-PLUS
+  const wgt = release.wgt
+  if (!wgt) return
+  beginUpdateDownload(wgt.versionName ?? release.versionName)
+  let lastPercent = -1
+  const task = uni.downloadFile({
+    url: normalizeDownloadUrl(wgt.downloadUrl),
+    success: async (result) => {
+      if (result.statusCode !== 200) {
+        finishUpdateDownload()
+        showInstallError('资源包下载失败，请稍后重试。')
+        return
+      }
+      markUpdatePreparing()
+      const filePath = await saveWgtFile(result.tempFilePath)
+      finishUpdateDownload()
+      installWgt(filePath, wgt.versionCode)
+    },
+    fail: () => {
+      finishUpdateDownload()
+      showInstallError('无法连接更新服务器，请检查手机网络后重试。')
+    },
+  })
+  task.onProgressUpdate((progress) => {
+    const percent = normalizeDownloadPercent(progress.progress)
+    if (percent === lastPercent) return
+    lastPercent = percent
+    setUpdateDownloadProgress(percent, progress.totalBytesWritten, progress.totalBytesExpectedToWrite)
+  })
+  // #endif
+}
+
+/** 只改 JS/CSS 的资源包：不改版本号，装完自动重启。 */
+function promptWgtUpdate(release: AppRelease): void {
+  const wgt = release.wgt
+  if (!wgt) return
+  const size = formatSize(wgt.fileSize)
+  uni.showModal({
+    title: '有新内容可更新',
+    content: [
+      `资源包：${wgt.versionName ?? wgt.versionCode}`,
+      size ? `大小：${size}` : '',
+      '更新后应用会自动重启。',
+    ].filter(Boolean).join('\n'),
+    confirmText: '立即更新',
+    cancelText: '稍后',
+    success: (result) => {
+      if (result.confirm) void downloadAndApplyWgt(release)
+    },
+  })
+}
+
 function promptUpdate(release: AppRelease, current: AppVersionInfo): void {
   const force = isForceUpdate(release, current)
   const lines = [
@@ -304,11 +424,19 @@ export async function checkForUpdate(options: { silent?: boolean; manual?: boole
     const current = getAppVersion()
     cleanupUpdateCache(current)
     const release = await fetchLatestReleaseForCheck(manual)
-    if (!release || !shouldPromptUpdate(release, current)) {
+    if (!release) {
       if (manual) toast('已是最新版本')
       return
     }
-    promptUpdate(release, current)
+    if (shouldPromptUpdate(release, current)) {
+      promptUpdate(release, current)
+      return
+    }
+    if (shouldApplyWgt(release, current)) {
+      promptWgtUpdate(release)
+      return
+    }
+    if (manual) toast('已是最新版本')
   } catch {
     if (manual) toast('检查更新失败，请稍后重试')
   } finally {
