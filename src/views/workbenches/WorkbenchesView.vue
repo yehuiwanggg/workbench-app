@@ -6,6 +6,7 @@ import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
 import WorkbenchPairingSheet from './components/WorkbenchPairingSheet.vue'
 import { useWorkbenches } from './useWorkbenches'
 import { useSession } from '@/stores/session'
+import { relativeTime } from '@/utils/format'
 import type { TabKey } from '@/types/navigation'
 
 const props = defineProps<{ active: boolean }>()
@@ -30,6 +31,9 @@ const {
   bindingId,
   bindError,
   bindExisting,
+  removingId,
+  removeError,
+  removeWorkbench,
   label,
   metaText,
   openRename,
@@ -66,6 +70,21 @@ async function onBind(workbench: Parameters<typeof bindExisting>[0]): Promise<vo
   if (!bound) return
   uni.showToast({ title: '已恢复工作台', icon: 'none' })
   emit('navigate', 'sessions')
+}
+
+function removeWithConfirm(name: string, workbenchId: string): void {
+  if (removingId.value !== '') return
+  uni.showModal({
+    title: '删除工作台？',
+    content: `「${name}」从账号下删除后，已配对的手机会失去访问权限。`,
+    confirmText: '删除',
+    success: (result) => {
+      if (!result.confirm) return
+      void removeWorkbench(workbenchId).then((removed) => {
+        if (removed) uni.showToast({ title: '已删除', icon: 'none' })
+      })
+    },
+  })
 }
 
 async function confirmAdd(): Promise<void> {
@@ -139,11 +158,24 @@ defineExpose({ refresh: load, beginAdd: openAdd })
         <view class="wb-dot" :class="{ 'is-online': wb.online }" />
         <view class="wb-discover-copy">
           <text class="wb-discover-name">{{ wb.name }}</text>
-          <text class="wb-discover-meta">{{ wb.online ? '在线' : '离线，先启动电脑端' }}</text>
+          <text class="wb-discover-meta">
+            {{ wb.online ? '在线' : wb.lastSeenAt ? `离线 · 最后在线 ${relativeTime(wb.lastSeenAt)}` : '离线，先启动电脑端' }}
+          </text>
         </view>
-        <text class="wb-discover-action">{{ bindingId === wb.id ? '连接中…' : '连接' }}</text>
+        <view class="wb-discover-actions">
+          <text class="wb-discover-action">{{ bindingId === wb.id ? '连接中…' : '连接' }}</text>
+          <view
+            class="wb-discover-remove"
+            role="button"
+            aria-label="删除工作台"
+            @tap.stop="removeWithConfirm(wb.name, wb.id)"
+          >
+            <AppIcon name="trash" :size="15" :stroke-width="1.9" tone="muted" />
+          </view>
+        </view>
       </view>
       <text v-if="bindError" class="wb-discover-error">{{ bindError }}</text>
+      <text v-if="removeError" class="wb-discover-error">{{ removeError }}</text>
     </view>
 
     <view
@@ -176,6 +208,7 @@ defineExpose({ refresh: load, beginAdd: openAdd })
         :current="row.binding.id === currentId"
         @open="openWorkbench(row)"
         @rename="openRename(row)"
+        @remove="removeWithConfirm(label(row), row.binding.id)"
       />
       <view class="wb-add" role="button" @tap="openAdd">
         <AppIcon name="plus" :size="18" :stroke-width="2" tone="primary" />
@@ -338,6 +371,26 @@ defineExpose({ refresh: load, beginAdd: openAdd })
 .wb-discover-meta {
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+.wb-discover-actions {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+}
+
+.wb-discover-remove {
+  width: 52rpx;
+  height: 52rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16rpx;
+}
+
+.wb-discover-remove:active {
+  background: var(--surface-3);
 }
 
 .wb-discover-action {

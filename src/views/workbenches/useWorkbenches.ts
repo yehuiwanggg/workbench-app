@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/http'
-import { bindWorkbench, confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
+import { bindWorkbench, confirmPairingByCode, deleteWorkbench, listWorkbenches } from '@/api/workbenches'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
@@ -9,6 +9,7 @@ import {
   isRelayGateway,
   listBindings,
   normalizeGatewayUrl,
+  removeBinding,
   setCurrentBinding,
   upsertBinding,
 } from '@/services/bindings'
@@ -31,6 +32,9 @@ export function useWorkbenches() {
   const available = ref<WorkbenchSummary[]>([])
   const bindingId = ref('')
   const bindError = ref('')
+  // 删除工作台请求进行中的 id：按钮立即置灰并拦住重复点击。
+  const removingId = ref('')
+  const removeError = ref('')
 
   const onlineCount = computed(() => rows.value.filter((row) => row.online).length)
 
@@ -155,6 +159,36 @@ export function useWorkbenches() {
       return false
     } finally {
       addBusy.value = false
+    }
+  }
+
+  /**
+   * 删除账号下的一条工作台记录：服务端删除后，本机的绑定/设备授权也一并清掉；
+   * 如果删的是当前工作台，自动切到剩下的第一台，避免页面停在不可用的绑定上。
+   */
+  async function removeWorkbench(workbenchId: string): Promise<boolean> {
+    if (removingId.value !== '') return false
+    removingId.value = workbenchId
+    removeError.value = ''
+    try {
+      await deleteWorkbench(workbenchId)
+      const bindings = listBindings()
+      if (bindings.some((item) => item.id === workbenchId)) {
+        removeBinding(workbenchId)
+        const remaining = bindings.filter((item) => item.id !== workbenchId)
+        if (remaining.length > 0) setCurrentBinding(remaining[0]!.id)
+        resetConnectionCache()
+      }
+      currentId.value = currentBinding()?.id ?? ''
+      await load()
+      return true
+    } catch (value) {
+      removeError.value = value instanceof ApiError || value instanceof Error
+        ? value.message
+        : describeConnectionError(value)
+      return false
+    } finally {
+      removingId.value = ''
     }
   }
 
@@ -296,6 +330,9 @@ export function useWorkbenches() {
     bindingId,
     bindError,
     bindExisting,
+    removingId,
+    removeError,
+    removeWorkbench,
     label,
     metaText,
     openRename,

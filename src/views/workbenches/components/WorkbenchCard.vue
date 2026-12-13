@@ -12,6 +12,7 @@ defineProps<{
 const emit = defineEmits<{
   open: []
   rename: []
+  remove: []
 }>()
 </script>
 
@@ -31,6 +32,9 @@ const emit = defineEmits<{
         <view class="wb-tools">
           <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="emit('rename')">
             <AppIcon name="edit" :size="15" tone="muted" />
+          </view>
+          <view class="wb-edit" role="button" aria-label="删除工作台" @tap.stop="emit('remove')">
+            <AppIcon name="trash" :size="15" tone="muted" />
           </view>
           <view v-if="current" class="wb-state">
             <AppIcon name="check" :size="12" tone="primary" :stroke-width="2.2" />

@@ -47,3 +47,11 @@ export function bindWorkbench(input: {
     body: { deviceName: input.deviceName, devicePublicKey: input.devicePublicKey },
   })
 }
+
+/** 删除账号下的一台工作台（同时会让已配对设备失去访问授权）。 */
+export function deleteWorkbench(workbenchId: string): Promise<null> {
+  return request<null>({
+    path: `/cp/v1/workbenches/${encodeURIComponent(workbenchId)}`,
+    method: 'DELETE',
+  })
+}

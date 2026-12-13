@@ -20,6 +20,7 @@
       "style": {
         "navigationBarTitleText": "会话详情",
         "navigationStyle": "custom",
+        "disableScroll": true,
         "app-plus": {
           "softinputMode": "adjustResize"
         }

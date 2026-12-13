@@ -1151,7 +1151,7 @@ async function stop(): Promise<void> {
 </script>
 
 <template>
-  <view class="pw-screen cw-chat-screen" :style="screenHeight > 0 ? { height: `${screenHeight}px` } : {}">
+  <view class="pw-screen cw-chat-screen" :style="{ height: screenHeight > 0 ? `${screenHeight}px` : '100%' }">
     <AppStatusBar />
     <ChatHeader
       :title="title"
@@ -1305,6 +1305,8 @@ async function stop(): Promise<void> {
 <style scoped lang="scss">
 .cw-chat-screen {
   position: relative;
+  height: 100%;
+  overflow: hidden;
 }
 
 /* 问答/授权弹层：从底部铺满内容区，卡片高度按实际可视高度限制，内部自己滚动。 */
