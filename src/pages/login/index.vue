@@ -7,6 +7,7 @@ import { ApiError } from '@/api/http'
 import { detectDeviceName } from '@/services/device-identity'
 import { getAppVersion } from '@/services/app-update'
 import { signIn, signUp, useSession } from '@/stores/session'
+import { currentBinding } from '@/services/bindings'
 
 const session = useSession()
 const appVersion = getAppVersion()
@@ -20,6 +21,11 @@ const error = ref('')
 const isRegister = computed(() => mode.value === 'register')
 
 const HOME_URL = '/pages/shell/index'
+
+/** 还没有任何绑定时落到「工作台」页，登录后可以直接恢复账号下的工作台。 */
+function homeUrl(): string {
+  return currentBinding() ? HOME_URL : `${HOME_URL}?tab=workbenches`
+}
 let navigatingHome = false
 
 /**
@@ -35,7 +41,7 @@ function openHome(): void {
       if (settled) return
       settled = true
       uni.redirectTo({
-        url: HOME_URL,
+        url: homeUrl(),
         success: () => {
           navigatingHome = false
         },
@@ -47,7 +53,7 @@ function openHome(): void {
       })
     }
     uni.reLaunch({
-      url: HOME_URL,
+      url: homeUrl(),
       success: () => {
         // 页面销毁后模块仍在内存里，复位标记才能在退出登录后再次跳转。
         settled = true

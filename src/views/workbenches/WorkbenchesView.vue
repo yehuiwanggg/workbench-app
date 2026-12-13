@@ -26,6 +26,10 @@ const {
   addBusy,
   addError,
   canAdd,
+  available,
+  bindingId,
+  bindError,
+  bindExisting,
   label,
   metaText,
   openRename,
@@ -54,6 +58,13 @@ const initial = computed(() => {
 
 function openWorkbench(row: Parameters<typeof select>[0]): void {
   select(row)
+  emit('navigate', 'sessions')
+}
+
+async function onBind(workbench: Parameters<typeof bindExisting>[0]): Promise<void> {
+  const bound = await bindExisting(workbench)
+  if (!bound) return
+  uni.showToast({ title: '已恢复工作台', icon: 'none' })
   emit('navigate', 'sessions')
 }
 
@@ -113,7 +124,32 @@ defineExpose({ refresh: load, beginAdd: openAdd })
       <view class="pw-btn is-ghost state-btn" role="button" @tap="load">重试</view>
     </view>
 
-    <view v-else-if="rows.length === 0" class="state-block">
+    <view v-if="!loading && !error && available.length" class="discover">
+      <view class="list-head">
+        <text class="section-title">账号下的工作台</text>
+        <text class="section-count">登录即可恢复</text>
+      </view>
+      <view
+        v-for="wb in available"
+        :key="wb.id"
+        class="wb-discover"
+        role="button"
+        @tap="onBind(wb)"
+      >
+        <view class="wb-dot" :class="{ 'is-online': wb.online }" />
+        <view class="wb-discover-copy">
+          <text class="wb-discover-name">{{ wb.name }}</text>
+          <text class="wb-discover-meta">{{ wb.online ? '在线' : '离线，先启动电脑端' }}</text>
+        </view>
+        <text class="wb-discover-action">{{ bindingId === wb.id ? '连接中…' : '连接' }}</text>
+      </view>
+      <text v-if="bindError" class="wb-discover-error">{{ bindError }}</text>
+    </view>
+
+    <view
+      v-if="!loading && !error && rows.length === 0 && available.length === 0"
+      class="state-block"
+    >
       <view class="empty-illustration">
         <view class="empty-screen">
           <view class="empty-line" />
@@ -126,7 +162,7 @@ defineExpose({ refresh: load, beginAdd: openAdd })
       <view class="pw-btn is-primary state-btn" role="button" @tap="openAdd">添加工作台</view>
     </view>
 
-    <view v-else class="list">
+    <view v-if="!loading && !error && rows.length > 0" class="list">
       <view class="list-head">
         <text class="section-title">全部工作台</text>
         <text class="section-count">{{ onlineCount }} / {{ rows.length }} 在线</text>
@@ -247,6 +283,73 @@ defineExpose({ refresh: load, beginAdd: openAdd })
 .section-count {
   font-size: var(--text-xs);
   color: var(--muted);
+}
+
+.discover {
+  display: flex;
+  flex-direction: column;
+  gap: 14rpx;
+  margin-bottom: 28rpx;
+}
+
+.wb-discover {
+  display: flex;
+  align-items: center;
+  gap: 18rpx;
+  padding: 26rpx 28rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 30rpx;
+  background: var(--surface);
+}
+
+.wb-discover:active {
+  background: var(--primary-soft);
+}
+
+.wb-dot {
+  width: 16rpx;
+  height: 16rpx;
+  border-radius: 50%;
+  background: var(--muted);
+  flex: none;
+}
+
+.wb-dot.is-online {
+  background: var(--green, #2f9e63);
+}
+
+.wb-discover-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 6rpx;
+}
+
+.wb-discover-name {
+  font-size: var(--text-base);
+  font-weight: 600;
+  color: var(--ink-1);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.wb-discover-meta {
+  font-size: var(--text-xs);
+  color: var(--muted);
+}
+
+.wb-discover-action {
+  flex: none;
+  font-size: var(--text-sm);
+  font-weight: 600;
+  color: var(--primary);
+}
+
+.wb-discover-error {
+  font-size: var(--text-xs);
+  color: var(--danger, #d64545);
 }
 
 .state-block {

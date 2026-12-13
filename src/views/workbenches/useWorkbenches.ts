@@ -1,6 +1,7 @@
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/http'
-import { confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
+import { bindWorkbench, confirmPairingByCode, listWorkbenches } from '@/api/workbenches'
+import type { WorkbenchSummary } from '@/types/control-plane'
 import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
   currentBinding,
@@ -26,6 +27,10 @@ export function useWorkbenches() {
   const error = ref('')
   const loadedOnce = ref(false)
   const currentId = ref(currentBinding()?.id ?? '')
+  // 账号下已注册、但这台手机还没绑定的工作台：重装或换机后用来一键恢复。
+  const available = ref<WorkbenchSummary[]>([])
+  const bindingId = ref('')
+  const bindError = ref('')
 
   const onlineCount = computed(() => rows.value.filter((row) => row.online).length)
 
@@ -154,14 +159,67 @@ export function useWorkbenches() {
   }
 
   /**
+   * 免配对码恢复绑定：账号登录态已证明身份，直接向控制面要这台工作台的 pairingGrant。
+   * 一台手机可以依次绑定多台电脑；绑定成功就切到该工作台。
+   */
+  async function bindExisting(workbench: WorkbenchSummary): Promise<boolean> {
+    if (bindingId.value !== '') return false
+    bindingId.value = workbench.id
+    bindError.value = ''
+    try {
+      const deviceName = detectDeviceName()
+      const paired = await bindWorkbench({
+        workbenchId: workbench.id,
+        deviceName,
+        devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
+      })
+      const gatewayUrl = paired.workbench.gatewayUrl
+      if (!gatewayUrl) {
+        bindError.value = '这台工作台还没有上报网关地址，先确认电脑端在线并开启手机远程'
+        return false
+      }
+      const relayGatewayUrl = paired.workbench.relayGatewayUrl
+        ? normalizeGatewayUrl(paired.workbench.relayGatewayUrl)
+        : undefined
+      const grant = await exchangeDeviceToken({
+        gatewayUrl,
+        relayGatewayUrl,
+        pairingGrant: paired.pairingGrant,
+        deviceName,
+      })
+      upsertBinding({
+        id: paired.workbench.id,
+        name: paired.workbench.name,
+        gatewayUrl: grant.gatewayUrl || gatewayUrl,
+        relayGatewayUrl,
+        deviceToken: grant.deviceToken,
+        deviceId: grant.deviceId,
+        pairedAt: new Date().toISOString(),
+      })
+      setCurrentBinding(paired.workbench.id)
+      resetConnectionCache()
+      currentId.value = paired.workbench.id
+      await load()
+      return true
+    } catch (value) {
+      bindError.value =
+        value instanceof ApiError || value instanceof Error
+          ? value.message
+          : describeConnectionError(value)
+      return false
+    } finally {
+      bindingId.value = ''
+    }
+  }
+
+  /**
  * 旧绑定存的是控制面中继地址；控制面改成优先下发隧道地址后，这里静默升级，
  * 老用户不用重新配对就能拿到 SSE 直连。失败时保持原地址。
  */
-  async function upgradeRelayBindings(): Promise<void> {
+  async function upgradeRelayBindings(workbenches: WorkbenchSummary[]): Promise<void> {
     const bindings = listBindings().filter((item) => isRelayGateway(item.gatewayUrl))
     if (bindings.length === 0) return
     try {
-      const workbenches = await listWorkbenches()
       const reported = new Map(workbenches.map((item) => [item.id, item.gatewayUrl ?? '']))
       const server = getServerUrl().replace(/\/+$/, '')
       for (const binding of bindings) {
@@ -186,10 +244,19 @@ export function useWorkbenches() {
     error.value = ''
     if (!loadedOnce.value) loading.value = true
     try {
-      await upgradeRelayBindings()
+      // 账号下的工作台列表一次拿全：既用于升级旧中继绑定，也用于发现未绑定的工作台。
+      let serverList: WorkbenchSummary[] = []
+      try {
+        serverList = await listWorkbenches()
+      } catch {
+        // 控制面不可达时只影响恢复入口，本地已有绑定照常展示。
+      }
+      await upgradeRelayBindings(serverList)
       const list = await listBoundWorkbenches()
       if (token !== loadToken) return
       rows.value = list
+      const boundIds = new Set(listBindings().map((item) => item.id))
+      available.value = serverList.filter((item) => !boundIds.has(item.id))
       currentId.value = currentBinding()?.id ?? ''
       loadedOnce.value = true
     } catch (value) {
@@ -225,6 +292,10 @@ export function useWorkbenches() {
     addBusy,
     addError,
     canAdd,
+    available,
+    bindingId,
+    bindError,
+    bindExisting,
     label,
     metaText,
     openRename,
