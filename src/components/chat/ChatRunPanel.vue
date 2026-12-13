@@ -133,29 +133,6 @@ function toggleStep(step: RunStepView): void {
       <text v-if="actionText" class="cw-run-action">{{ actionText }}</text>
     </view>
 
-    <view v-if="changes && changes.total > 0" class="cw-changes">
-      <view class="cw-changes-head" role="button" @tap="changesOpen = !changesOpen">
-        <AppIcon name="git" :size="13" :stroke-width="1.9" tone="muted" />
-        <text class="cw-changes-title">改动 {{ changes.total }} 个文件</text>
-        <text class="cw-changes-stat">+{{ changes.added }} −{{ changes.deleted }}</text>
-        <AppIcon
-          class="cw-changes-chevron"
-          :name="changesOpen ? 'chevron-up' : 'chevron-down'"
-          :size="11"
-          :stroke-width="2"
-          tone="faint"
-        />
-      </view>
-      <scroll-view v-if="changesOpen" scroll-y class="cw-changes-list">
-        <view v-for="file in changes.files" :key="file.path" class="cw-changes-row">
-          <text class="cw-changes-path">{{ file.display }}</text>
-          <text v-if="file.binary" class="cw-changes-counts">二进制</text>
-          <text v-else-if="file.oversized" class="cw-changes-counts">过大</text>
-          <text v-else class="cw-changes-counts">+{{ file.added }} −{{ file.deleted }}</text>
-        </view>
-      </scroll-view>
-    </view>
-
     <view v-if="expanded && hasSteps" class="cw-run-steps">
       <view v-for="step in run.steps" :key="step.key" class="cw-run-step-wrap">
         <view
@@ -207,6 +184,29 @@ function toggleStep(step: RunStepView): void {
           </view>
         </view>
       </view>
+    </view>
+
+    <view v-if="changes && changes.total > 0" class="cw-changes">
+      <view class="cw-changes-head" role="button" @tap="changesOpen = !changesOpen">
+        <AppIcon name="git" :size="13" :stroke-width="1.9" tone="muted" />
+        <text class="cw-changes-title">改动 {{ changes.total }} 个文件</text>
+        <text class="cw-changes-stat">+{{ changes.added }} −{{ changes.deleted }}</text>
+        <AppIcon
+          class="cw-changes-chevron"
+          :name="changesOpen ? 'chevron-up' : 'chevron-down'"
+          :size="11"
+          :stroke-width="2"
+          tone="faint"
+        />
+      </view>
+      <scroll-view v-if="changesOpen" scroll-y class="cw-changes-list">
+        <view v-for="file in changes.files" :key="file.path" class="cw-changes-row">
+          <text class="cw-changes-path">{{ file.display }}</text>
+          <text v-if="file.binary" class="cw-changes-counts">二进制</text>
+          <text v-else-if="file.oversized" class="cw-changes-counts">过大</text>
+          <text v-else class="cw-changes-counts">+{{ file.added }} −{{ file.deleted }}</text>
+        </view>
+      </scroll-view>
     </view>
   </view>
 </template>
