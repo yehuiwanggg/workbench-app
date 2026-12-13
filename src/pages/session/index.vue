@@ -15,14 +15,12 @@ import SessionMoreMenu, { type MoreMenuItem } from '@/components/SessionMoreMenu
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import SessionTimeline from '@/components/session/SessionTimeline.vue'
 import type { QueueRow } from '@/components/chat/queue-types'
-import type { ExecutionStep } from '@/components/chat/execution-types'
-import { executionStepOf, limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
+import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import {
   buildRunPanels,
   type ChatTimelineItem,
   type RunPanelView,
-  type RunStepView,
 } from '@/components/chat/turn-model'
 import {
   archiveGatewaySession,
@@ -61,7 +59,6 @@ import {
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
 import {
   followGatewaySession,
-  type GatewayAssistantStreamFrame,
   type GatewayFollowHandle,
   type GatewayFollowSnapshot,
 } from '@/api/gateway-follow'
@@ -71,6 +68,7 @@ import { describeConnectionError, errorText } from '@/services/workbench-connect
 import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
+import { useSessionExecution } from './useSessionExecution'
 import {
   accumulateUpwardScroll,
   FOLLOW_RELEASE_FALLBACK_DELTA,
@@ -78,10 +76,6 @@ import {
 } from '@/utils/chat-scroll'
 
 type ChatItem = ChatTimelineItem
-
-interface CompletedRun {
-  durationMs: number
-}
 
 /**
  * 权限预置的中文名和一句话说明。DSH 目录给的是部署配置里的英文 name/description，
@@ -171,6 +165,29 @@ const cursor = ref<number | null>(null)
 const running = ref(false)
 const loading = ref(true)
 const sending = ref(false)
+// 实时执行态（流式正文/工具步骤/完成用时）独立成 composable；页面只负责时间线合并和布局。
+const {
+  liveAssistant,
+  liveReasoning,
+  liveStreaming,
+  liveFlushing,
+  execSteps,
+  execStartedAt,
+  completedRuns,
+  execAnchorSeq,
+  clearLiveMessage,
+  handleAssistantStream,
+  beginExecution,
+  finishExecution,
+  trackExecutionStep,
+  liveToolSteps,
+  completedDurations,
+} = useSessionExecution({
+  running,
+  refresh: (force) => refresh(force),
+  scheduleFollow: () => scheduleLiveScroll(),
+  lastAssistantSeq: () => [...messages.value].reverse().find((item) => item.role === 'assistant')?.seq,
+})
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
@@ -196,17 +213,6 @@ const currentModel = ref<{ provider: string; model: string; reasoningEffort?: st
 const pendingModel = ref<{ provider: string; model: string; label: string } | null>(null)
 const reasoningOptions = ref<PickerOption[]>([])
 const reasoningCurrent = ref('')
-// assistant-stream 的增量文本单独渲染，避免每个 token 都去改时间线数组。
-const liveAssistant = ref('')
-const liveReasoning = ref('')
-const liveStreaming = ref(false)
-const liveFlushing = ref(false)
-// 当前执行卡：工具步骤只保留这一轮，结束后清空，避免下一轮继续显示上一轮的命令。
-const execSteps = ref<ExecutionStep[]>([])
-const execStartedAt = ref<number | null>(null)
-// 一轮结束后把用时挂到该轮第一条 assistant 消息的 seq 上，滚动/轮询刷新后仍保留「已完成」。
-const completedRuns = ref<Record<number, CompletedRun>>({})
-const execAnchorSeq = ref<number | null>(null)
 // 手机端接管提问时，待回答的问题由桥的 attention 队列推送；一次只处理当前会话的一条。
 const attention = ref<GatewayAttention | null>(null)
 // 其他会话的待处理项：当前页不渲染，但必须给入口，否则 15 秒后会被桥自动取消。
@@ -273,24 +279,6 @@ const showTyping = computed(() => {
   return !last || last.role !== 'assistant'
 })
 
-/** 完成用时按「该轮第一条 assistant 的 seq」索引，历史轮次和刚跑完的轮次共用。 */
-const completedDurations = computed<Record<number, number>>(() => {
-  const durations: Record<number, number> = {}
-  for (const [seq, run] of Object.entries(completedRuns.value)) durations[Number(seq)] = run.durationMs
-  return durations
-})
-
-/** 实时工具步骤：follow 事件里的 callId 与消息工具行共用同一套 key，合并时不会重复。 */
-const liveToolSteps = computed<RunStepView[]>(() =>
-  execSteps.value.map((step) => ({
-    key: step.key.startsWith('tool-') ? step.key : `tool-${step.key}`,
-    kind: 'tool' as const,
-    label: step.label,
-    summary: step.meta ?? '',
-    status: step.status,
-  })),
-)
-
 /** 最后一轮还在输出（含发送中、等待首条思考）时，执行摘要用实时数据和计时。 */
 const liveRunActive = computed(
   () =>
@@ -331,7 +319,6 @@ let follow: GatewayFollowHandle | null = null
 let followStopped = true
 let followRetryTimer: ReturnType<typeof setTimeout> | null = null
 let followRetryDelay = 1_000
-let liveFlushTimer: ReturnType<typeof setTimeout> | null = null
 // 提交答案后，服务端要等 Agent 真正开跑才把 running 置为 true；这段窗口内不能立刻停表。
 let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
@@ -940,59 +927,6 @@ function scheduleLiveScroll(): void {
   timelineRef.value?.scheduleFollow()
 }
 
-function clearLiveTimer(): void {
-  if (liveFlushTimer !== null) {
-    clearTimeout(liveFlushTimer)
-    liveFlushTimer = null
-  }
-}
-
-function clearLiveMessage(): void {
-  clearLiveTimer()
-  liveAssistant.value = ''
-  liveReasoning.value = ''
-  liveStreaming.value = false
-  liveFlushing.value = false
-}
-
-function handleAssistantStream(frame: GatewayAssistantStreamFrame): void {
-  if (frame.type === 'start') {
-    clearLiveTimer()
-    liveAssistant.value = ''
-    liveReasoning.value = ''
-    liveStreaming.value = true
-    liveFlushing.value = false
-    running.value = true
-    return
-  }
-  if (frame.type === 'chunk') {
-    const chunk = frame.chunk
-    if (chunk?.type === 'text-delta' && typeof chunk.text === 'string' && chunk.text !== '') {
-      liveAssistant.value += chunk.text
-      liveStreaming.value = true
-      scheduleLiveScroll()
-    } else if (chunk?.type === 'reasoning-delta' && typeof chunk.text === 'string' && chunk.text !== '') {
-      liveReasoning.value += chunk.text
-      liveStreaming.value = true
-      scheduleLiveScroll()
-    }
-    return
-  }
-  if (frame.type === 'end') {
-    liveStreaming.value = false
-    if (liveAssistant.value === '' && liveReasoning.value === '') return
-    // 流结束后 DSH 才把 assistant 消息写进时间线；留一小段重叠窗口，
-    // 等 refresh 拿到最终消息再撤掉临时气泡，避免正文/思考闪一下就消失。
-    liveFlushing.value = true
-    clearLiveTimer()
-    liveFlushTimer = setTimeout(() => {
-      liveFlushTimer = null
-      clearLiveMessage()
-      void refresh(true)
-    }, 800)
-  }
-}
-
 function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
   const compact = messages.value.length <= 3 && hasMoreHistory.value
   const applied = applyTimeline(snapshot.items, compact ? 3 : 0)
@@ -1012,52 +946,6 @@ function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
     adoptOpenTurn(snapshot.items)
   }
   scheduleLiveScroll()
-}
-
-function beginExecution(at?: number): void {
-  execStartedAt.value = eventTime(at)
-  execAnchorSeq.value = null
-  running.value = true
-}
-
-function finishExecution(at?: number): void {
-  const startedAt = execStartedAt.value
-  if (startedAt !== null) {
-    const durationMs = Math.max(0, eventTime(at) - startedAt)
-    const lastAssistant = [...messages.value].reverse().find((item) => item.role === 'assistant')
-    const anchorSeq = execAnchorSeq.value ?? lastAssistant?.seq
-    if (anchorSeq !== undefined) {
-      completedRuns.value = {
-        ...completedRuns.value,
-        [anchorSeq]: { durationMs },
-      }
-    }
-  }
-  running.value = false
-  execStartedAt.value = null
-  execAnchorSeq.value = null
-  execSteps.value = []
-}
-
-function trackExecutionStep(item: GatewayTimelineItem): void {
-  const key = item.callId || `tool-${item.seq ?? execSteps.value.length}`
-  const detail = executionStepOf(item)
-  const existing = execSteps.value.find((step) => step.key === key)
-  const status: ExecutionStep['status'] = item.status === 'error'
-    ? 'error'
-    : item.status === 'ok'
-      ? 'ok'
-      : 'running'
-  if (existing) {
-    existing.label = detail.label
-    // tool/result 往往不带 arguments，不能把 tool/call 已经展示的命令/路径清空。
-    if (detail.meta) existing.meta = detail.meta
-    existing.status = status
-    return
-  }
-  // tool/result 可能与 tool/call 断线错过；没有起始步骤时补一条完结记录。
-  execSteps.value.push({ key, ...detail, status })
-  if (execSteps.value.length > 12) execSteps.value.splice(0, execSteps.value.length - 12)
 }
 
 function handleFollowEvent(item: GatewayTimelineItem): void {
