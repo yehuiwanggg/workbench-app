@@ -1805,8 +1805,13 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
   const displayText = [text, ...files.map((file) => `[文件] ${file.name}`)]
     .filter((line) => line !== '')
     .join('\n')
-  const optimistic: ChatItem = { key: `local-${Date.now()}`, role: 'user', text: displayText }
-  messages.value = [...messages.value, optimistic]
+  // 排队消息不会立刻进时间线（要等轮到它执行才有 user 事件），
+  // 先画一条本地气泡会在手机上留下一条永远不被服务端确认的“假对话”。
+  // 运行中只刷排队区，让排队列表给出受理反馈。
+  const optimistic: ChatItem | null = queueing
+    ? null
+    : { key: `local-${Date.now()}`, role: 'user', text: displayText }
+  if (optimistic !== null) messages.value = [...messages.value, optimistic]
   await pinToBottom(true)
   try {
     if (draftMode.value) {
@@ -1867,7 +1872,9 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     await new Promise((resolve) => setTimeout(resolve, 180))
     await refresh(true)
   } catch (cause) {
-    messages.value = messages.value.filter((item) => item.key !== optimistic.key)
+    if (optimistic !== null) {
+      messages.value = messages.value.filter((item) => item.key !== optimistic.key)
+    }
     // 网关连不上时同步把输入区置灰，用户不用反复点发送试；随后自动重探。
     if (cause instanceof GatewayError && cause.statusCode === 0) {
       online.value = false
