@@ -10,6 +10,7 @@ export interface AppWgtRelease {
   fileName: string
   fileSize: number | null
   sha256: string | null
+  changelog: string[]
   publishedAt: string | null
   downloadUrl: string
 }

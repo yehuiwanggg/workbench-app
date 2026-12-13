@@ -4,6 +4,7 @@
   "private": true,
   "description": "Workbench 手机远程控制台（uni-app + Vue 3）",
   "scripts": {
+    "publish:wgt": "node scripts/publish-wgt.mjs",
     "dev:h5": "uni",
     "dev:app": "uni -p app",
     "build:h5": "uni build",

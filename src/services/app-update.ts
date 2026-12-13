@@ -358,6 +358,7 @@ function promptWgtUpdate(release: AppRelease): void {
     content: [
       `资源包：${wgt.versionName ?? wgt.versionCode}`,
       size ? `大小：${size}` : '',
+      ...(wgt.changelog ?? []).slice(0, 4),
       '更新后应用会自动重启。',
     ].filter(Boolean).join('\n'),
     confirmText: '立即更新',

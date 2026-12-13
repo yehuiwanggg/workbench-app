@@ -36,6 +36,7 @@ describe('App 更新判断', () => {
         fileName: 'app.wgt',
         fileSize: 1024,
         sha256: null,
+        changelog: [],
         publishedAt: null,
         downloadUrl: 'http://127.0.0.1:8790/app.wgt',
       },
