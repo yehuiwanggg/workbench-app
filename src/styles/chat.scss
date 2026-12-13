@@ -68,6 +68,9 @@
 }
 
 .cw-user-bubble {
+  /* 交给系统做长按选词/自由选择，应用层不再拦截触摸。 */
+  user-select: text;
+  -webkit-user-select: text;
   max-width: 82%;
   padding: 18rpx 26rpx;
   border-radius: 28rpx 28rpx 8rpx 28rpx;
@@ -82,6 +85,8 @@
 }
 
 .cw-assistant {
+  user-select: text;
+  -webkit-user-select: text;
   margin: 0 0 40rpx;
   padding-right: 4rpx;
   color: var(--ink);

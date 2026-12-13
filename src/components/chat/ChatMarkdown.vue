@@ -264,6 +264,8 @@ function copyCode(code: string): void {
 
 <style scoped lang="scss">
 .cw-md {
+  user-select: text;
+  -webkit-user-select: text;
   display: flex;
   flex-direction: column;
   gap: 16rpx;

@@ -355,9 +355,6 @@ let scrollUpDistance = 0
 // 手指是否按在滚动区上；按住期间以及刚松手的惯性阶段，自动贴底要让路。
 let userTouching = false
 let lastTouchAt = 0
-// 手指移动超过阈值就取消长按复制，避免滚动列表时误触「已复制」。
-let copyTimer: ReturnType<typeof setTimeout> | null = null
-let copyStart: { x: number; y: number; text: string } | null = null
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
 let hasHidden = false
 let keyboardHandler: ((result: { height: number }) => void) | null = null
@@ -1919,48 +1916,6 @@ async function stop(): Promise<void> {
   }
 }
 
-function copyMessage(text: string): void {
-  uni.setClipboardData({
-    data: text,
-    success: () => uni.showToast({ title: '已复制', icon: 'none' }),
-  })
-}
-
-function touchPoint(event: Event): { x: number; y: number } | null {
-  const touch = (event as unknown as {
-    touches?: Array<{ clientX?: number; clientY?: number; pageX?: number; pageY?: number }>
-  }).touches?.[0]
-  const x = typeof touch?.clientX === 'number' ? touch.clientX : touch?.pageX
-  const y = typeof touch?.clientY === 'number' ? touch.clientY : touch?.pageY
-  if (typeof x !== 'number' || typeof y !== 'number') return null
-  return { x, y }
-}
-
-function startCopyPress(event: Event, text: string): void {
-  cancelCopyPress()
-  const point = touchPoint(event)
-  if (!point) return
-  copyStart = { ...point, text }
-  copyTimer = setTimeout(() => {
-    if (copyStart) copyMessage(copyStart.text)
-    copyStart = null
-    copyTimer = null
-  }, 650)
-}
-
-function moveCopyPress(event: Event): void {
-  if (!copyStart) return
-  const point = touchPoint(event)
-  if (!point) return
-  if (Math.abs(point.x - copyStart.x) > 10 || Math.abs(point.y - copyStart.y) > 10) cancelCopyPress()
-}
-
-function cancelCopyPress(): void {
-  if (copyTimer) clearTimeout(copyTimer)
-  copyTimer = null
-  copyStart = null
-}
-
 function back(): void {
   uni.navigateBack({
     delta: 1,
@@ -2228,10 +2183,6 @@ async function applyArchiveSession(): Promise<void> {
           <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
             <view
               class="cw-user-bubble"
-              @touchstart="startCopyPress($event, item.text)"
-              @touchmove="moveCopyPress"
-              @touchend="cancelCopyPress"
-              @touchcancel="cancelCopyPress"
             >{{ item.text }}</view>
             <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
               <image
@@ -2249,10 +2200,6 @@ async function applyArchiveSession(): Promise<void> {
             <view
               v-if="item.text"
               class="cw-assistant-bubble"
-              @touchstart="startCopyPress($event, item.text)"
-              @touchmove="moveCopyPress"
-              @touchend="cancelCopyPress"
-              @touchcancel="cancelCopyPress"
             >
               <ChatMarkdown :text="item.text" />
             </view>
