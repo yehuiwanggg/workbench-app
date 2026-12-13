@@ -12,6 +12,7 @@ import {
   upsertBinding,
 } from '@/services/bindings'
 import { getServerUrl } from '@/services/token-store'
+import { resetConnectionCache } from '@/services/connection-status'
 import {
   describeConnectionError,
   listBoundWorkbenches,
@@ -205,6 +206,8 @@ export function useWorkbenches() {
   function select(row: BoundWorkbenchRow): void {
     // 点哪台就切到哪台：手机同一时刻只跟一个工作台通信，切过去再回会话列表。
     setCurrentBinding(row.binding.id)
+    // 在线探测按当前绑定缓存，切台后必须清掉，否则会话页会短暂显示上一台的名字/状态。
+    resetConnectionCache()
     currentId.value = row.binding.id
   }
 

@@ -7,7 +7,7 @@ import {
   type GatewaySession,
 } from '@/api/gateway'
 import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
-import { probeWorkbenchConnection } from '@/services/connection-status'
+import { resetConnectionCache, probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
 import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
@@ -108,6 +108,8 @@ watch(() => props.active, (active) => {
 function switchWorkbench(id: string): void {
   if (id === currentId.value) return
   setCurrentBinding(id)
+  // 清掉上一台的在线探测缓存，load() 会按新绑定强刷一次。
+  resetConnectionCache()
   loadedBindingId = ''
   loadedOnce.value = false
   sessions.value = []
@@ -118,9 +120,10 @@ function switchWorkbench(id: string): void {
 async function load(): Promise<void> {
   const token = ++loadToken
   const bindingId = currentBinding()?.id ?? ''
+  const bindingChanged = bindingId !== loadedBindingId
   currentId.value = bindingId
   bindings.value = listBindings()
-  if (bindingId !== loadedBindingId) {
+  if (bindingChanged) {
     loadedBindingId = bindingId
     loadedOnce.value = false
     sessions.value = []
@@ -132,7 +135,10 @@ async function load(): Promise<void> {
   try {
     // 在线探测带重试和缓存：切换 Tab、下拉刷新会同时触发多次，
     // 各自打健康检查只会让中继排队，单次抖动还会把绿点打成灰。
-    const [connection, list] = await Promise.all([probeWorkbenchConnection(), listGatewaySessions()])
+    const [connection, list] = await Promise.all([
+      probeWorkbenchConnection(bindingChanged ? { force: true } : {}),
+      listGatewaySessions(),
+    ])
     if (token !== loadToken) return
     connected.value = connection.online
     workbenchName.value = workbenchLabel(

@@ -3,6 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/api/gateway'
 import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
+import { resetConnectionCache } from '@/services/connection-status'
 import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
 import { groupSessionsByProject, type SessionProject } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
@@ -29,6 +30,7 @@ const projects = computed<SessionProject[]>(() => groupSessionsByProject(session
 function switchWorkbench(id: string): void {
   if (id === currentId.value) return
   setCurrentBinding(id)
+  resetConnectionCache()
   inFlight = false
   loadedOnce.value = false
   sessions.value = []
