@@ -16,27 +16,6 @@
       }
     },
     {
-      "path": "pages/sessions/index",
-      "style": {
-        "navigationBarTitleText": "会话",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/projects/index",
-      "style": {
-        "navigationBarTitleText": "项目",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/device/index",
-      "style": {
-        "navigationBarTitleText": "工作台",
-        "navigationStyle": "custom"
-      }
-    },
-    {
       "path": "pages/session/index",
       "style": {
         "navigationBarTitleText": "会话详情",
@@ -44,42 +23,6 @@
         "app-plus": {
           "softinputMode": "adjustResize"
         }
-      }
-    },
-    {
-      "path": "pages/session-running/index",
-      "style": {
-        "navigationBarTitleText": "会话进行中",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/run-settings/index",
-      "style": {
-        "navigationBarTitleText": "任务运行设置",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/question/index",
-      "style": {
-        "navigationBarTitleText": "回答问题",
-        "navigationStyle": "custom"
-      }
-    },
-    {
-      "path": "pages/workbenches/index",
-      "style": {
-        "navigationBarTitleText": "工作台",
-        "navigationStyle": "custom",
-        "enablePullDownRefresh": true
-      }
-    },
-    {
-      "path": "pages/profile/index",
-      "style": {
-        "navigationBarTitleText": "我的",
-        "navigationStyle": "custom"
       }
     }
   ],
