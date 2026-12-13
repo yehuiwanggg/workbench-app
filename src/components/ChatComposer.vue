@@ -379,6 +379,9 @@ defineExpose({ restoreInput })
   padding: 4rpx 0 calc(8rpx + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1rpx solid var(--line);
+  /* 输入区顶部留一点圆角，和页面内容衔接更柔和。 */
+  border-radius: 28rpx 28rpx 0 0;
+  overflow: hidden;
 }
 
 .cw-input-card {
