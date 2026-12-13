@@ -115,10 +115,19 @@ const showMoreMenu = ref(false)
 const moreMenuTop = ref(0)
 const moreMenuRight = ref(0)
 const moreMenuMaxHeight = ref(0)
+// 顶部项目切换：列出当前工作台各项目的最近活跃会话。
+const showProjectMenu = ref(false)
+const projectMenuTop = ref(0)
+const projectMenuRight = ref(0)
+const projectMenuMaxHeight = ref(0)
+const projectMenuItems = ref<MoreMenuItem[]>([])
+const projectChoices = ref<Array<{ cwd: string; sessionId: string }>>([])
+const currentCwd = ref('')
 const moreMenuItems = computed<MoreMenuItem[]>(() =>
   readOnly.value
     ? [{ key: 'refresh', label: '刷新会话' }]
     : [
+        { key: 'new', label: '新建会话' },
         { key: 'rename', label: '重命名会话' },
         { key: 'archive', label: '归档会话' },
         { key: 'refresh', label: '刷新会话' },
@@ -742,6 +751,7 @@ async function load(): Promise<void> {
       const summary = summaries.find((item) => item.id === sessionId.value)
       const binding = currentBinding()
       title.value = summary?.title || '新会话'
+      currentCwd.value = (summary?.cwd ?? '').trim()
       subtitle.value = `${workbenchLabel(binding?.id || '', binding?.name || '', binding?.id || '')} · ${projectName(summary?.cwd || '')}`
       currentModel.value = summary?.model ?? null
       permissionCurrent.value = summary?.permission ?? ''
@@ -1429,6 +1439,7 @@ async function syncSessionMeta(force = false): Promise<void> {
     if (!summary) return
     title.value = summary.title || '新会话'
     const binding = currentBinding()
+    currentCwd.value = (summary.cwd ?? '').trim()
     subtitle.value = `${workbenchLabel(binding?.id || '', binding?.name || '', binding?.id || '')} · ${projectName(summary.cwd || '')}`
     currentModel.value = summary.model ?? null
     permissionCurrent.value = summary.permission ?? ''
@@ -1925,8 +1936,74 @@ function back(): void {
   })
 }
 
-function openDevice(): void {
-  uni.reLaunch({ url: '/pages/shell/index?tab=workbenches' })
+/** 顶部项目下拉：列出当前工作台各项目的最近活跃会话，位置贴着副标题。 */
+async function openProjectPicker(): Promise<void> {
+  if (readOnly.value) return
+  let list: Awaited<ReturnType<typeof listGatewaySessions>>
+  try {
+    list = await listGatewaySessions()
+  } catch (cause) {
+    toast(errorText(cause, '加载项目失败'))
+    return
+  }
+  const latest = new Map<string, { name: string; sessionId: string; stamp: number }>()
+  for (const item of list) {
+    const cwd = (item.cwd || '').trim()
+    if (cwd === '') continue
+    // 运行中的会话优先，其余按最后回复/更新时间取最近一条。
+    const stamp = item.running ? Number.MAX_SAFE_INTEGER : item.lastReplyAt ?? item.updatedAt ?? 0
+    const known = latest.get(cwd)
+    if (!known || stamp > known.stamp) {
+      latest.set(cwd, { name: projectName(cwd), sessionId: item.id, stamp })
+    }
+  }
+  const entries = Array.from(latest.entries()).sort((a, b) => b[1].stamp - a[1].stamp)
+  if (entries.length === 0) {
+    toast('还没有可切换的项目')
+    return
+  }
+  projectChoices.value = entries.map(([cwd, value]) => ({ cwd, sessionId: value.sessionId }))
+  projectMenuItems.value = entries.map(([cwd, value]) => ({ key: cwd, label: value.name }))
+  try {
+    uni.createSelectorQuery()
+      .select('.cw-sub')
+      .boundingClientRect((result) => {
+        const rect = Array.isArray(result) ? result[0] : result
+        const info = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+        const width = Number(info.windowWidth) || 375
+        const height = Number(info.windowHeight) || 600
+        const top = rect && typeof rect.bottom === 'number' && rect.bottom > 0 ? rect.bottom + 6 : (Number(info.statusBarHeight) || 0) + 44
+        projectMenuTop.value = top
+        projectMenuRight.value =
+          rect && typeof rect.right === 'number' && rect.right > 0 ? Math.max(8, width - rect.right) : 12
+        projectMenuMaxHeight.value = Math.max(180, height - top - 22)
+        showProjectMenu.value = true
+      })
+      .exec()
+  } catch {
+    projectMenuTop.value = 88
+    projectMenuRight.value = 12
+    projectMenuMaxHeight.value = 0
+    showProjectMenu.value = true
+  }
+}
+
+/** 切项目：直接跳该项目最近活跃的会话，替换当前页，避免返回栈越堆越深。 */
+function switchProject(cwd: string): void {
+  showProjectMenu.value = false
+  if (cwd === currentCwd.value) return
+  const choice = projectChoices.value.find((item) => item.cwd === cwd)
+  if (!choice) {
+    toast('该项目还没有会话')
+    return
+  }
+  uni.redirectTo({ url: `/pages/session/index?id=${encodeURIComponent(choice.sessionId)}` })
+}
+
+/** 新建会话：复用草稿页，第一条消息发出后才真正建会话。 */
+function startNewSession(): void {
+  showMoreMenu.value = false
+  uni.redirectTo({ url: '/pages/session/index?draft=1' })
 }
 
 function more(): void {
@@ -1958,7 +2035,8 @@ function more(): void {
 /** 气泡菜单选中项：关掉气泡再执行，避免弹窗把气泡留在最上层。 */
 function selectMore(key: string): void {
   showMoreMenu.value = false
-  if (key === 'rename') renameCurrentSession()
+  if (key === 'new') startNewSession()
+  else if (key === 'rename') renameCurrentSession()
   else if (key === 'archive') archiveCurrentSession()
   else if (key === 'refresh') void refresh(true)
 }
@@ -2033,7 +2111,7 @@ async function applyArchiveSession(): Promise<void> {
       :subagent-total="subagents.length"
       :subagent-running="subagents.filter((item) => item.status === 'running').length"
       @back="back"
-      @device="openDevice"
+      @project="openProjectPicker"
       @more="more"
       @subagents="toggleSubagents"
     />
@@ -2053,6 +2131,16 @@ async function applyArchiveSession(): Promise<void> {
       :max-height="moreMenuMaxHeight"
       @close="showMoreMenu = false"
       @select="selectMore"
+    />
+    <SessionMoreMenu
+      v-if="showProjectMenu"
+      :items="projectMenuItems"
+      :active-key="currentCwd"
+      :top="projectMenuTop"
+      :right="projectMenuRight"
+      :max-height="projectMenuMaxHeight"
+      @close="showProjectMenu = false"
+      @select="switchProject"
     />
 
     <view v-if="loading" class="cw-skeleton-wrap">

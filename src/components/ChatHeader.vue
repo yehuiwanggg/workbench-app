@@ -11,7 +11,7 @@ defineProps<{
 
 const emit = defineEmits<{
   back: []
-  device: []
+  project: []
   more: []
   subagents: []
 }>()
@@ -24,7 +24,7 @@ const emit = defineEmits<{
     </view>
     <view class="cw-headtext">
       <text class="cw-title">{{ title }}</text>
-      <view class="cw-sub" role="button" @tap="emit('device')">
+      <view class="cw-sub" role="button" @tap="emit('project')">
         <view class="cw-online" :class="{ 'is-off': online === false }" />
         <text class="cw-sub-text">{{ subtitle }}</text>
         <AppIcon name="chevron-down" :size="11" :stroke-width="2" tone="muted" />

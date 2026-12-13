@@ -4,6 +4,7 @@
  * 位置由会话页量好传进来（top/right 单位 px），这里只负责渲染。
  */
 import { computed } from 'vue'
+import AppIcon from '@/components/AppIcon.vue'
 
 export interface MoreMenuItem {
   key: string
@@ -12,6 +13,8 @@ export interface MoreMenuItem {
 
 const props = defineProps<{
   items: MoreMenuItem[]
+  /** 当前项 key：列表用来给选中行打勾（项目切换）。 */
+  activeKey?: string
   top?: number
   right?: number
   maxHeight?: number
@@ -40,6 +43,7 @@ const menuStyle = computed(() => ({
         @tap="emit('select', item.key)"
       >
         <text>{{ item.label }}</text>
+        <AppIcon v-if="activeKey !== undefined && item.key === activeKey" name="check" :size="15" tone="primary" />
       </view>
     </view>
   </view>
