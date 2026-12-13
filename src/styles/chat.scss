@@ -29,6 +29,29 @@
 }
 
 /* 每条消息底部的时间，和桌面端一致：用户靠右、助手靠左。 */
+/* 其他会话有等待确认的提问/审批：给一个可点入口，避免被桥的超时自动取消。 */
+.cw-foreign-attention {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  margin: 0 24rpx 8rpx;
+  padding: 12rpx 20rpx;
+  border-radius: 16rpx;
+  border: 1rpx solid #f3d9a6;
+  background: #fff8e6;
+  color: #8a5a00;
+  font-size: 22rpx;
+}
+
+.cw-foreign-attention text {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
 .cw-msg-time {
   display: block;
   margin-top: 6rpx;

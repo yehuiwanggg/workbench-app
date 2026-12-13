@@ -191,9 +191,22 @@ function request<T>(
         authorization: `Bearer ${binding.deviceToken}`,
       },
       success: (response) => {
-        const payload = response.data as { ok?: boolean; error?: { code?: string; message?: string } } | null
+        const payload = response.data as {
+          ok?: boolean
+          error?: { code?: string; message?: string } | string
+          message?: string
+        } | null
         if (response.statusCode >= 200 && response.statusCode < 300) {
           resolve(payload as T)
+          return
+        }
+        // Fastify 的 413/415 等是 {error:'Payload Too Large', message:'…'}，
+        // 直接当对象取 code 会退化成通用文案；这里兼容字符串错误体。
+        if (typeof payload?.error === 'string') {
+          reject(new GatewayError(response.statusCode, {
+            code: `http_${response.statusCode}`,
+            message: payload.message || payload.error,
+          }))
           return
         }
         reject(new GatewayError(response.statusCode, payload?.error ?? {}))

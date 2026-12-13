@@ -62,6 +62,27 @@ function currentSessionId(): string {
   return (props.sessionId ?? '').trim()
 }
 
+/** 草稿键：还没有会话 id 时用固定键，保证新建会话页的输入不会因为返回而丢。 */
+const DRAFT_NEW_KEY = '__draft_new__'
+
+function draftKey(): string {
+  const id = currentSessionId()
+  return id === '' ? DRAFT_NEW_KEY : id
+}
+
+/** 发送失败时把内容放回输入区：正文和附件一起恢复，避免用户重打。 */
+function restoreInput(text: string, files: PickedAttachment[] = []): void {
+  restoringDraft = true
+  draft.value = text
+  attachments.value = [...files]
+  const lines = text === '' ? 1 : text.split('\n').length
+  lineCount.value = Math.min(MAX_INPUT_LINES, Math.max(1, lines))
+  void nextTick(() => {
+    restoringDraft = false
+    scheduleSave()
+  })
+}
+
 /**
  * 附件里的 File 既不能序列化、跨页面也活不下来，草稿只留能重建列表的元数据；
  * 恢复时 file 留空，App 端发消息靠 path / uri 读取。
@@ -95,7 +116,7 @@ function hasDraftContent(): boolean {
  * 立刻把当前输入写进指定会话的草稿（默认当前会话）。
  * 空内容时反过来清掉旧草稿，免得走的时候留下一个过期空壳。
  */
-function flushDraft(sessionId = currentSessionId()): void {
+function flushDraft(sessionId = draftKey()): void {
   stopDraftTimer()
   if (sessionId === '') return
   if (!hasDraftContent()) {
@@ -106,8 +127,6 @@ function flushDraft(sessionId = currentSessionId()): void {
 }
 
 function scheduleSave(): void {
-  // sessionId 为空时不写：运行中页/旧调用方没传会话 id，不该产生无主草稿。
-  if (currentSessionId() === '') return
   stopDraftTimer()
   draftTimer = setTimeout(() => {
     draftTimer = null
@@ -116,7 +135,7 @@ function scheduleSave(): void {
 }
 
 function restoreDraft(sessionId: string): void {
-  const cached = sessionId === '' ? null : readDraft(sessionId)
+  const cached = readDraft(sessionId === '' ? DRAFT_NEW_KEY : sessionId)
   // 恢复是程序写入，不是用户编辑：先挂起自动保存，等这一轮响应式刷新跑完再解除。
   // 否则刚读出来的内容会被原样写回去，白白刷新 savedAt，让 7 天过期判断失效。
   restoringDraft = true
@@ -237,7 +256,7 @@ function send(): void {
   draft.value = ''
   attachments.value = []
   lineCount.value = 1
-  if (currentSessionId() !== '') clearDraft(currentSessionId())
+  clearDraft(draftKey())
 }
 
 /** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */
@@ -261,6 +280,8 @@ function pick(kind: 'model' | 'permission'): void {
 function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
 }
+
+defineExpose({ restoreInput })
 </script>
 
 <template>

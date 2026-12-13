@@ -58,7 +58,7 @@ import {
   type GatewaySubagent,
   type GatewayTimelineItem,
 } from '@/api/gateway'
-import { MAX_ATTACHMENTS, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
+import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
 import {
   followGatewaySession,
   type GatewayAssistantStreamFrame,
@@ -167,6 +167,8 @@ const cursor = ref<number | null>(null)
 const running = ref(false)
 const loading = ref(true)
 const sending = ref(false)
+// 发送失败时把正文和附件放回输入区，避免用户重打。
+const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
 const anchor = ref('')
 // 补历史时不用 scroll-into-view 跳回去（会先闪一下再跳），改成量出新增内容高度后
@@ -211,6 +213,8 @@ const completedRuns = ref<Record<number, CompletedRun>>({})
 const execAnchorSeq = ref<number | null>(null)
 // 手机端接管提问时，待回答的问题由桥的 attention 队列推送；一次只处理当前会话的一条。
 const attention = ref<GatewayAttention | null>(null)
+// 其他会话的待处理项：当前页不渲染，但必须给入口，否则 15 秒后会被桥自动取消。
+const foreignAttention = ref<{ sessionId: string; count: number } | null>(null)
 const answering = ref(false)
 // 自由窗口/分屏下 vh 不可靠：弹层出现时量一次实际可视高度，卡片按 px 限制并在内部滚动。
 const questionMaxHeight = ref(0)
@@ -1330,12 +1334,17 @@ async function refreshAttentions(): Promise<void> {
   attentionPolling = true
   try {
     const items = await listGatewayAttentions()
-    const next = items.find((item) => {
-      if (item.sessionId !== sessionId.value || item.status !== 'pending') return false
+    const pending = items.filter((item) => {
+      if (item.status !== 'pending') return false
       if (item.kind === 'question') return item.questions.length > 0
       return item.kind === 'approval'
     })
+    const next = pending.find((item) => item.sessionId === sessionId.value)
     attention.value = next ?? null
+    const others = pending.filter((item) => item.sessionId !== sessionId.value)
+    foreignAttention.value = others.length > 0
+      ? { sessionId: others[0].sessionId, count: others.length }
+      : null
     void syncSessionMeta()
   } catch {
     // 旧网关没有 attention 路由或短暂断网时保持当前卡片，不打断会话。
@@ -1347,6 +1356,13 @@ async function refreshAttentions(): Promise<void> {
 function startAttentionPolling(): void {
   if (attentionTimer) return
   attentionTimer = setInterval(() => void refreshAttentions(), 1200)
+}
+
+/** 其他会话有等待确认的提问/审批：跳到那个会话再展示卡片。 */
+function openForeignAttention(): void {
+  const target = foreignAttention.value
+  if (!target) return
+  uni.redirectTo({ url: `/pages/session/index?id=${encodeURIComponent(target.sessionId)}` })
 }
 
 function stopAttentionPolling(): void {
@@ -1847,6 +1863,10 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     const receipts: GatewayPromptAttachment[] = []
     for (const file of files) {
+      // 选图拿到的 size 可能是 0，这里只拦能确定超限的，避免误伤。
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        throw new Error(`「${file.name}」超过 20 MB 上限`)
+      }
       let data = ''
       try {
         data = await readAttachmentBase64(file)
@@ -1875,6 +1895,8 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     if (optimistic !== null) {
       messages.value = messages.value.filter((item) => item.key !== optimistic.key)
     }
+    // 失败时把内容还回输入区：草稿在发送时已经清掉，不恢复就真丢了。
+    composerRef.value?.restoreInput(text, files)
     // 网关连不上时同步把输入区置灰，用户不用反复点发送试；随后自动重探。
     if (cause instanceof GatewayError && cause.statusCode === 0) {
       online.value = false
@@ -2305,8 +2327,20 @@ async function applyArchiveSession(): Promise<void> {
       @steer="steerQueueItem"
     />
 
+    <view
+      v-if="foreignAttention && !readOnly"
+      class="cw-foreign-attention"
+      role="button"
+      @tap="openForeignAttention"
+    >
+      <AppIcon name="alert" :size="13" :stroke-width="2" tone="orange" />
+      <text>其他会话有 {{ foreignAttention.count }} 项待处理</text>
+      <AppIcon name="chevron-right" :size="12" :stroke-width="2" tone="faint" />
+    </view>
+
     <ChatComposer
       v-if="!readOnly"
+      ref="composerRef"
       :running="running || sending"
       :offline="!online"
       :session-id="sessionId"
