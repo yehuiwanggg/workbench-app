@@ -696,7 +696,9 @@ async function load(): Promise<void> {
     // 定位完成前 scroll-view 会先停在顶部，等一帧再允许自动补历史。
     setTimeout(() => {
       if (!loading.value) historyReady.value = true
-    }, 400)
+    }, 150)
+    // 首屏只有 3 轮时内容可能不够滚：不需要等用户上滑，自动补到可滚动为止。
+    if (hasMoreHistory.value && messages.value.length < 12) void autoFillHistory()
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
@@ -1585,6 +1587,17 @@ function onScrollToLower(): void {
 
 function messageElementId(key: string): string {
   return `msg-${key}`
+}
+
+/** 首屏内容不够滚时自动往前补，最多补 3 页，避免第一次上滑没有可滚动距离。 */
+async function autoFillHistory(): Promise<void> {
+  let pages = 0
+  while (pages < 3 && hasMoreHistory.value && messages.value.length < 12) {
+    const before = messages.value.length
+    await loadHistory()
+    if (messages.value.length === before) break
+    pages += 1
+  }
 }
 
 async function loadHistory(): Promise<void> {
