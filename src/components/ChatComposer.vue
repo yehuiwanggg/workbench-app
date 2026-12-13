@@ -376,7 +376,7 @@ defineExpose({ restoreInput })
 .cw-composer-seat {
   flex: none;
   /* 输入区就是底部整条白底，内容宽度铺满屏幕，避免外面再套一层不同色的背景。 */
-  padding: 8rpx 0 calc(10rpx + env(safe-area-inset-bottom));
+  padding: 4rpx 0 calc(8rpx + env(safe-area-inset-bottom));
   background: var(--surface);
   border-top: 1rpx solid var(--line);
 }
@@ -384,9 +384,9 @@ defineExpose({ restoreInput })
 .cw-input-card {
   display: flex;
   flex-direction: column;
-  gap: 4rpx;
+  gap: 2rpx;
   width: 100%;
-  padding: 12rpx 24rpx 8rpx;
+  padding: 6rpx 24rpx 6rpx;
   border: 0;
   border-radius: 0;
   background: transparent;
@@ -404,7 +404,8 @@ defineExpose({ restoreInput })
 
 .cw-input-row {
   display: flex;
-  align-items: flex-end;
+  /* 发送按钮在输入框高度变化时保持上下居中，不再贴着最后一行。 */
+  align-items: center;
   gap: 12rpx;
   min-width: 0;
 }
@@ -414,7 +415,7 @@ defineExpose({ restoreInput })
   min-width: 0;
   min-height: 88rpx;
   max-height: 300rpx;
-  padding: 8rpx 0;
+  padding: 4rpx 0;
   border: 0;
   outline: 0;
   background: transparent;
