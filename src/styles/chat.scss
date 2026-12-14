@@ -110,13 +110,35 @@
 }
 
 /* 用户发的图片走缩略图：固定方形裁切，排在文字上面，点开再看原图。 */
-.cw-user-images {
+.cw-user-attachments {
   display: flex;
   flex-wrap: wrap;
+  align-items: flex-end;
   justify-content: flex-end;
   gap: 8rpx;
-  max-width: 76%;
+  max-width: 78%;
   margin-bottom: 10rpx;
+}
+
+/* 文档附件排在图片旁边：小文件条，文件名超长省略。 */
+.cw-user-file {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  max-width: 100%;
+  min-width: 0;
+  padding: 12rpx 18rpx;
+  border-radius: 14rpx;
+  background: var(--surface-2);
+}
+
+.cw-user-file-name {
+  max-width: 420rpx;
+  overflow: hidden;
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+  text-overflow: ellipsis;
+  white-space: nowrap;
 }
 
 .cw-user-thumb {
@@ -129,6 +151,7 @@
 /* 本地占位缩略图：图片还在上传时盖一层转圈，等 prompt 受理后撤掉。 */
 .cw-user-thumb-wrap {
   position: relative;
+  flex: none;
   width: 168rpx;
   height: 168rpx;
 }
