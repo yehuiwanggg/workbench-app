@@ -35,15 +35,18 @@ const menuStyle = computed(() => ({
 <template>
   <view class="cw-more-mask" @tap="emit('close')">
     <view class="cw-more-menu" :style="menuStyle" @tap.stop>
-      <view
-        v-for="item in items"
-        :key="item.key"
-        class="cw-more-item"
-        role="button"
-        @tap="emit('select', item.key)"
-      >
-        <text>{{ item.label }}</text>
-        <AppIcon v-if="activeKey !== undefined && item.key === activeKey" name="check" :size="15" tone="primary" />
+      <!-- 列表单独一层滚动：项目可能很多，菜单本体裁剪圆角，滚动交给内层。 -->
+      <view class="cw-more-list">
+        <view
+          v-for="item in items"
+          :key="item.key"
+          class="cw-more-item"
+          role="button"
+          @tap="emit('select', item.key)"
+        >
+          <text>{{ item.label }}</text>
+          <AppIcon v-if="activeKey !== undefined && item.key === activeKey" name="check" :size="15" tone="primary" />
+        </view>
       </view>
     </view>
   </view>
@@ -62,12 +65,23 @@ const menuStyle = computed(() => ({
 .cw-more-menu {
   position: absolute;
   min-width: 280rpx;
+  display: flex;
+  flex-direction: column;
   padding: 8rpx 0;
   border-radius: 20rpx;
   border: 1rpx solid #e3e9f4;
   background: #ffffff;
   box-shadow: 0 18rpx 48rpx rgba(15, 23, 42, 0.18);
   overflow: hidden;
+}
+
+/* 项目多时在菜单内部滚动；app-vue 里 scroll-view 只给 flex 高度不会真正滚，用 overflow 实现。 */
+.cw-more-list {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  -webkit-overflow-scrolling: touch;
+  overscroll-behavior: contain;
 }
 
 .cw-more-item {
