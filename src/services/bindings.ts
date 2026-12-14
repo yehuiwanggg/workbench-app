@@ -6,6 +6,7 @@
  * 这台工作台的地址和设备令牌，不再依赖控制面是否在线，也不需要用户手填令牌。
  */
 import { accountStorageKey, getServerUrl, isSignedIn } from './token-store'
+import { parseHttpUrl } from '@/utils/http-url'
 
 const BINDINGS_KEY = 'workbench.bindings.v2'
 const CURRENT_KEY = 'workbench.current-binding.v2'
@@ -54,17 +55,13 @@ function write(key: string, value: unknown): void {
 export function normalizeGatewayUrl(raw: string): string {
   const trimmed = raw.trim().replace(/\/+$/, '')
   if (trimmed === '') return ''
-  try {
-    const parsed = new URL(trimmed)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return ''
-    // 公网明文 HTTP 只允许控制面自己的网关主机（现有单机部署在同一 IP 的 8792）；
-    // 其他公网地址必须 HTTPS，避免配对响应把设备令牌引导到任意明文主机。
-    if (parsed.protocol === 'http:' && !isPrivateGatewayHost(parsed.hostname)) {
-      const control = new URL(getServerUrl())
-      if (parsed.hostname !== control.hostname) return ''
-    }
-  } catch {
-    return ''
+  const parsed = parseHttpUrl(trimmed)
+  if (!parsed) return ''
+  // 公网明文 HTTP 只允许控制面自己的网关主机（现有单机部署在同一 IP 的 8792）；
+  // 其他公网地址必须 HTTPS，避免配对响应把设备令牌引导到任意明文主机。
+  if (parsed.protocol === 'http' && !isPrivateGatewayHost(parsed.hostname)) {
+    const control = parseHttpUrl(getServerUrl())
+    if (!control || parsed.hostname !== control.hostname) return ''
   }
   return trimmed.endsWith('/remote-gateway') ? trimmed : `${trimmed}/remote-gateway`
 }

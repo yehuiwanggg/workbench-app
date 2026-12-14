@@ -1,4 +1,5 @@
 import type { Account } from '@/types/control-plane'
+import { parseHttpUrl } from '@/utils/http-url'
 
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
@@ -25,13 +26,10 @@ const defaultServerUrl =
 function normalizeServerUrl(value: string | null | undefined): string {
   const url = value?.trim().replace(/\/+$/, '') ?? ''
   if (!url) return defaultServerUrl
-  try {
-    const parsed = new URL(url)
-    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return defaultServerUrl
-    if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
-      return defaultServerUrl
-    }
-  } catch {
+  // 不能用 new URL：App-Plus 运行时没有全局 URL（见 utils/http-url.ts）。
+  const parsed = parseHttpUrl(url)
+  if (!parsed) return defaultServerUrl
+  if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
     return defaultServerUrl
   }
   return url
