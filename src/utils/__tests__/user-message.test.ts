@@ -14,6 +14,12 @@ describe('用户消息展示文本', () => {
   it('只剩标记时返回空串', () => {
     expect(userMessageText('[图片]\n[文件] a.png')).toBe('')
   })
+
+  it('本地乐观消息和服务端回显裁完后一致（用于去重）', () => {
+    const local = '测试\n[文件] a.docx'
+    const echo = '测试\n[图片]\n[文件] shot.jpg\n[文件] a.docx'
+    expect(userMessageText(local)).toBe(userMessageText(echo))
+  })
 })
 
 describe('用户消息附件名', () => {

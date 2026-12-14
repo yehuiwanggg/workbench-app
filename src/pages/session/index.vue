@@ -60,6 +60,7 @@ import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
+import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import { useSessionExecution } from './useSessionExecution'
@@ -529,12 +530,13 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTime
     ? limitToLastTurns(merged, limitLatest)
     : { kept: merged, hasEarlier: false }
   // 服务端时间线偶尔比本地乐观消息晚一拍；在它回显前保留本地那条，避免发送后气泡闪一下消失。
+  // 服务端回显会在用户文本后面追加「[文件]」「[图片]」标记，本地乐观消息只拼了文档名，
+  // 所以两边都先裁成「用户输入的文字」再比对，否则多文件消息会留下两条气泡。
   const pending = messages.value.filter((item) => item.key.startsWith('local-'))
-  const echoed = limited.filter((item) => item.role === 'user').map((item) => item.text)
-  // 服务端回显会在用户文本后面追加「[文件]」「[图片]」标记，按前缀判断同一条消息。
+  const echoed = limited.filter((item) => item.role === 'user').map((item) => userMessageText(item.text))
   messages.value = [
     ...limited,
-    ...pending.filter((item) => !echoed.some((text) => text === item.text || text.startsWith(item.text))),
+    ...pending.filter((item) => !echoed.includes(userMessageText(item.text))),
   ]
   void hydrateImages(items)
   void hydrateChanges(items)
