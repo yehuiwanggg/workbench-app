@@ -16,6 +16,8 @@ interface SessionQueueOptions {
   toast: (title: string) => void
   refreshSubagents: () => Promise<void>
   scrollToBottom: () => void
+  /** 插队成功后的回调：页面把这条消息立刻补进时间线，用户能看到“确实发出去了”。 */
+  onSteered?: (item: QueueRow) => void
 }
 
 /**
@@ -142,6 +144,9 @@ export function useSessionQueue(options: SessionQueueOptions) {
     try {
       await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
       options.toast('已插队')
+      // 先补进时间线再刷新：steer 只是把消息注进当前轮，时间线不一定立刻回显，
+      // 只弹 toast 会让人以为“点了没发出去”。
+      options.onSteered?.(item)
       await refreshQueue()
       options.scrollToBottom()
     } catch (cause) {

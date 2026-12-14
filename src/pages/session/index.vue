@@ -55,6 +55,7 @@ import {
   type PickedAttachment,
 } from '@/services/attachment-picker'
 import type { GatewayFollowSnapshot } from '@/api/gateway-follow'
+import type { QueueRow } from '@/components/chat/queue-types'
 import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
@@ -111,7 +112,6 @@ const imageLoading = new Set<string>()
 const changesSummary = ref<Record<number, GatewayChangesSummary>>({})
 const changesLoading = new Set<number>()
 const previewSrc = ref('')
-// 小窗/分屏下 webview 的 100vh 可能还是全屏高度；用实时 windowHeight 兜住根容器高度。
 // 草稿会话：还没落库，第一条消息发出时才创建。
 const draftMode = ref(false)
 // 草稿会话里先把模型/权限记在本地，创建会话后再写回 DSH；否则会打到不存在的会话路由。
@@ -241,6 +241,7 @@ const {
   toast: (text) => toast(text),
   refreshSubagents: () => refreshSubagents(),
   scrollToBottom: () => void pinToBottom(),
+  onSteered: (item) => appendSteeredMessage(item),
 })
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
@@ -522,8 +523,12 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTime
     : { kept: merged, hasEarlier: false }
   // 服务端时间线偶尔比本地乐观消息晚一拍；在它回显前保留本地那条，避免发送后气泡闪一下消失。
   const pending = messages.value.filter((item) => item.key.startsWith('local-'))
-  const echoed = new Set(limited.filter((item) => item.role === 'user').map((item) => item.text))
-  messages.value = [...limited, ...pending.filter((item) => !echoed.has(item.text))]
+  const echoed = limited.filter((item) => item.role === 'user').map((item) => item.text)
+  // 服务端回显会在用户文本后面追加「[文件]」「[图片]」标记，按前缀判断同一条消息。
+  messages.value = [
+    ...limited,
+    ...pending.filter((item) => !echoed.some((text) => text === item.text || text.startsWith(item.text))),
+  ]
   void hydrateImages(items)
   void hydrateChanges(items)
   return { total: merged.length, shown: limited.length, hasEarlier }
@@ -980,6 +985,34 @@ async function pinToBottom(animate = false): Promise<void> {
 /** 流式输出/轮询触发的自动贴底；是否真的滚动由时间线组件判断。 */
 async function autoScrollToBottom(): Promise<void> {
   await timelineRef.value?.autoScrollToBottom()
+}
+
+/** 排队消息的文本部分（inbox 内容块里只取 text）。 */
+function queueTextOf(item: QueueRow): string {
+  return item.content
+    .map((block) =>
+      block !== null && typeof block === 'object' && (block as { type?: string }).type === 'text'
+        ? String((block as { text?: string }).text ?? '')
+        : '',
+    )
+    .filter((text) => text !== '')
+    .join('\n')
+    .trim()
+}
+
+/**
+ * 插队成功后立刻把这条消息补进时间线。
+ * DSH 的 steer 只是把消息注进当前轮，回显可能等到下一步；不补一条本地气泡，
+ * 用户只能看到 toast，会以为「点了没发出去」。刷新到服务端回显后自动去重。
+ */
+function appendSteeredMessage(item: QueueRow): void {
+  const text = queueTextOf(item)
+  if (text === '') return
+  const key = `local-steer-${item.id}`
+  if (messages.value.some((message) => message.key === key)) return
+  messages.value = [...messages.value, { key, role: 'user', text }]
+  void pinToBottom(true)
+  void refresh(true)
 }
 
 async function loadHistory(): Promise<void> {

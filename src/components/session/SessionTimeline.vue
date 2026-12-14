@@ -7,6 +7,7 @@ import type { ChatTimelineItem, RunPanelView } from '@/components/chat/turn-mode
 import type { GatewayChangesSummary, GatewayImageRef } from '@/api/gateway'
 import { accumulateUpwardScroll, FOLLOW_RELEASE_FALLBACK_DELTA, shouldReleaseFollow } from '@/utils/chat-scroll'
 import { messageTime } from '@/utils/format'
+import { userMessageText } from '@/utils/user-message'
 
 /**
  * 会话时间线：负责消息列表渲染、滚动跟随和历史分页时的位置补偿。
@@ -228,6 +229,14 @@ function normalizeTimeMs(value?: number): number {
   return value < 1_000_000_000_000 ? value * 1000 : value
 }
 
+/**
+ * 用户气泡只展示本人输入的内容：附件已经用图片网格展示，
+ * 时间线文本里的「[文件] 名称」「[图片]」是给桌面端和桥看的标记，不再重复铺成文字。
+ */
+function displayUserText(item: ChatTimelineItem): string {
+  return userMessageText(item.text ?? '', (item.imageRefs?.length ?? 0) > 0)
+}
+
 /** 聊天记录的时间标签：当天只给时分，更早的带日期（会话可能跨天，只给时分看不出来）。 */
 function messageTimeOf(value?: number): string {
   const ms = normalizeTimeMs(value)
@@ -325,7 +334,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
       <template v-for="(item, index) in messages" :key="item.key">
         <ChatRunPanel :run="runPanelAt(index)" :image-src="imageData" :changes="changesAt(index)" />
         <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
-          <view class="cw-user-bubble">{{ item.text }}</view>
+          <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
           <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
             <image
               v-for="ref in item.imageRefs"
