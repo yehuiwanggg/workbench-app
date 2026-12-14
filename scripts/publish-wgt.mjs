@@ -88,6 +88,14 @@ const sha256 = createHash('sha256').update(bytes).digest('hex')
 const fileSize = bytes.length
 console.log(`[wgt] 产物 ${(fileSize / 1024 / 1024).toFixed(2)} MB  sha256=${sha256}`)
 
+// 远端是 Linux，路径必须用正斜杠；脚本在 Windows 上跑，node:path 的 join 会拼出反斜杠，
+// 远端会把它当成文件名的一部分，读到不存在的 latest.json。
+const posixJoin = (...parts) =>
+  parts
+    .filter((part) => part !== undefined && part !== '')
+    .map((part, index) => (index === 0 ? String(part).replace(/\/+$/, '') : String(part).replace(/^\/+/, '')))
+    .join('/')
+
 function run(command, commandArgs, options = {}) {
   return spawnSync(command, commandArgs, { encoding: 'utf8', ...options })
 }
@@ -106,7 +114,7 @@ if (dryRun) {
   process.exit(0)
 }
 
-const remoteLatest = ssh(`cat ${JSON.stringify(join(remoteDir, 'latest.json'))}`)
+const remoteLatest = ssh(`cat ${JSON.stringify(posixJoin(remoteDir, 'latest.json'))}`)
 if (remoteLatest.status !== 0) {
   console.error(`[wgt] 读取远端 latest.json 失败：${(remoteLatest.stderr || '').trim()}`)
   process.exit(1)
@@ -148,13 +156,13 @@ const tempJson = join(outDir, `${fileName}.latest.json`)
 writeFileSync(tempJson, `${JSON.stringify(next, null, 2)}\n`, 'utf8')
 
 console.log(`[wgt] 上传资源包到 ${user}@${host}:${remoteDir}/`)
-const upload = scp(outPath, join(remoteDir, fileName))
+const upload = scp(outPath, posixJoin(remoteDir, fileName))
 if (upload.status !== 0) {
   console.error(`[wgt] 资源包上传失败：${(upload.stderr || '').trim()}`)
   process.exit(1)
 }
 
-const uploadJson = scp(tempJson, join(remoteDir, `${fileName}.latest.json`))
+const uploadJson = scp(tempJson, posixJoin(remoteDir, `${fileName}.latest.json`))
 if (uploadJson.status !== 0) {
   console.error(`[wgt] latest.json 上传失败：${(uploadJson.stderr || '').trim()}`)
   process.exit(1)
@@ -171,7 +179,7 @@ if (swap.status !== 0) {
   process.exit(1)
 }
 
-const published = ssh(`cat ${JSON.stringify(join(remoteDir, 'latest.json'))}`)
+const published = ssh(`cat ${JSON.stringify(posixJoin(remoteDir, 'latest.json'))}`)
 if (published.status !== 0) {
   console.error('[wgt] 已替换但读取校验失败，请手动检查远端 latest.json')
   process.exit(1)
@@ -188,7 +196,7 @@ try {
 }
 
 console.log('[wgt] 完成：')
-console.log(`  资源包  ${join(remoteDir, fileName)}`)
-console.log(`  备份    ${join(remoteDir, backupName)}`)
+console.log(`  资源包  ${posixJoin(remoteDir, fileName)}`)
+console.log(`  备份    ${posixJoin(remoteDir, backupName)}`)
 console.log(`  校验    curl "http://${host}:8790/cp/v1/apps/${appId}/releases/latest?platform=android"`)
 console.log('[wgt] 手机端下次检查更新会提示安装，安装后自动重启。')
