@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
@@ -125,6 +125,13 @@ watch(
     enterPin()
   },
 )
+
+// 运行中的执行面板已经带「正在生成，用时」，不再额外渲染底部那个“正在生成”气泡。
+const hasRunningPanel = computed(() => {
+  const tail = props.runPanelAt(props.messages.length)
+  if (tail?.running === true) return true
+  return props.messages.some((_item, index) => props.runPanelAt(index)?.running === true)
+})
 
 /** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
 function onMediaSettled(): void {
@@ -364,7 +371,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
         </view>
       </view>
 
-      <view v-if="showTyping" class="cw-assistant">
+      <view v-if="showTyping && !hasRunningPanel" class="cw-assistant">
         <view class="cw-typing">
           <view class="cw-typing-dot" />
           <view class="cw-typing-dot" />

@@ -120,7 +120,7 @@ function toggleStep(step: RunStepView): void {
           tone="faint"
         />
         <text class="cw-run-title">{{ headText }}</text>
-        <text v-if="durationText" class="cw-run-time">，用时 {{ durationText }}</text>
+        <text v-if="!run.running && durationText" class="cw-run-time">，用时 {{ durationText }}</text>
         <AppIcon
           v-if="hasSteps"
           class="cw-run-chevron"
@@ -131,6 +131,10 @@ function toggleStep(step: RunStepView): void {
         />
       </view>
       <text v-if="actionText" class="cw-run-action">{{ actionText }}</text>
+      <!-- 运行中的第三行：模型回复的生成状态和计时。 -->
+      <text v-if="isRunning" class="cw-run-generating">
+        正在生成<text v-if="durationText">，用时 {{ durationText }}</text>
+      </text>
     </view>
 
     <view v-if="expanded && hasSteps" class="cw-run-steps">
@@ -244,6 +248,16 @@ function toggleStep(step: RunStepView): void {
   color: var(--muted);
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.cw-run-generating {
+  max-width: 100%;
+  padding-left: 20rpx;
+  overflow: hidden;
+  color: var(--faint);
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
 }
 
 .cw-run-head.is-expandable:active {
