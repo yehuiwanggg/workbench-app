@@ -121,7 +121,9 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
       data: options.body,
       timeout: REQUEST_TIMEOUT_MS,
       header: {
-        'content-type': 'application/json',
+        // 没有 body 的请求（DELETE 等）不能带 content-type: application/json：
+        // 控制面会按 JSON 解析空 body 并拒绝，删除工作台/设备就会直接失败。
+        ...(options.body === undefined ? {} : { 'content-type': 'application/json' }),
         ...(token ? { authorization: `Bearer ${token}` } : {}),
       },
       success: (response) => {
