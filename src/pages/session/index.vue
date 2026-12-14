@@ -52,6 +52,7 @@ import {
   MAX_ATTACHMENT_BYTES,
   prepareAttachment,
   readAttachmentBase64,
+  releaseAttachment,
   type PickedAttachment,
 } from '@/services/attachment-picker'
 import type { GatewayFollowSnapshot } from '@/api/gateway-follow'
@@ -1088,6 +1089,7 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       receipts.push({ name: ready.name, receiptId: uploaded.receiptId })
     }
     await promptGatewaySession(sessionId.value, text, receipts)
+    files.forEach(releaseAttachment)
     running.value = true
     // 运行中再发会进队列：受理后立刻提示并连拉两次 queue（第二次兜住 DSH 入队稍晚的情况），
     // 排队行不用等下一个 2.5 秒轮询。

@@ -1,7 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
-import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, type PickedAttachment } from '@/services/attachment-picker'
+import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, releaseAttachment, type PickedAttachment } from '@/services/attachment-picker'
 import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
 
 const props = defineProps<{
@@ -146,6 +146,7 @@ function restoreDraft(sessionId: string): void {
     const picked: PickedAttachment = { name: file.name, size: file.size, path: file.path }
     if (file.uri) picked.uri = file.uri
     if (file.mediaType) picked.mediaType = file.mediaType
+    if (isPicture(picked)) picked.kind = 'image'
     return picked
   })
   // 恢复长文本时要按换行数把输入框撑开；上限和手动输入一致，避免盖住下面的工具栏。
@@ -212,6 +213,7 @@ async function attach(source: 'image' | 'file'): Promise<void> {
       // 同一个文件重复选中时不叠加，按名称+大小去重。
       const duplicated = merged.some((item) => item.name === file.name && item.size === file.size)
       if (!duplicated && merged.length < MAX_ATTACHMENTS) merged.push(file)
+      else releaseAttachment(file)
     }
     attachments.value = merged
     if (attachments.value.length >= MAX_ATTACHMENTS && picked.length > 0) {
@@ -226,7 +228,27 @@ async function attach(source: 'image' | 'file'): Promise<void> {
 }
 
 function removeAttachment(index: number): void {
+  const file = attachments.value[index]
+  if (file) releaseAttachment(file)
   attachments.value = attachments.value.filter((_item, itemIndex) => itemIndex !== index)
+}
+
+function isPicture(file: PickedAttachment): boolean {
+  return !!file.path && (file.kind === 'image' || !!file.mediaType?.startsWith('image/') || /\.(png|jpe?g|webp|gif)$/i.test(file.name))
+}
+
+function previewAttachment(file: PickedAttachment): void {
+  const urls = attachments.value.filter(isPicture).map((item) => item.path)
+  uni.previewImage({ current: file.path, urls, fail: () => toast('无法预览图片，请重新选择') })
+}
+
+function fileType(name: string): string {
+  return name.match(/\.([a-z0-9]{1,10})$/i)?.[1]?.toUpperCase() || '文件'
+}
+
+function shortName(name: string): string {
+  const chars = Array.from(name.replace(/\.[a-z0-9]{1,10}$/i, '') || name)
+  return chars.length > 13 ? chars.slice(0, 8).join('') + '…' + chars.slice(-4).join('') : chars.join('')
 }
 
 function fileSize(bytes: number): string {
@@ -279,6 +301,24 @@ defineExpose({ restoreInput })
 <template>
   <view class="cw-composer-seat">
     <view class="cw-input-card" :class="{ 'is-offline': offline }">
+      <scroll-view v-if="attachments.length" class="cw-attachment-list" scroll-x :show-scrollbar="false">
+        <view class="cw-attachment-track">
+          <view v-for="(file, index) in attachments" :key="file.path + index" class="cw-attachment">
+            <image v-if="isPicture(file)" class="cw-thumb" mode="aspectFill" :src="file.path"
+              role="button" :aria-label="'预览 ' + file.name" @tap.stop="previewAttachment(file)" />
+            <view v-else class="cw-document" @tap="toast(file.name)">
+              <view class="cw-file-icon"><AppIcon name="file" :size="21" tone="primary" /></view>
+              <view class="cw-file-info">
+                <text class="cw-attachment-name">{{ shortName(file.name) }}</text>
+                <text class="cw-attachment-size">{{ fileType(file.name) }}{{ file.size ? ' · ' + fileSize(file.size) : '' }}</text>
+              </view>
+            </view>
+            <view class="cw-attachment-remove" role="button" :aria-label="'移除 ' + file.name" @tap.stop="removeAttachment(index)">
+              <view class="cw-close-dot">×</view>
+            </view>
+          </view>
+        </view>
+      </scroll-view>
       <view class="cw-input-row">
         <textarea
           v-model="draft"
@@ -313,16 +353,6 @@ defineExpose({ restoreInput })
           @tap="send"
         >
           <AppIcon name="arrow-up" :size="18" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
-        </view>
-      </view>
-      <view v-if="attachments.length > 0" class="cw-attachment-list">
-        <view v-for="(file, index) in attachments" :key="`${file.name}-${file.size}-${index}`" class="cw-attachment">
-          <AppIcon name="file" :size="15" :stroke-width="1.8" tone="muted" />
-          <text class="cw-attachment-name">{{ file.name }}</text>
-          <text v-if="fileSize(file.size)" class="cw-attachment-size">{{ fileSize(file.size) }}</text>
-          <view class="cw-attachment-remove" role="button" aria-label="移除文件" @tap="removeAttachment(index)">
-            <AppIcon name="x" :size="12" :stroke-width="2" tone="muted" />
-          </view>
         </view>
       </view>
       <view class="cw-toolbar">
@@ -464,47 +494,97 @@ defineExpose({ restoreInput })
 }
 
 .cw-attachment-list {
-  display: flex;
-  flex-direction: column;
-  gap: 4rpx;
-  min-width: 0;
-  margin: 2rpx 0 4rpx;
+  width: 100%;
+  white-space: nowrap;
+}
+
+.cw-attachment-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 24rpx;
+  padding: 24rpx 24rpx 10rpx 0;
 }
 
 .cw-attachment {
-  display: flex;
-  align-items: center;
-  gap: 8rpx;
-  min-width: 0;
-  padding: 8rpx 10rpx 8rpx 12rpx;
-  border-radius: 14rpx;
-  background: var(--surface-2);
-  font-size: var(--text-xs);
-  line-height: 32rpx;
+  position: relative;
+  flex: none;
 }
 
-.cw-attachment-name {
-  flex: 1;
+.cw-thumb, .cw-document {
+  display: flex;
+  height: 124rpx;
+  border-radius: 20rpx;
+  background: var(--surface-2);
+  border: 1rpx solid var(--line);
+  box-sizing: border-box;
+}
+
+.cw-thumb { width: 124rpx; }
+
+.cw-document {
+  width: 316rpx;
+  align-items: center;
+  gap: 14rpx;
+  padding: 16rpx 22rpx 16rpx 16rpx;
+}
+
+.cw-file-icon {
+  display: flex;
+  flex: none;
+  align-items: center;
+  justify-content: center;
+  width: 66rpx;
+  height: 76rpx;
+  border-radius: 14rpx;
+  background: var(--primary-soft);
+}
+
+.cw-file-info {
+  display: flex;
+  flex-direction: column;
   min-width: 0;
+  gap: 6rpx;
+}
+
+.cw-attachment-name, .cw-attachment-size {
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
+  font-size: 26rpx;
+  font-weight: 500;
   color: var(--ink);
 }
 
 .cw-attachment-size {
-  flex: none;
-  color: var(--faint);
+  font-size: 22rpx;
+  color: var(--muted);
+  font-weight: 400;
 }
 
-.cw-attachment-remove {
-  width: 40rpx;
-  height: 40rpx;
-  flex: none;
+.cw-attachment-remove, .cw-close-dot {
   display: flex;
   align-items: center;
   justify-content: center;
+}
+
+.cw-attachment-remove {
+  position: absolute;
+  top: -24rpx;
+  right: -24rpx;
+  width: 68rpx;
+  height: 68rpx;
+  z-index: 1;
+}
+
+.cw-close-dot {
+  width: 38rpx;
+  height: 38rpx;
+  background: #394455;
+  color: #fff;
+  border: 3rpx solid var(--surface);
   border-radius: 50%;
+  font-size: 30rpx;
+  line-height: 1;
 }
 
 .cw-toolbar {

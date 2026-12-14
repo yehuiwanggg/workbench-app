@@ -46,7 +46,7 @@ export async function chooseImages(count: number): Promise<PickedAttachment[]> {
                 size,
                 path,
                 kind: 'image' as const,
-                mediaType: imageMediaTypeOf(path),
+                mediaType: imageMediaTypeOf(path) || 'image/jpeg',
               }
             })
             .filter((file) => file.path !== '')
@@ -84,7 +84,8 @@ function imageMediaTypeOf(path: string): string {
   if (ext === 'png') return 'image/png'
   if (ext === 'webp') return 'image/webp'
   if (ext === 'gif') return 'image/gif'
-  return 'image/jpeg'
+  if (ext === 'jpg' || ext === 'jpeg') return 'image/jpeg'
+  return ''
 }
 
 function imageNameFromPath(path: string): string {
@@ -207,12 +208,17 @@ function pickAppFiles(): Promise<PickedAttachment[]> {
           finish(() => reject(new Error(pickAppErrorMessage(firstError))))
           return
         }
+        if (firstError) uni.showToast({ title: '部分附件未能读取，请检查列表', icon: 'none' })
         finish(() => resolve(files))
       } catch (error) {
         finish(() => reject(new Error(pickAppErrorMessage(error))))
       }
     }
-    activity.startActivityForResult(intent, requestCode)
+    try {
+      activity.startActivityForResult(intent, requestCode)
+    } catch (error) {
+      finish(() => reject(new Error(pickAppErrorMessage(error))))
+    }
   })
 }
 
@@ -270,35 +276,31 @@ function uriTextOf(uri: any): string {
 }
 
 function attachmentFromUri(plusApi: any, activity: any, uri: any): PickedAttachment {
-  // plus 桥对 Uri 代理不一定暴露 toString，拿不到就 invoke 一次；URI 文本丢了
-  // 就等于文件读不回来（只剩 DISPLAY_NAME，后续无法打开流）。
-  const uriText = uriTextOf(uri)
-  const resolver = activity.getContentResolver()
-  const info = readOpenableInfo(plusApi, resolver, uri, uriText)
+  // 即便代理对象没有可用的字符串表示，仍能直接用原始 Uri 打开流。
+  const uriText = typeof uri === 'string' ? uri : uriTextOf(uri)
+  const resolver = androidCall(activity, 'getContentResolver')
+  const info = readOpenableInfo(resolver, uri, uriText)
   let path = info.path
-  if (path === '' && uriText !== '') {
-    try {
-      path = plusApi.io.convertLocalFileSystemURL(uriText)
-    } catch {
-      path = ''
-    }
-  }
   // 取不到 DISPLAY_NAME 时用 URI 末段兜底；卓易通等兼容层会在 query 上直接失败。
   // 有些提供方会把整个路径塞进 DISPLAY_NAME，这种也退回 URI 末段，别把路径当文件名。
   const rawName = info.name || ''
   const name = rawName !== '' && !/[/\\:]/.test(rawName) ? rawName : attachmentNameFromUri(uriText)
-  // 只拿到内容 URI 时先复制到应用私有目录：发送时不再依赖提供方的读授权。
-  if (uriText.startsWith('content://') && path === '') {
+  if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(`「${name}」超过 20 MB 上限`)
+  let size = info.size
+  // SAF 授权可能只在回调期间有效。即使返回了 _data，也先使用原始 Uri 对象打开。
+  if (uriText.startsWith('content://') || !uriText) {
     try {
-      const copied = copyContentUriToLocal(uriText, name)
-      if (copied.path !== '') path = copied.path
-    } catch {
-      // 复制失败保留 URI，发送时还有一次兜底。
+      const cached = cacheDocument(plusApi, resolver, uri, name, info.size)
+      path = cached.path
+      size = cached.size
+    } catch (error) {
+      if (error instanceof RangeError || !path) throw error
+      // 老文件管理器只支持文件路径时仍允许走原有读取链路。
     }
   }
-  if (path === '' && uriText === '') throw new Error('无法访问所选文件')
-  if (info.size > MAX_ATTACHMENT_BYTES) throw new Error(`「${name}」超过 20 MB 上限`)
-  return { name: name || 'attachment', size: info.size, path, uri: uriText }
+  const declared = String(androidCall(resolver, 'getType', uri) || '')
+  const mediaType = declared.startsWith('image/') ? declared : imageMediaTypeOf(name)
+  return { name, size, path: path || uriText, uri: uriText, kind: mediaType ? 'image' : 'file', mediaType: mediaType || undefined }
 }
 
 /** 取不到 DISPLAY_NAME 时用 URI 末段兜底；content://document/... 的末段通常就是文件名。 */
@@ -365,14 +367,6 @@ function deleteQuietly(target: any): void {
   }
 }
 
-/** 判断目录是否可写：true/false，取不到方法时返回 null，交给随后的写入去报错。 */
-function isDirectory(target: any): boolean | null {
-  try {
-    return typeof target?.isDirectory === 'function' ? Boolean(target.isDirectory()) : null
-  } catch {
-    return null
-  }
-}
 
 /**
  * 读 SAF 的 DISPLAY_NAME / SIZE / _data。
@@ -381,7 +375,6 @@ function isDirectory(target: any): boolean | null {
  * 不能因为取不到元数据就让整条选文件链路失败。
  */
 function readOpenableInfo(
-  plusApi: any,
   resolver: any,
   uri: any,
   uriText: string,
@@ -389,22 +382,19 @@ function readOpenableInfo(
   const info = { name: '', size: 0, path: pathFromContentUri(uriText) }
   let cursor: any = null
   try {
-    cursor =
-      typeof plusApi.android.invoke === 'function'
-        ? plusApi.android.invoke(resolver, 'query', uri, null, null, null, null)
-        : resolver.query(uri, null, null, null, null)
+    cursor = androidCall(resolver, 'query', uri, null, null, null, null)
   } catch {
     cursor = null
   }
   if (cursor) {
     try {
-      if (cursor.moveToFirst()) {
-        const nameIndex = cursor.getColumnIndex('_display_name')
-        const sizeIndex = cursor.getColumnIndex('_size')
-        const dataIndex = cursor.getColumnIndex('_data')
-        if (nameIndex >= 0) info.name = String(cursor.getString(nameIndex) ?? '')
-        if (sizeIndex >= 0) info.size = Number(cursor.getLong(sizeIndex) ?? 0)
-        if (dataIndex >= 0) info.path = String(cursor.getString(dataIndex) ?? '') || info.path
+      if (androidCall(cursor, 'moveToFirst')) {
+        const nameIndex = androidCall(cursor, 'getColumnIndex', '_display_name')
+        const sizeIndex = androidCall(cursor, 'getColumnIndex', '_size')
+        const dataIndex = androidCall(cursor, 'getColumnIndex', '_data')
+        if (nameIndex != null && nameIndex >= 0) info.name = String(androidCall(cursor, 'getString', nameIndex) ?? '')
+        if (sizeIndex != null && sizeIndex >= 0) info.size = Number(androidCall(cursor, 'getLong', sizeIndex) ?? 0)
+        if (dataIndex != null && dataIndex >= 0) info.path = String(androidCall(cursor, 'getString', dataIndex) ?? '') || info.path
       }
     } catch {
       // 列读取失败时保留 URI 推导出来的路径。
@@ -414,19 +404,6 @@ function readOpenableInfo(
     }
   }
   return info
-}
-
-/** 兼容层不一定把 openInputStream 暴露成可调用方法，同样先走 invoke。 */
-function openContentStream(plusApi: any, resolver: any, uriText: string): any {
-  const Uri = plusApi.android.importClass('android.net.Uri')
-  const uri = Uri.parse(uriText)
-  try {
-    return typeof plusApi.android.invoke === 'function'
-      ? plusApi.android.invoke(resolver, 'openInputStream', uri)
-      : resolver.openInputStream(uri)
-  } catch {
-    return null
-  }
 }
 
 export function chooseAttachments(): Promise<PickedAttachment[]> {
@@ -515,53 +492,34 @@ export async function prepareAttachment(attachment: PickedAttachment): Promise<P
   const compressed = await compressImageForRead(attachment.path)
   if (compressed === '' || compressed === attachment.path) return attachment
   const name = attachment.name.replace(/\.[A-Za-z0-9]+$/, '') + '.jpg'
-  return { ...attachment, path: compressed, name, mediaType: 'image/jpeg' }
+  return { ...attachment, path: compressed, uri: undefined, name, mediaType: 'image/jpeg' }
 }
 
 export async function readAttachmentBase64(attachment: PickedAttachment): Promise<string> {
   if (attachment.file) return readBrowserFile(attachment.file)
   // #ifdef APP-PLUS
-  // SAF/文件管理器通常返回 content://，模拟器/部分文件管理器会给 raw:<路径>。
-  // plus.io 在部分机型能直接解析，解析不到时再退回 _data 映射出来的本地路径，
-  // 避免只认 storage 路径。
   const plusApi = (globalThis as { plus?: any }).plus
-  const candidates: string[] = []
-  for (const item of [attachment.uri, attachment.path]) {
-    if (!item || item.trim() === '') continue
-    const normalized = normalizeAppPath(plusApi, item)
-    if (normalized !== '' && !candidates.includes(normalized)) candidates.push(normalized)
-    // content:// 文档的末段可能编码了真实路径，先按路径读，省掉一次复制。
-    const fromUri = pathFromContentUri(item)
-    if (fromUri !== '' && !candidates.includes(fromUri)) candidates.push(fromUri)
-  }
-  let lastError: unknown = new Error('无法访问文件')
-  for (const candidate of candidates) {
+  const paths = new Set([attachment.path, attachment.uri].filter((s): s is string => !!s))
+  let failure: unknown = new Error('无法访问文件，请重新选择')
+  for (const path of paths) {
     try {
-      return await readAppFile(candidate)
+      if (path.startsWith('content://') && plusApi?.android) {
+        const resolver = androidCall(plusApi.android.runtimeMainActivity(), 'getContentResolver')
+        const uri = plusApi.android.importClass('android.net.Uri').parse(path)
+        const copy = cacheDocument(plusApi, resolver, uri, attachment.name, attachment.size)
+        try {
+          return await readLocal(plusApi, copy.path)
+        } finally {
+          copy.cleanup()
+        }
+      }
+      return await readLocal(plusApi, path)
     } catch (error) {
-      // 单条候选失败不能中断：后面还有 content:// 复制兜底。
-      lastError = error
+      if (error instanceof RangeError) throw error
+      failure = error
     }
   }
-  // 部分 Android 文件提供方不允许按路径二次打开，plus.io 也解析不了 content://。
-  // 此时把流复制到应用私有目录，再用 plus.io 读取，兼容 SAF 返回的云盘/文档提供方。
-  // 用 candidates 里的 content://，attachment.uri 为空时 path 也可能是内容 URI。
-  const contentUri = candidates.find((item) => item.startsWith('content://'))
-  if (contentUri) {
-    let copied: { path: string; cleanup: () => void } | null = null
-    try {
-      copied = copyContentUriToLocal(contentUri, attachment.name)
-      // 复制已完成时 closeQuietly 不会抛错，必须继续读这份副本；
-      // 即使关闭失败也不能把已经写好的文件丢掉。
-      return await readAppFile(copied.path)
-    } catch (error) {
-      lastError = error
-    } finally {
-      copied?.cleanup()
-    }
-  }
-  // 兼容层会抛 i.xxx is not a function 这类内部错误，统一转成可读中文再交给界面。
-  throw new Error(pickAppErrorMessage(lastError))
+  throw new Error(pickAppErrorMessage(failure))
   // #endif
   // #ifndef APP-PLUS
   // 鸿蒙等无 plus 的 App 平台：uni.chooseFile 给的是本地临时路径，
@@ -603,50 +561,123 @@ function readBrowserFile(file: Blob): Promise<string> {
   })
 }
 
-/**
- * Android SAF 的 content:// 流复制到应用私有目录。
- * plus.io 只保证相对路径和 file:// 本地路径可读，部分文件提供方又不给 _data，
- * 因此用原生 ContentResolver 拷一份临时文件，读完立即删除。
- */
-function copyContentUriToLocal(uriText: string, name: string): { path: string; cleanup: () => void } {
-  const plusApi = (globalThis as { plus?: any }).plus
-  if (!plusApi?.android || !plusApi?.io) throw new Error('当前环境不支持读取文件')
-  const activity = plusApi.android.runtimeMainActivity()
-  const File = plusApi.android.importClass('java.io.File')
-  const Files = plusApi.android.importClass('java.nio.file.Files')
-  const resolver = activity.getContentResolver()
-  const input = openContentStream(plusApi, resolver, uriText)
-  if (!input) throw new Error('无法打开所选文件')
-  // 明确成 any：跨桥对象没有 TS 类型，后面可能为空。
-  let target: any = null
+// 使用 Android 私有缓存和固定参数的 Channel API，避免 Native.js 对 Files.copy 可变参数的重载解析。
+function cacheDocument(plusApi: any, resolver: any, uri: any, name: string, expected: number) {
+  const android = plusApi.android
+  const dir = androidCall(android.runtimeMainActivity(), 'getCacheDir')
+  if (!dir) throw new Error('无法打开应用缓存目录')
+  const File = android.importClass('java.io.File')
+  const Output = android.importClass('java.io.FileOutputStream')
+  const suffix = name.match(/\.[a-z0-9]{1,12}$/i)?.[0] ?? '.bin'
+  let target: any
+  let input: any
+  let descriptor: any
+  let output: any
   try {
-    const baseDir = String(plusApi.io.convertLocalFileSystemURL('_doc')).replace(/^file:\/\//, '')
-    const dir = new File(baseDir, 'attachments')
-    // 目录通常已存在，mkdirs 会返回 false；只有确认它不是目录时才当作失败，
-    // isDirectory 取不到时（null）交给下面的 Files.copy 去报错。
-    let created = false
-    try {
-      created = Boolean(dir.mkdirs())
-    } catch {
-      created = false
+    input = androidCall(resolver, 'openInputStream', uri)
+    if (!input) {
+      descriptor = androidCall(resolver, 'openAssetFileDescriptor', uri, 'r')
+      input = androidCall(descriptor, 'createInputStream')
     }
-    if (!created && isDirectory(dir) === false) {
-      throw new Error('这个环境读取不了所选文件，换一个文件或文件管理器再试')
+    if (!input) throw new Error('文件提供方未授予读取权限，请将文件保存到本机后重选')
+    target = File.createTempFile('wb-attach-', suffix, dir)
+    output = new Output(target)
+    // 部分兼容层不暴露 FileChannel。已知大小时优先使用 Android 的双参数流复制。
+    const copied = expected > 0 ? androidCall('android.os.FileUtils', 'copy', input, output) : null
+    // 桥接层可能丢失 long 返回值，以落盘长度和提供方声明的大小交叉校验。
+    let total = Number(copied ?? androidCall(target, 'length')) || 0
+    if (!total) {
+      const sink = androidCall(output, 'getChannel')
+      const source = android.importClass('java.nio.channels.Channels').newChannel(input)
+      while (total <= MAX_ATTACHMENT_BYTES) {
+        const count = androidCall(sink, 'transferFrom', source, total, MAX_ATTACHMENT_BYTES + 1 - total)
+        if (count == null || !Number.isFinite(Number(count)) || Number(count) < 0) throw new Error('无法复制所选文件')
+        if (Number(count) === 0) break
+        total += Number(count)
+        if (expected > 0 && total === expected) break
+      }
     }
-    const safeName = name.replace(/[^\w.\-\u4e00-\u9fa5]+/g, '_') || 'attachment'
-    target = new File(dir, `${Date.now()}-${safeName}`)
-    Files.copy(input, target.toPath())
+    if (total > MAX_ATTACHMENT_BYTES) throw new RangeError('文件超过 20 MB 上限')
+    if (!total || (expected > 0 && total !== expected) || Number(androidCall(target, 'length')) !== total) {
+      throw new RangeError(total ? '文件复制不完整，请重新选择' : '所选文件为空或无法读取')
+    }
+    const absolute = androidCall(target, 'getAbsolutePath')
+    if (!absolute) throw new Error('无法定位附件缓存')
+    return { path: 'file://' + absolute, size: total, cleanup: () => deleteQuietly(target) }
   } catch (error) {
-    // 复制失败要清掉半成品，并把兼容层内部错误转成可读中文。
     deleteQuietly(target)
-    throw new Error(pickAppErrorMessage(error))
+    throw error
   } finally {
-    // 兼容层不暴露 InputStream.close；关闭失败不能盖掉复制结果或真正的错误。
+    closeQuietly(output)
+    closeQuietly(input)
+    closeQuietly(descriptor)
+  }
+}
+
+// 只清理由本应用创建的副本，绝不按文件选择器提供的原路径删除。
+export function releaseAttachment(file: PickedAttachment): void {
+  const android = (globalThis as { plus?: any }).plus?.android
+  if (!android || !file.path.startsWith('file://')) return
+  try {
+    const dir = androidCall(android.runtimeMainActivity(), 'getCacheDir')
+    const prefix = 'file://' + androidCall(dir, 'getAbsolutePath') + '/'
+    const name = file.path.slice(prefix.length)
+    if (!file.path.startsWith(prefix) || !/^wb-attach-[\w-]+\.[a-z0-9]+$/i.test(name)) return
+    const File = android.importClass('java.io.File')
+    deleteQuietly(new File(dir, name))
+  } catch {
+    // 缓存已被系统回收时无需处理。
+  }
+}
+
+// Native.js 不传递 byte[] 到 JS。原生完成 Base64 编码，绕过部分基座的 FileReader 失败。
+function nativeBase64(android: any, path: string): string {
+  const Input = android.importClass('java.io.FileInputStream')
+  const Bytes = android.importClass('java.io.ByteArrayOutputStream')
+  const Encoder = android.importClass('android.util.Base64OutputStream')
+  const Channels = android.importClass('java.nio.channels.Channels')
+  const input = new Input(path)
+  let output: any
+  try {
+    const source = androidCall(input, 'getChannel')
+    const size = Number(androidCall(source, 'size'))
+    if (size > MAX_ATTACHMENT_BYTES) throw new RangeError('文件超过 20 MB 上限')
+    if (!size) throw new Error('文件为空或已失效')
+    const bytes = new Bytes()
+    output = new Encoder(bytes, 2)
+    const sink = Channels.newChannel(output)
+    let offset = 0
+    while (offset < size) {
+      const count = Number(androidCall(source, 'transferTo', offset, size - offset, sink))
+      if (!(count > 0)) throw new Error('文件读取不完整')
+      offset += count
+    }
+    closeQuietly(output)
+    output = null
+    const encoded = android.invoke(bytes, 'toString', 'US-ASCII')
+    if (typeof encoded !== 'string' || encoded.length !== Math.ceil(size / 3) * 4) throw new Error('附件编码不完整')
+    return encoded
+  } finally {
+    closeQuietly(output)
     closeQuietly(input)
   }
-  return {
-    path: plusApi.io.convertAbsoluteFileSystem(target.getAbsolutePath()),
-    cleanup: () => deleteQuietly(target),
+}
+
+async function readLocal(plusApi: any, path: string): Promise<string> {
+  const local = normalizeAppPath(plusApi, path) || path
+  if (plusApi?.android) {
+    try {
+      const absolute = path.startsWith('file://') ? path.slice(7) : local.startsWith('/') ? local : plusApi.io.convertLocalFileSystemURL(local)
+      return nativeBase64(plusApi.android, absolute)
+    } catch (error) {
+      if (error instanceof RangeError) throw error
+    }
+  }
+  try {
+    return await readAppFile(path)
+  } catch (error) {
+    if (path !== local) return readAppFile(local)
+    throw error
   }
 }
 
@@ -664,9 +695,9 @@ function readAppFile(path: string): Promise<string> {
           (file: any) => {
             const reader = new plusApi.io.FileReader()
             reader.onloadend = (event: { target?: { result?: string } }) => {
-              const result = String(event.target?.result ?? '')
+              const result = String(event?.target?.result ?? reader.result ?? '')
               const comma = result.indexOf(',')
-              if (comma < 0) reject(new Error('读取文件失败'))
+              if (comma < 0 || comma === result.length - 1) reject(new Error('未读取到文件内容'))
               else resolve(result.slice(comma + 1))
             }
             reader.onerror = () => reject(new Error('读取文件失败'))
