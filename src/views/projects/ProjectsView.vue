@@ -57,6 +57,9 @@ async function load(): Promise<void> {
   const token = ++loadToken
   currentId.value = currentBinding()?.id ?? ''
   bindings.value = listBindings()
+  // 网关没连上时也要显示备注：先用当前绑定算，别退回机器名/兜底文案。
+  const current = currentBinding()
+  workbenchName.value = current ? workbenchLabel(current.id, current.name) : '本机工作台'
   if (!loadedOnce.value) loading.value = true
   else refreshing.value = true
   error.value = ''

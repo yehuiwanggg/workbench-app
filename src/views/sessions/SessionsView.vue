@@ -45,6 +45,12 @@ const deletingId = ref('')
 const bindings = ref<WorkbenchBinding[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
 
+/** 网关还没连上时也要显示备注：直接用当前绑定算，别退回机器名/兜底文案。 */
+function fallbackWorkbenchName(): string {
+  const binding = currentBinding()
+  return binding ? workbenchLabel(binding.id, binding.name) : '本机工作台'
+}
+
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressPoint: { x: number; y: number } | null = null
 let suppressOpen = false
@@ -135,6 +141,7 @@ async function load(): Promise<void> {
   try {
     // 在线探测带重试和缓存：切换 Tab、下拉刷新会同时触发多次，
     // 各自打健康检查只会让中继排队，单次抖动还会把绿点打成灰。
+    workbenchName.value = fallbackWorkbenchName()
     const [connection, list] = await Promise.all([
       probeWorkbenchConnection(bindingChanged ? { force: true } : {}),
       listGatewaySessions(),

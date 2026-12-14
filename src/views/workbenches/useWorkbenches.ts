@@ -51,7 +51,8 @@ export function useWorkbenches() {
 
   function label(row: BoundWorkbenchRow): string {
     void aliasTick.value
-    return workbenchLabel(row.binding.id, row.binding.name, currentId.value)
+    // 不能用 currentId 兜底：那会把“当前工作台”的备注套到别的行上（两台都显示同一个名字）。
+    return workbenchLabel(row.binding.id, row.binding.name)
   }
 
   function isEditing(row: BoundWorkbenchRow): boolean {

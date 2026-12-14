@@ -6,6 +6,7 @@
 import { getCurrentInstance, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import type { WorkbenchBinding } from '@/services/bindings'
+import { workbenchLabel } from '@/services/workbench-alias'
 
 const props = defineProps<{
   items: WorkbenchBinding[]
@@ -99,7 +100,7 @@ function manage(): void {
           role="button"
           @tap="pick(item.id)"
         >
-          <text class="wb-item-name">{{ item.name || item.id }}</text>
+          <text class="wb-item-name">{{ workbenchLabel(item.id, item.name) || item.id }}</text>
           <AppIcon v-if="item.id === currentId" name="check" :size="16" tone="primary" />
         </view>
       </scroll-view>
