@@ -639,8 +639,8 @@ async function load(): Promise<void> {
     setTimeout(() => {
       if (!loading.value) historyReady.value = true
     }, 150)
-    // 首屏只有 3 轮时内容可能不够滚：不需要等用户上滑，自动补到可滚动为止。
-    if (hasMoreHistory.value && messages.value.length < 12) void autoFillHistory()
+    // 进入会话只显示最近几轮，更早的历史由用户下滑触发（scrolltoupper）。
+    // 主动补页会让首屏内容突然变长，也违背「默认停在最新、下滑才加载」的预期。
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
@@ -991,17 +991,6 @@ async function pinToBottom(animate = false): Promise<void> {
 /** 流式输出/轮询触发的自动贴底；是否真的滚动由时间线组件判断。 */
 async function autoScrollToBottom(): Promise<void> {
   await timelineRef.value?.autoScrollToBottom()
-}
-
-/** 首屏内容不够滚时自动往前补，最多补 3 页，避免第一次上滑没有可滚动距离。 */
-async function autoFillHistory(): Promise<void> {
-  let pages = 0
-  while (pages < 3 && hasMoreHistory.value && messages.value.length < 12) {
-    const before = messages.value.length
-    await loadHistory()
-    if (messages.value.length === before) break
-    pages += 1
-  }
 }
 
 async function loadHistory(): Promise<void> {
