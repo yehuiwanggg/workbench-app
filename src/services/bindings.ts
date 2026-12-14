@@ -1,10 +1,4 @@
-/**
- * 手机与工作台的绑定关系。
- *
- * 配对成功后控制面会返回这台工作台的网关地址和一枚 2 分钟有效的 pairingGrant；
- * App 立刻用它去网关换取长期设备令牌。之后会话、项目、模型等所有请求都只带
- * 这台工作台的地址和设备令牌，不再依赖控制面是否在线，也不需要用户手填令牌。
- */
+/** 绑定按账号和服务器隔离，手机仅通过目标工作台的中继访问。 */
 import { accountStorageKey, getServerUrl, isSignedIn } from './token-store'
 import { parseHttpUrl } from '@/utils/http-url'
 
@@ -14,9 +8,7 @@ const CURRENT_KEY = 'workbench.current-binding.v2'
 export interface WorkbenchBinding {
   id: string
   name: string
-  /** 完整网关地址，已带 /remote-gateway。优先是隧道直连地址（可走 SSE）。 */
   gatewayUrl: string
-  /** 控制面中继地址；隧道地址连不上时回退用，仍是轮询链路。 */
   relayGatewayUrl?: string
   deviceToken: string
   deviceId: string
@@ -27,8 +19,6 @@ export interface DeviceSessionGrant {
   deviceId: string
   deviceToken: string
   workbenchId: string
-  /** 实际换取成功的网关地址；局域网地址不可达时会回退到控制面的公网网关。 */
-  gatewayUrl?: string
 }
 
 function read<T>(key: string): T | null {
@@ -66,18 +56,34 @@ export function normalizeGatewayUrl(raw: string): string {
   return trimmed.endsWith('/remote-gateway') ? trimmed : `${trimmed}/remote-gateway`
 }
 
+export function relayUrlFor(id: string): string {
+  const server = getServerUrl().replace(/\/+$/, '')
+  if (!parseHttpUrl(server) || !/^[A-Za-z0-9_-]+$/.test(id)) return ''
+  return `${server}/cp/v1/gateway/${encodeURIComponent(id)}/remote-gateway`
+}
+
 export function listBindings(): WorkbenchBinding[] {
   if (!isSignedIn()) return []
   const list = read<WorkbenchBinding[]>(BINDINGS_KEY)
   if (!Array.isArray(list)) return []
-  return list.filter(
+  const valid = list.filter(
     (item) =>
       item &&
       typeof item.id === 'string' &&
-      typeof item.gatewayUrl === 'string' &&
+      relayUrlFor(item.id) !== '' &&
       typeof item.deviceToken === 'string' &&
       item.deviceToken !== '',
   )
+  // 首次读取即迁移，避免从会话页冷启动时仍向旧共享入口发送令牌。
+  let changed = false
+  const migrated = valid.map((item) => {
+    const url = relayUrlFor(item.id)
+    if (item.gatewayUrl === url && item.relayGatewayUrl === url) return item
+    changed = true
+    return { ...item, gatewayUrl: url, relayGatewayUrl: url }
+  })
+  if (changed) write(BINDINGS_KEY, migrated)
+  return migrated
 }
 
 export function currentBinding(): WorkbenchBinding | null {
@@ -85,17 +91,6 @@ export function currentBinding(): WorkbenchBinding | null {
   if (bindings.length === 0) return null
   const currentId = read<string>(CURRENT_KEY)
   return bindings.find((item) => item.id === currentId) ?? bindings[0]!
-}
-
-/**
- * 是不是控制面中继地址。
- *
- * 配对拿到的公网地址是 /cp/v1/gateway/<工作台id>/remote-gateway：请求由桌面端
- * 主动长轮询取走、执行完整包回传，中间没有流式通道。SSE 在这条链路上既拿不到增量，
- * 还会占住一条中继通道直到超时，所以会话页遇到这种地址应该退回轮询。
- */
-export function isRelayGateway(gatewayUrl: string = currentBinding()?.gatewayUrl ?? ''): boolean {
-  return /\/cp\/v1\/gateway\//.test(gatewayUrl)
 }
 
 export function setCurrentBinding(id: string): void {
@@ -131,17 +126,6 @@ function isPrivateGatewayHost(host: string): boolean {
   return /^169\.254\./.test(host)
 }
 
-function publicGatewayFallback(gatewayUrl: string): string {
-  const gateway = normalizeGatewayUrl(gatewayUrl).match(/^(https?):\/\/([^/:]+)/)
-  const control = getServerUrl().match(/^(https?):\/\/([^/:]+)/)
-  if (!gateway || !control) return ''
-  const gatewayHost = gateway[2]
-  const controlHost = control[2]
-  if (!isPrivateGatewayHost(gatewayHost) || isPrivateGatewayHost(controlHost)) return ''
-  // 桌面端未设置公网地址时心跳只能上报局域网 IP；控制面公网网关固定在同主机的 8792。
-  return `${control[1]}://${controlHost}:8792/remote-gateway`
-}
-
 function requestDeviceToken(base: string, input: {
   pairingGrant: string
   deviceName: string
@@ -162,7 +146,7 @@ function requestDeviceToken(base: string, input: {
           | { error?: { message?: string } }
           | null
         if (response.statusCode >= 200 && response.statusCode < 300 && payload && 'deviceToken' in payload) {
-          resolve({ ...payload, gatewayUrl: base })
+          resolve(payload)
           return
         }
         const message =
@@ -184,30 +168,17 @@ function requestDeviceToken(base: string, input: {
   })
 }
 
-/** 用配对凭证换取设备令牌；优先隧道直连地址，连不上时自动回退控制面中继。 */
+/** 只向当前控制面的目标中继兑换，禁止将凭证发往旧共享入口。 */
 export async function exchangeDeviceToken(input: {
-  gatewayUrl: string
-  relayGatewayUrl?: string
+  workbenchId: string
   pairingGrant: string
   deviceName: string
 }): Promise<DeviceSessionGrant> {
-  const base = normalizeGatewayUrl(input.gatewayUrl)
-  if (base === '') throw new Error('这台工作台没有上报网关地址')
-  const relay = input.relayGatewayUrl ? normalizeGatewayUrl(input.relayGatewayUrl) : ''
-  const candidates = [base]
-  if (relay && relay !== base) candidates.push(relay)
-  const fallback = publicGatewayFallback(base)
-  if (fallback && !candidates.includes(fallback)) candidates.push(fallback)
-  let lastError: unknown = null
-  for (const candidate of candidates) {
-    try {
-      return await requestDeviceToken(candidate, {
-        pairingGrant: input.pairingGrant,
-        deviceName: input.deviceName,
-      })
-    } catch (cause) {
-      lastError = cause
-    }
+  const base = relayUrlFor(input.workbenchId)
+  if (!base) throw new Error('工作台中继地址无效')
+  const grant = await requestDeviceToken(base, input)
+  if (grant.workbenchId !== input.workbenchId || !grant.deviceToken || !grant.deviceId) {
+    throw new Error('设备授权与目标工作台不匹配，请重新连接')
   }
-  throw lastError instanceof Error ? lastError : new Error('连不上这台工作台的网关')
+  return grant
 }

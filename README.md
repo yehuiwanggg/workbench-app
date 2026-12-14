@@ -1,5 +1,7 @@
 # workbench-app
 
+[三端项目发展计划](../person-workbench/docs/项目发展计划.md) · [当前交接](docs/handoff-current.md) · [体验清单](docs/pending-ux.md)
+
 Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、配对码确认已完成；主页面已重构为常驻 Shell（会话/项目/工作台/我的四个视图，切换不重建页面），会话详情支持 Markdown、代码块、表格、工具调用行，并可通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
 
 ## 本地运行

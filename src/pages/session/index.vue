@@ -49,7 +49,7 @@ import {
 } from '@/api/gateway'
 import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
 import type { GatewayFollowSnapshot } from '@/api/gateway-follow'
-import { currentBinding, isRelayGateway } from '@/services/bindings'
+import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
@@ -212,17 +212,18 @@ const { startPolling, stopPolling, startFollowing, stopFollowing } = useSessionF
   sessionId,
   running,
   isLoaded: () => loaded,
-  refresh: () => refresh(),
+  refresh: (force) => refresh(force),
   onSnapshot: handleFollowSnapshot,
   onEvent: handleFollowEvent,
   onAssistantStream: handleAssistantStream,
   addressOptions: () => addressOptions(),
-  isRelay: () => isRelayGateway(),
-  onRelayMode: () => {
-    relayPolling = true
+  isVisible: () => !hasHidden,
+  onFallback: (active) => {
+    fallbackPolling = active
+    if (active && liveStreaming.value) clearLiveMessage()
   },
   onStop: () => {
-    relayPolling = false
+    fallbackPolling = false
     clearLiveMessage()
   },
 })
@@ -341,9 +342,8 @@ let polling = false
 let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
 let summarySyncedAt = 0
-// 中继地址没有流式通道，只能靠轮询；空闲时放慢到 2 秒，运行中回到 1 秒。
-let relayPolling = false
-let pollDelayMs = 1_000
+// 首个 SSE 事件到达之前和断线期间使用轮询。
+let fallbackPolling = false
 // 离线后定时再探一次：网络恢复/桌面端重开时绿点能自己回来，不用用户重进页面。
 let connectionProbeTimer: ReturnType<typeof setTimeout> | null = null
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
@@ -432,6 +432,7 @@ onHide(() => {
 })
 
 onUnload(() => {
+  hasHidden = true
   // 离开会话后图片 data URI 没有复用价值，主动释放。
   imageCache.value = emptyBoundedCache()
   stopPolling()
@@ -691,9 +692,9 @@ async function refresh(force = false): Promise<void> {
     markWorkbenchOnline()
     // 桌面端可能改了模型/权限；低频同步会话摘要，让手机和桌面端保持一致。
     void syncSessionMeta()
-    // 跑完最后一轮就停表，避免空闲页面一直空转请求；中继链路没有 follow，只能一直轮询。
-    if (running.value) startPolling(1_000)
-    else if (relayPolling) startPolling(2_000)
+    // 正常流只在运行中低频校准状态，断线时恢复快速轮询。
+    if (fallbackPolling) startPolling(running.value ? 1_000 : 2_000)
+    else if (running.value) startPolling(5_000)
     else if (Date.now() >= keepPollingUntil) stopPolling()
   } catch {
     // 轮询失败保持上一帧内容，不打断阅读。

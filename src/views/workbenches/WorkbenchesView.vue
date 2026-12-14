@@ -155,11 +155,12 @@ defineExpose({ refresh: load, beginAdd: openAdd })
         role="button"
         @tap="onBind(wb)"
       >
-        <view class="wb-dot" :class="{ 'is-online': wb.online }" />
+        <view class="wb-dot" :class="{ 'is-online': wb.relayOnline }" />
         <view class="wb-discover-copy">
           <text class="wb-discover-name">{{ wb.name }}</text>
           <text class="wb-discover-meta">
-            {{ wb.online ? '在线' : wb.lastSeenAt ? `离线 · 最后在线 ${relativeTime(wb.lastSeenAt)}` : '离线，先启动电脑端' }}
+            {{ wb.online ? '心跳正常' : wb.lastSeenAt ? `最后心跳 ${relativeTime(wb.lastSeenAt)}` : '暂无心跳' }}
+            · {{ wb.relayOnline == null ? '中继未知' : wb.relayOnline ? '中继在线' : '中继离线' }} · 网关待验证
           </text>
         </view>
         <view class="wb-discover-actions">

@@ -1,4 +1,4 @@
-import { currentBinding, normalizeGatewayUrl, type WorkbenchBinding } from '@/services/bindings'
+import { currentBinding, relayUrlFor, type WorkbenchBinding } from '@/services/bindings'
 
 export class GatewayError extends Error {
   readonly code: string
@@ -168,7 +168,7 @@ interface RequestOptions {
 
 /** 所有工作台请求都打到当前绑定的那台机器；没有绑定就不发请求。 */
 export function gatewayBaseUrl(binding: WorkbenchBinding | null = currentBinding()): string {
-  return binding ? normalizeGatewayUrl(binding.gatewayUrl) : ''
+  return binding ? relayUrlFor(binding.id) : ''
 }
 
 function request<T>(
@@ -180,9 +180,11 @@ function request<T>(
       new GatewayError(0, { code: 'not_bound', message: '还没有配对工作台，先添加一台' }),
     )
   }
+  const base = gatewayBaseUrl(binding)
+  if (!base) return Promise.reject(new Error('工作台中继地址无效'))
   return new Promise<T>((resolve, reject) => {
     uni.request({
-      url: `${gatewayBaseUrl(binding)}${options.path}`,
+      url: `${base}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
       timeout: options.timeoutMs ?? 15_000,
@@ -222,12 +224,15 @@ function request<T>(
 }
 
 export function getGatewayHealth(): Promise<GatewayHealth> {
-  return request<GatewayHealth>({ path: '/health' })
+  return getGatewayHealthFor(currentBinding())
 }
 
-/** 工作台列表要同时探测多台机器，允许显式指定绑定。 */
-export function getGatewayHealthFor(binding: WorkbenchBinding): Promise<GatewayHealth> {
-  return request<GatewayHealth>({ path: '/health' }, binding)
+export async function getGatewayHealthFor(binding: WorkbenchBinding | null): Promise<GatewayHealth> {
+  const health = await request<GatewayHealth>({ path: '/health' }, binding)
+  if (!binding || health?.workbench?.id !== binding.id) {
+    throw new GatewayError(409, { code: 'workbench_mismatch', message: '工作台身份不匹配，请更新并重启电脑端' })
+  }
+  return health
 }
 
 export async function listGatewaySessions(): Promise<GatewaySession[]> {

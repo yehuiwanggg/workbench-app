@@ -1,3 +1,4 @@
+import type { WorkbenchSummary } from '@/types/control-plane'
 import { getGatewayHealthFor } from '@/api/gateway'
 import { currentBinding, listBindings, type WorkbenchBinding } from '@/services/bindings'
 
@@ -60,6 +61,8 @@ export async function checkWorkbenchConnection(): Promise<WorkbenchConnection> {
 }
 
 export interface BoundWorkbenchRow {
+  summary?: WorkbenchSummary
+  gatewayAvailable: boolean
   binding: WorkbenchBinding
   online: boolean
   error: string
@@ -77,11 +80,12 @@ export async function listBoundWorkbenches(): Promise<BoundWorkbenchRow[]> {
         const health = await getGatewayHealthFor(binding)
         return {
           binding,
+          gatewayAvailable: true,
           online: health.bridge.available,
           error: health.bridge.available ? '' : health.bridge.error || '桌面工作台没有响应',
         }
       } catch (cause) {
-        return { binding, online: false, error: describeConnectionError(cause) }
+        return { binding, gatewayAvailable: false, online: false, error: describeConnectionError(cause) }
       }
     }),
   )

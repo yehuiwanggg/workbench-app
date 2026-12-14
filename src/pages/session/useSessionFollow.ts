@@ -16,15 +16,14 @@ interface SessionFollowOptions {
   onEvent: (item: GatewayTimelineItem) => void
   onAssistantStream: (frame: GatewayAssistantStreamFrame) => void
   addressOptions: () => { parentSessionId?: string; mode?: 'one-shot' | 'continuable' | 'unknown' }
-  isRelay: () => boolean
-  /** 中继链路没有流式通道，切到轮询时通知页面更新模式标记。 */
-  onRelayMode: () => void
+  isVisible: () => boolean
+  onFallback: (active: boolean) => void
   /** 停止连接时顺带清理临时状态（例如流式气泡）。 */
   onStop: () => void
 }
 
 /**
- * 会话实时连接与兜底轮询：SSE 负责 token 级增量，断开/中继时退回定时拉取。
+ * 会话实时连接与兜底轮询：SSE 负责 token 级增量，断开时退回定时拉取。
  * 消息合并仍由页面处理，这里只负责连接生命周期和重连退避。
  */
 export function useSessionFollow(options: SessionFollowOptions) {
@@ -35,17 +34,16 @@ export function useSessionFollow(options: SessionFollowOptions) {
   let followStopped = true
   let followRetryTimer: ReturnType<typeof setTimeout> | null = null
   let followRetryDelay = 1_000
-  // 中继地址没有流式通道，只能靠轮询；空闲时放慢到 2 秒，运行中回到 1 秒。
+  let generation = 0
   let pollDelayMs = 1_000
 
   function startPolling(delay = 1_000): void {
+    if (!options.isVisible()) return
     if (pollTimer) {
       if (pollDelayMs === delay) return
       clearInterval(pollTimer)
       pollTimer = null
     }
-    // 桌面端是流式推送；Gateway 只暴露 timeline 快照，用轮询接近流式观感。
-    // 中继链路上空闲时放慢到 2 秒，少和健康检查、发送请求抢通道。
     pollDelayMs = delay
     pollTimer = setInterval(() => void options.refresh(), delay)
   }
@@ -67,37 +65,53 @@ export function useSessionFollow(options: SessionFollowOptions) {
   }
 
   function startFollowing(): void {
-    if (follow !== null || sessionId.value === '') return
-    // 中继地址没有流式通道：follow 会被整包缓冲，25 秒后才以错误结束，
-    // 既拿不到增量，又占住一条桌面端中继通道。这里直接退回轮询。
-    if (options.isRelay()) {
-      options.onRelayMode()
-      startPolling(running.value ? 1_000 : 2_000)
-      return
-    }
+    if (follow || followRetryTimer || !options.isVisible() || !sessionId.value) return
     followStopped = false
-    follow = followGatewaySession(sessionId.value, {
-      onOpen: () => {
+    const attempt = ++generation
+    const id = sessionId.value
+    const current = () => attempt === generation && !followStopped && options.isVisible() && id === sessionId.value
+    // 仅拿到 HTTP 头并不代表代理能透传流。收到首个业务事件才退出轮询。
+    let live = false
+    const fallback = () => {
+      options.onFallback(true)
+      startPolling(running.value ? 1_000 : 2_000)
+    }
+    const received = () => {
+      if (!current()) return false
+      if (!live) {
+        live = true
         followRetryDelay = 1_000
-        // 断线重连后状态可能已经翻篇（期间漏了 turn/end）：拉一次 state 对账，
-        // 避免「正在执行」的计时一直往上涨。
+        options.onFallback(false)
+        stopPolling()
         if (options.isLoaded()) options.refresh(true)
-      },
-      onSnapshot: options.onSnapshot,
-      onEvent: options.onEvent,
-      onAssistantStream: options.onAssistantStream,
-      onError: () => {
-        follow = null
-        scheduleFollowReconnect()
-      },
-      onClose: () => {
-        follow = null
-        scheduleFollowReconnect()
-      },
+      }
+      return true
+    }
+    const disconnected = () => {
+      if (!current()) return
+      generation++
+      follow?.stop()
+      follow = null
+      fallback()
+      scheduleFollowReconnect()
+    }
+    fallback()
+    const handle = followGatewaySession(id, {
+      onSnapshot: (snapshot) => { if (received()) options.onSnapshot(snapshot) },
+      onEvent: (item) => { if (received()) options.onEvent(item) },
+      onAssistantStream: (frame) => { if (received()) options.onAssistantStream(frame) },
+      onError: disconnected,
+      onClose: disconnected,
     }, { maxMessages: 30, ...options.addressOptions() })
+    if (current()) follow = handle
+    else handle.stop()
   }
 
   function stopFollowing(): void {
+    generation++
+    stopPolling()
+    followRetryDelay = 1_000
+
     followStopped = true
     if (followRetryTimer !== null) {
       clearTimeout(followRetryTimer)

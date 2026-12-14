@@ -1,6 +1,18 @@
 # Workbench App 当前交接
 
-## 本轮完成
+[三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
+
+## 2026-12-14 多工作台与实时会话
+
+**本轮已完成源码和 H5 验证，未发布 App，未做本轮真机公网验收。**
+
+- `src/services/bindings.ts` 首次读取旧绑定时，用当前服务器和工作台 ID 生成 `/cp/v1/gateway/{workbenchId}/remote-gateway`，保留设备令牌与当前选择。配对码和免码恢复都只向目标中继兑换授权。已移除刷新列表时改回共享入口的逻辑。
+- `src/views/workbenches/` 分开展示心跳、中继、网关状态。心跳正常但中继离线时，先查桌面连接日志和代理。中继在线也可能只剩长轮询。网关可用但工作台不可用时查桌面 DSH 桥。若报身份不匹配，先更新电脑端网关插件并重启 DSH，旧版探活返回的是主机名。
+- `src/api/gateway-follow.ts` 保留原生 App 的 5+ XHR 增量读取，H5 使用 fetch 响应流。`src/pages/session/useSessionFollow.ts` 和 `index.vue` 在收到首个业务事件后退出快速轮询，运行中每 5 秒校准状态。断线时运行中每秒、空闲每 2 秒刷新并退避重订阅。切后台取消，回前台重新订阅，丢弃旧连接迟到的事件。
+- `npm run check` 通过类型检查、114 项测试及 H5 构建。回归覆盖双工作台迁移、响应身份不符、UTF-8 跨分片、断线和前后台切换。双网关联调使用模拟手机与模拟上游，已验证首段增量及断流恢复。
+- 上线先更新控制面、两台桌面和网关，再更新 App。当前 HTTP 配置对应明文 WS，TLS 与代理说明见同级仓库 `workbench-server/docs/websocket-relay.md`。更换服务器地址后需重新登录并恢复绑定。真机待验收同账号双电脑切换、长回答增量、切后台再恢复及断网重连。
+
+## 既有功能
 
 - 蓝白主题：`src/styles/app.scss` 设计令牌统一为主色 `#0b63f0`、背景 `#f5f8ff`、白色 surface；移除墨绿色。
 - 单 Shell 架构：`src/pages/shell/index.vue` 常驻会话/项目/工作台/我的四个视图，tab 切换只改可见性和 `active` 状态，不 reLaunch、不重建页面，滚动位置保留。
@@ -10,7 +22,6 @@
 - 手机端提问：桌面桥处于 `bridge` 模式时，通过网关 `GET /attentions` 拉取待答问题，会话页以底部弹层展示单选/多选/自定义答案卡，提交后回传 `POST /attentions/:id/answer`，并继续轮询等待 Agent 回复。提交答案后会保留 60 秒宽限轮询，避免 Agent 尚未把 `running` 置真时页面提前停表。
 - 手机端授权：同一 attention 队列里的 `approval` 以底部弹层展示「授权申请」，支持允许一次/拒绝，回传 `POST /attentions/:id/decide`。
 - 模型同步：会话页每 5 秒从 `/sessions` 摘要同步桌面端当前的模型和权限；手机选择模型继续走 `/sessions/:id/model`，两端操作同一个会话模型。
-- 配对回退：桌面端未设置公网网关时，配对换设备令牌会在局域网地址失败后尝试 `http://<控制面主机>:8792/remote-gateway`，避免桌面显示在线但手机添加提示不在线。
 - 历史消息分页：首屏只显示最新 3 条可见消息，会话滚动到顶部继续下拉时按 `beforeSeq` 加载更早一页，历史加载后保持当前位置。
 - 消息复制：移除 `longpress` 直接复制；改为按下 650ms 且手指移动不超过 10px 才复制，滚动查看历史不再误弹「已复制」。
 - 注入上下文：时间线里「项目记忆（自动注入…）」和「用户长期记忆（dsh-memory-keeper）」不再渲染成用户气泡。
@@ -22,7 +33,6 @@
 - 问答/授权弹层：卡片高度按实际可视区域量（`selectorQuery` 量 `.cw-question-layer`）后用内联 `max-height` 限制，选项区 `overflow-y:auto` 内部滚动、按钮始终可见；监听自由窗口尺寸和键盘变化重新测量，小窗模式不再把选项裁掉。
 - 选文件：鸿蒙卓易通等 Android 兼容层没有暴露 `ContentResolver.query`，改为先 `plus.android.invoke` 再普通调用，都失败时用 URI 末段兜底文件名、读取阶段走流拷贝；内部 TypeError 不再原样弹给用户。
 - 在线状态：会话页和列表页统一走 `services/connection-status.ts`（并发合并、单次失败重试一次、1.5s 缓存）；离线后 5 秒自动重探，任一状态请求成功立即恢复绿点，单次抖动不再把在线点打成灰。
-- 连接：中继地址（`/cp/v1/gateway/`）下不再建立 SSE —— 中继是请求/响应长轮询，follow 会被整包缓冲、25 秒后才以错误结束并占住一条桌面端通道；改为轮询（运行中 1 秒、空闲 2 秒）。
 - 输入框：`auto-height` 在 App 端会把 textarea 内部容器撑到全高、盖住下面的模型/权限行；关掉 auto-height，改按 `@linechange` 的行数自己算高度（最多 6 行），超出部分在输入框内部滚动。
 - 附件：一次可选/发送多个文件（SAF `EXTRA_ALLOW_MULTIPLE` + ClipData，H5 `chooseFile` count 9），最多 9 个；每个文件单独上传换 receipt，prompt 的 content 里带多条 file part（桥本来就支持多个 receipt）。
 - 错误文案：`errorText()` 统一把 `request:fail abort statusCode:-1 timeout` 这类网络错误换成「网络有点慢，请稍后重试」；prompt 超时从 15 秒放宽到 60 秒（桥最多等 30 秒），回答/授权请求放宽到 30 秒。
@@ -45,7 +55,7 @@ npm run dev:h5 -- --host 127.0.0.1 --port 5173
 
 登录接口走控制面，默认 `http://101.201.113.76:8790`；控制面不可达时无法登录。登录后拉会话/工作台数据还需要桌面端 `Person Workbench` 运行，并在 `设置 → 手机远程` 保持本地网关在线（默认 `127.0.0.1:8791`）。
 
-## 验证
+## 早期版本验证（不代表本轮真机结果）
 
 - `npm run check`：type-check 通过，21/21 测试通过，H5 构建通过。
 - `npm run build:app`：通过，已部署到 MuMu/HBuilder 标准基座验证。
@@ -56,11 +66,9 @@ npm run dev:h5 -- --host 127.0.0.1 --port 5173
 - 授权申请卡已接入同一 attention 弹层，网关 `/attentions/:id/decide` 路由测试通过；真实 approval/request 事件由桌面工具触发。
 - 注入过滤：会话时间线中的「项目记忆（自动注入…）」不再出现在聊天气泡。
 - 模型同步：会话页状态轮询会低频读取 `/sessions` 摘要，覆盖桌面端改动的模型/权限；手机选择的模型由 `/sessions/:id/model` 写回同一会话。
-- 配对回退：`exchangeDeviceToken` 在局域网网关不可达时会尝试控制面同主机的 8792 公网网关，并保存实际可用的地址。
 - 登录错误态：390×844 下登录按钮 y 坐标出现错误前后都是 489px，位移 0。
 
 ## 注意
 
-- App 真机调试依赖桌面端本地网关；桌面端未启动时，App 只能完成登录，无法加载会话/工作台数据。
-- 公网走控制面中继：所有网关请求由桌面端主动长轮询取件、整包回传，没有流式通道；因此公网下没有 token 级流式输出，SSE 会在中继上占住一条通道直到超时（已在 App 侧对中继地址禁用 follow）。中继一次只搬运有限并发，高峰时提交/状态请求要排队几秒，这是当前中继设计的限制，不是 App 本地卡顿。
+- 桌面端未启动时仍可登录并查看账号下的工作台，访问会话需要目标电脑的中继、网关和 DSH 桥均可用。
 - 当前 App 资源由 `npm run build:app` 生成后推送到 HBuilder 基座；换原生插件或改 `manifest.json` 原生配置时需要自定义基座/云打包。

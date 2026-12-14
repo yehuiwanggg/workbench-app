@@ -6,14 +6,13 @@ import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-
 import {
   currentBinding,
   exchangeDeviceToken,
-  isRelayGateway,
   listBindings,
-  normalizeGatewayUrl,
+  relayUrlFor,
   removeBinding,
   setCurrentBinding,
   upsertBinding,
 } from '@/services/bindings'
-import { getServerUrl, sessionGeneration } from '@/services/token-store'
+import { sessionGeneration } from '@/services/token-store'
 import { resetConnectionCache } from '@/services/connection-status'
 import {
   describeConnectionError,
@@ -59,10 +58,14 @@ export function useWorkbenches() {
     return editingId.value === row.binding.id
   }
 
-  /** 状态行拼成一整段文本：<text> 里再嵌 <text> 时 app-plus 会换行，拆行后单行省略失效。 */
   function metaText(row: BoundWorkbenchRow): string {
-    if (row.online) return '正在运行'
-    return row.error || '没有响应'
+    const heartbeat = row.summary?.online
+    const relay = row.summary?.relayOnline
+    return [
+      heartbeat == null ? '心跳未知' : heartbeat ? '心跳正常' : '心跳超时',
+      relay == null ? '中继未知' : relay ? '中继在线' : '中继离线',
+      row.gatewayAvailable ? '网关可用' : '网关不可用',
+    ].join(' · ')
   }
 
   function openRename(row: BoundWorkbenchRow): void {
@@ -124,19 +127,10 @@ export function useWorkbenches() {
         deviceName,
         devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
       })
-      const gatewayUrl = paired.workbench.gatewayUrl
-      if (!gatewayUrl) {
-        addError.value = '这台工作台还没有上报网关地址，先确认电脑端在线并开启手机远程'
-        return false
-      }
-      // 配对凭证只有 2 分钟有效期，拿到后立刻换成网关的长期设备令牌。
-      // 控制面会优先给隧道地址（能走 SSE），失败时用中继地址回退。
-      const relayGatewayUrl = paired.workbench.relayGatewayUrl
-        ? normalizeGatewayUrl(paired.workbench.relayGatewayUrl)
-        : undefined
+      if (owner !== sessionGeneration()) return false
+      const gatewayUrl = relayUrlFor(paired.workbench.id)
       const grant = await exchangeDeviceToken({
-        gatewayUrl,
-        relayGatewayUrl,
+        workbenchId: paired.workbench.id,
         pairingGrant: paired.pairingGrant,
         deviceName,
       })
@@ -144,13 +138,14 @@ export function useWorkbenches() {
       upsertBinding({
         id: paired.workbench.id,
         name: paired.workbench.name,
-        gatewayUrl: grant.gatewayUrl || gatewayUrl,
-        relayGatewayUrl,
+        gatewayUrl,
+        relayGatewayUrl: gatewayUrl,
         deviceToken: grant.deviceToken,
         deviceId: grant.deviceId,
         pairedAt: new Date().toISOString(),
       })
       currentId.value = paired.workbench.id
+      resetConnectionCache()
       adding.value = false
       return true
     } catch (value) {
@@ -179,8 +174,6 @@ export function useWorkbenches() {
       const bindings = listBindings()
       if (bindings.some((item) => item.id === workbenchId)) {
         removeBinding(workbenchId)
-        const remaining = bindings.filter((item) => item.id !== workbenchId)
-        if (remaining.length > 0) setCurrentBinding(remaining[0]!.id)
         resetConnectionCache()
       }
       currentId.value = currentBinding()?.id ?? ''
@@ -212,17 +205,11 @@ export function useWorkbenches() {
         deviceName,
         devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
       })
-      const gatewayUrl = paired.workbench.gatewayUrl
-      if (!gatewayUrl) {
-        bindError.value = '这台工作台还没有上报网关地址，先确认电脑端在线并开启手机远程'
-        return false
-      }
-      const relayGatewayUrl = paired.workbench.relayGatewayUrl
-        ? normalizeGatewayUrl(paired.workbench.relayGatewayUrl)
-        : undefined
+      if (paired.workbench.id !== workbench.id) throw new Error('返回的工作台与所选工作台不匹配')
+      if (owner !== sessionGeneration()) return false
+      const gatewayUrl = relayUrlFor(paired.workbench.id)
       const grant = await exchangeDeviceToken({
-        gatewayUrl,
-        relayGatewayUrl,
+        workbenchId: paired.workbench.id,
         pairingGrant: paired.pairingGrant,
         deviceName,
       })
@@ -230,13 +217,12 @@ export function useWorkbenches() {
       upsertBinding({
         id: paired.workbench.id,
         name: paired.workbench.name,
-        gatewayUrl: grant.gatewayUrl || gatewayUrl,
-        relayGatewayUrl,
+        gatewayUrl,
+        relayGatewayUrl: gatewayUrl,
         deviceToken: grant.deviceToken,
         deviceId: grant.deviceId,
         pairedAt: new Date().toISOString(),
       })
-      setCurrentBinding(paired.workbench.id)
       resetConnectionCache()
       currentId.value = paired.workbench.id
       await load()
@@ -252,31 +238,6 @@ export function useWorkbenches() {
     }
   }
 
-  /**
- * 旧绑定存的是控制面中继地址；控制面改成优先下发隧道地址后，这里静默升级，
- * 老用户不用重新配对就能拿到 SSE 直连。失败时保持原地址。
- */
-  async function upgradeRelayBindings(workbenches: WorkbenchSummary[]): Promise<void> {
-    const bindings = listBindings().filter((item) => isRelayGateway(item.gatewayUrl))
-    if (bindings.length === 0) return
-    try {
-      const reported = new Map(workbenches.map((item) => [item.id, item.gatewayUrl ?? '']))
-      const server = getServerUrl().replace(/\/+$/, '')
-      for (const binding of bindings) {
-        const tunnel = normalizeGatewayUrl(reported.get(binding.id) ?? '')
-        // 只升级到隧道地址；控制面还没上报时保持中继。
-        if (tunnel === '' || isRelayGateway(tunnel)) continue
-        upsertBinding({
-          ...binding,
-          gatewayUrl: tunnel,
-          relayGatewayUrl: `${server}/cp/v1/gateway/${binding.id}/remote-gateway`,
-        })
-      }
-    } catch {
-      // 控制面不可达时保持现有中继绑定，不影响本地探活。
-    }
-  }
-
   async function load(): Promise<void> {
     if (inFlight) return
     inFlight = true
@@ -285,7 +246,6 @@ export function useWorkbenches() {
     error.value = ''
     if (!loadedOnce.value) loading.value = true
     try {
-      // 账号下的工作台列表一次拿全：既用于升级旧中继绑定，也用于发现未绑定的工作台。
       let serverList: WorkbenchSummary[] = []
       try {
         serverList = await listWorkbenches()
@@ -293,10 +253,10 @@ export function useWorkbenches() {
         // 控制面不可达时只影响恢复入口，本地已有绑定照常展示。
       }
       if (owner !== sessionGeneration()) return
-      await upgradeRelayBindings(serverList)
       const list = await listBoundWorkbenches()
-      if (token !== loadToken) return
-      rows.value = list
+      if (token !== loadToken || owner !== sessionGeneration()) return
+      const byId = new Map(serverList.map((item) => [item.id, item]))
+      rows.value = list.map((row) => ({ ...row, summary: byId.get(row.binding.id) }))
       const boundIds = new Set(listBindings().map((item) => item.id))
       available.value = serverList.filter((item) => !boundIds.has(item.id))
       currentId.value = currentBinding()?.id ?? ''

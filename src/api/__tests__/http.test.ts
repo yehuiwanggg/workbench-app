@@ -159,8 +159,82 @@ it('绑定只在同一服务器同一账号下恢复，旧版无归属绑定不�
   expect(currentBinding()).toBeNull()
   store.clearAuth()
   signIn(account.id)
-  expect(currentBinding()).toEqual(binding)
+  expect(currentBinding()).toMatchObject({ ...binding, gatewayUrl: store.getServerUrl() + '/cp/v1/gateway/wb/remote-gateway' })
   store.saveServerUrl('https://other.example')
   signIn(account.id)
   expect(currentBinding()).toBeNull()
+})
+
+it('双工作台旧地址迁移保留选择并隔离令牌，刷新不会切台', async () => {
+  const store = await import('@/services/token-store')
+  const bindings = await import('@/services/bindings')
+  const { listBoundWorkbenches } = await import('@/services/workbench-connection')
+  const key = store.accountStorageKey('workbench.bindings.v2')
+  storage.set(key, ['home', 'office'].map((id) => ({
+    id, name: 'PC', gatewayUrl: 'http://192.168.1.10:8792/remote-gateway',
+    deviceId: 'phone', deviceToken: id + '-token', pairedAt: '',
+  })))
+  storage.set(store.accountStorageKey('workbench.current-binding.v2'), 'office')
+  responder = (call) => {
+    const id = call.url.includes('/office/') ? 'office' : 'home'
+    expect(call.url).toBe(store.getServerUrl() + '/cp/v1/gateway/' + id + '/remote-gateway/health')
+    expect(call.header.authorization).toBe('Bearer ' + id + '-token')
+    call.success({ statusCode: 200, data: { workbench: { id }, bridge: { available: true } } })
+  }
+  expect(bindings.currentBinding()?.id).toBe('office')
+  expect(JSON.stringify(storage.get(key))).not.toContain(':8792')
+  const rows = await listBoundWorkbenches()
+  expect(rows.map((row) => [row.binding.id, row.online])).toEqual([['office', true], ['home', true]])
+  expect(calls).toHaveLength(2)
+  expect(bindings.currentBinding()?.id).toBe('office')
+  bindings.setCurrentBinding('home')
+  expect(bindings.currentBinding()?.id).toBe('home')
+})
+
+it('兑换和探活拒绝另一工作台的响应，不向共享入口重试', async () => {
+  const { exchangeDeviceToken, relayUrlFor } = await import('@/services/bindings')
+  const { getGatewayHealthFor } = await import('@/api/gateway')
+  responder = (call) => call.success({ statusCode: 200, data: {
+    workbenchId: 'home', deviceToken: 'token', deviceId: 'phone',
+    workbench: { id: 'home' }, bridge: { available: true },
+  } })
+  await expect(exchangeDeviceToken({
+    workbenchId: 'office', deviceName: 'phone', pairingGrant: 'grant',
+  })).rejects.toThrow('不匹配')
+  await expect(getGatewayHealthFor({
+    id: 'office', name: 'PC', deviceId: 'phone', deviceToken: 'office-token', pairedAt: '', gatewayUrl: 'http://wrong',
+  })).rejects.toThrow('不匹配')
+  expect(calls.map((call) => call.url)).toEqual([
+    relayUrlFor('office') + '/device-session', relayUrlFor('office') + '/health',
+  ])
+})
+
+it('H5 在 SSE 未结束时显示跨 UTF-8 分片的增量并可取消', async () => {
+  const { upsertBinding, relayUrlFor } = await import('@/services/bindings')
+  const { followGatewaySession } = await import('@/api/gateway-follow')
+  const base = relayUrlFor('office')
+  upsertBinding({ id: 'office', name: 'PC', deviceId: 'phone', deviceToken: 'office-token', pairedAt: '', gatewayUrl: base })
+  const stream = new ReadableStream({
+    start(controller) {
+      const bytes = new TextEncoder().encode('event: assistant-stream\ndata: {"frame":{"type":"chunk","chunk":{"text":"你好"}}}\n\n')
+      const split = bytes.indexOf(0xe4) + 1
+      controller.enqueue(bytes.slice(0, split))
+      controller.enqueue(bytes.slice(split))
+    },
+  })
+  const fetcher = vi.fn(async (_url: string, _options: RequestInit) => new Response(stream, {
+    headers: { 'content-type': 'text/event-stream' },
+  }))
+  const frame = vi.fn()
+  vi.stubGlobal('fetch', fetcher)
+  const follow = followGatewaySession('s1', { onAssistantStream: frame, onSnapshot: vi.fn(), onEvent: vi.fn() })
+  try {
+    await vi.waitFor(() => expect(frame).toHaveBeenCalledWith({ type: 'chunk', chunk: { text: '你好' } }))
+    expect(fetcher.mock.calls[0]![0]).toContain(base + '/sessions/s1/follow')
+    expect(fetcher.mock.calls[0]![1].headers).toMatchObject({ authorization: 'Bearer office-token' })
+  } finally {
+    follow.stop()
+    vi.unstubAllGlobals()
+  }
+  expect(fetcher.mock.calls[0]![1].signal?.aborted).toBe(true)
 })

@@ -24,11 +24,12 @@ const emit = defineEmits<{
         <text class="wb-name">{{ label }}</text>
         <view class="pill" :class="row.online ? 'pill-green' : 'pill-grey'">
           <view class="dot" :class="row.online ? 'dot-online' : 'dot-offline'" />
-          {{ row.online ? '在线' : '离线' }}
+          {{ row.online ? '可用' : '不可用' }}
         </view>
       </view>
+      <text class="wb-meta">{{ meta }}</text>
+      <text v-if="row.error" class="wb-meta">{{ row.error }}</text>
       <view class="wb-meta-row">
-        <text class="wb-meta">{{ meta }}</text>
         <view class="wb-tools">
           <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="emit('rename')">
             <AppIcon name="edit" :size="15" tone="muted" />
@@ -107,20 +108,18 @@ const emit = defineEmits<{
 .wb-meta-row {
   display: flex;
   align-items: center;
-  justify-content: space-between;
+  justify-content: flex-end;
   gap: 12rpx;
   min-width: 0;
 }
 
 .wb-meta {
-  flex: 1;
+
   min-width: 0;
   font-size: var(--text-xs);
   color: var(--muted);
   line-height: 1.4;
-  overflow: hidden;
-  text-overflow: ellipsis;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 
 .wb-tools {

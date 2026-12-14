@@ -213,7 +213,7 @@ function followWithPlus(
   xhr.onreadystatechange = () => {
     if (stopped) return
     if (xhr.readyState === 2 || xhr.readyState === 3) {
-      if (xhr.readyState === 2) handlers.onOpen?.()
+      if (xhr.readyState === 2 && xhr.status === 200) handlers.onOpen?.()
       lastSeenAt = Date.now()
       consume()
       return
@@ -248,6 +248,51 @@ function followWithPlus(
       xhr.abort()
     },
   }
+}
+
+/** H5 直接读 fetch 的响应流，避免运行环境把 uni.request 缓冲到响应结束。 */
+function followWithFetch(url: string, token: string, handlers: GatewayFollowHandlers): GatewayFollowHandle {
+  const controller = new AbortController()
+  const parser = new SseParser()
+  const decoder = new TextDecoder()
+  let lastSeenAt = Date.now()
+  const watchdog = setInterval(() => {
+    if (followIdleExpired(Date.now(), lastSeenAt)) {
+      stop()
+      handlers.onError?.(new Error('实时连接超时'))
+    }
+  }, 1000)
+  function stop(): void {
+    clearInterval(watchdog)
+    controller.abort()
+  }
+  void (async () => {
+    try {
+      const response = await fetch(url, {
+        headers: { accept: 'text/event-stream', authorization: `Bearer ${token}` },
+        signal: controller.signal,
+      })
+      if (!response.ok || !response.body || !response.headers.get('content-type')?.includes('text/event-stream')) {
+        throw new Error(`实时连接失败（HTTP ${response.status}）`)
+      }
+      if (controller.signal.aborted) return
+      handlers.onOpen?.()
+      const reader = response.body.getReader()
+      while (!controller.signal.aborted) {
+        const { value, done } = await reader.read()
+        if (done || controller.signal.aborted) break
+        lastSeenAt = Date.now()
+        const text = decoder.decode(value, { stream: true })
+        for (const message of parser.push(text)) dispatchMessage(message, handlers)
+      }
+      if (!controller.signal.aborted) handlers.onClose?.()
+    } catch (error) {
+      if (!controller.signal.aborted) handlers.onError?.(error instanceof Error ? error : new Error('实时连接失败'))
+    } finally {
+      stop()
+    }
+  })()
+  return { stop }
 }
 
 function followWithUniRequest(
@@ -330,7 +375,7 @@ function followWithUniRequest(
 
 /**
  * 打开会话实时流。调用方负责断线重连；stop() 之后不再触发任何回调。
- * H5 走 uni.request 的 fetch chunk，App 走 plus.net.XMLHttpRequest。
+ * H5 走 fetch 响应流，App 走 plus.net.XMLHttpRequest。
  */
 export function followGatewaySession(
   sessionId: string,
@@ -352,6 +397,9 @@ export function followGatewaySession(
   const url = `${gatewayBaseUrl(binding)}/sessions/${encodeURIComponent(sessionId)}/follow?${query.join('&')}`
   try {
     if (plusXhrFactory() !== null) return followWithPlus(url, binding.deviceToken, handlers)
+    if (typeof fetch === 'function' && typeof ReadableStream !== 'undefined' && typeof AbortController !== 'undefined') {
+      return followWithFetch(url, binding.deviceToken, handlers)
+    }
     return followWithUniRequest(url, binding.deviceToken, handlers)
   } catch (error) {
     const failure = error instanceof Error ? error : new Error(String(error))
