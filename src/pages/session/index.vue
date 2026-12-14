@@ -106,17 +106,6 @@ const changesSummary = ref<Record<number, GatewayChangesSummary>>({})
 const changesLoading = new Set<number>()
 const previewSrc = ref('')
 // 小窗/分屏下 webview 的 100vh 可能还是全屏高度；用实时 windowHeight 兜住根容器高度。
-const screenHeight = ref(0)
-
-function syncScreenHeight(): void {
-  try {
-    const info = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
-    const height = Number(info.windowHeight)
-    screenHeight.value = Number.isFinite(height) && height > 0 ? height : 0
-  } catch {
-    screenHeight.value = 0
-  }
-}
 // 草稿会话：还没落库，第一条消息发出时才创建。
 const draftMode = ref(false)
 // 草稿会话里先把模型/权限记在本地，创建会话后再写回 DSH；否则会打到不存在的会话路由。
@@ -383,14 +372,12 @@ onLoad((query) => {
     uni.onKeyboardHeightChange(keyboardHandler)
   }
   if (typeof uni.onWindowResize === 'function') {
-    // 自由窗口拖拽/分屏会实时改变可视高度：根容器跟着重算，弹层也重新量。
+    // 自由窗口拖拽/分屏会实时改变可视高度；根容器交给 100vh 跟随，这里只重量弹层。
     resizeHandler = () => {
-      syncScreenHeight()
       measureQuestionCard()
     }
     uni.onWindowResize(resizeHandler)
   }
-  syncScreenHeight()
   void load()
 })
 
@@ -399,10 +386,6 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
-  // 从后台/小窗回来时窗口尺寸可能已经变了，重新同步根容器高度。
-  syncScreenHeight()
-  // 部分基座 onShow 时窗口还没完成重排，稍后再量一次。
-  setTimeout(syncScreenHeight, 300)
   // 会话页在前台时由手机接管提问；离开页面立即还给桌面，避免问题被手机静默吞掉。
   void activateAttentionBridge()
   if (draftMode.value) return
@@ -1141,7 +1124,7 @@ async function stop(): Promise<void> {
 </script>
 
 <template>
-  <view class="pw-screen cw-chat-screen" :style="{ height: screenHeight > 0 ? `${screenHeight}px` : '100%' }">
+  <view class="pw-screen cw-chat-screen">
     <AppStatusBar />
     <ChatHeader
       :title="title"
@@ -1295,7 +1278,9 @@ async function stop(): Promise<void> {
 <style scoped lang="scss">
 .cw-chat-screen {
   position: relative;
-  height: 100%;
+  // 和列表页一样用视口高度：小窗/分屏时 webview 视口会跟着变，100vh 比
+  // 进页面时抓一次的 windowHeight 更可靠；写 100% 会因为父级高度是 auto 而失效。
+  height: 100vh;
   overflow: hidden;
 }
 
