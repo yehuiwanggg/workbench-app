@@ -591,9 +591,17 @@ async function hydrateChanges(items: GatewayTimelineItem[]): Promise<void> {
 
 /** 某条消息前的执行摘要对应的文件改动；没有改动时返回 null。 */
 function changesForRun(index: number): GatewayChangesSummary | null {
-  const panel = runPanelOf(index)
-  if (!panel || panel.changesSeq === undefined) return null
-  return changesSummary.value[panel.changesSeq] ?? null
+  // 改动清单挂在轮次开头的执行面板上，但展示在回复末尾（时间戳上面）；
+  // 从当前消息往前找本轮面板，找到用户消息就说明这条不属于任何一轮内容。
+  for (let cursor = index; cursor >= 0; cursor -= 1) {
+    const panel = runPanelOf(cursor)
+    if (panel !== null) {
+      if (panel.changesSeq === undefined) return null
+      return changesSummary.value[panel.changesSeq] ?? null
+    }
+    if (messages.value[cursor]?.role === 'user') return null
+  }
+  return null
 }
 
 /** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */

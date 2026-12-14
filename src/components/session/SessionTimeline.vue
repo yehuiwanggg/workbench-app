@@ -3,6 +3,7 @@ import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
+import ChatChangesCard from '@/components/chat/ChatChangesCard.vue'
 import type { ChatTimelineItem, RunPanelView } from '@/components/chat/turn-model'
 import type { GatewayChangesSummary, GatewayImageRef } from '@/api/gateway'
 import { accumulateUpwardScroll, FOLLOW_RELEASE_FALLBACK_DELTA, shouldReleaseFollow } from '@/utils/chat-scroll'
@@ -128,6 +129,12 @@ watch(
     enterPin()
   },
 )
+
+/** 这一条是不是本轮的最后一条内容（下一条是用户消息或列表结束）。 */
+function isTurnEnd(index: number): boolean {
+  const next = props.messages[index + 1]
+  return next === undefined || next.role === 'user'
+}
 
 /** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
 function onMediaSettled(): void {
@@ -363,11 +370,13 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
               @tap="emit('preview-image', ref)"
             />
           </view>
+          <!-- 改动清单放在回复末尾、时间戳上面。 -->
+          <ChatChangesCard v-if="isTurnEnd(index)" :changes="changesAt(index)" />
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
       </template>
 
-      <ChatRunPanel :run="runPanelAt(messages.length)" :image-src="imageData" :changes="changesAt(messages.length)" />
+      <ChatRunPanel :run="runPanelAt(messages.length)" :image-src="imageData" />
 
       <view v-if="liveAssistant" class="cw-assistant">
         <view class="cw-assistant-bubble">
