@@ -6,6 +6,7 @@ import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
 import type { ChatTimelineItem, RunPanelView } from '@/components/chat/turn-model'
 import type { GatewayChangesSummary, GatewayImageRef } from '@/api/gateway'
 import { accumulateUpwardScroll, FOLLOW_RELEASE_FALLBACK_DELTA, shouldReleaseFollow } from '@/utils/chat-scroll'
+import { messageTime } from '@/utils/format'
 
 /**
  * 会话时间线：负责消息列表渲染、滚动跟随和历史分页时的位置补偿。
@@ -183,12 +184,10 @@ function normalizeTimeMs(value?: number): number {
   return value < 1_000_000_000_000 ? value * 1000 : value
 }
 
-/** 聊天记录的时间标签：固定 HH:mm，和桌面端消息底部一致。 */
+/** 聊天记录的时间标签：当天只给时分，更早的带日期（会话可能跨天，只给时分看不出来）。 */
 function messageTimeOf(value?: number): string {
   const ms = normalizeTimeMs(value)
-  if (ms === 0) return ''
-  const date = new Date(ms)
-  return `${String(date.getHours()).padStart(2, '0')}:${String(date.getMinutes()).padStart(2, '0')}`
+  return ms === 0 ? '' : messageTime(ms)
 }
 
 /** 量一个消息节点在视口里的 top；节点还没渲染时返回 null。 */
