@@ -480,6 +480,44 @@ function normalizeAppPath(plusApi: any, value: string): string {
   return raw
 }
 
+/** 压缩相册图片，返回新的临时文件路径；环境不支持或压缩失败时返回空串。 */
+function compressImageForRead(src: string): Promise<string> {
+  return new Promise((resolve) => {
+    const compress = (uni as unknown as { compressImage?: (options: Record<string, unknown>) => void }).compressImage
+    if (typeof compress !== 'function' || src === '') {
+      resolve('')
+      return
+    }
+    try {
+      compress({
+        src,
+        quality: 70,
+        success: (result: { tempFilePath?: string }) => resolve(String(result?.tempFilePath ?? '')),
+        fail: () => resolve(''),
+      })
+    } catch {
+      resolve('')
+    }
+  })
+}
+
+/**
+ * 上传前的附件预处理。
+ *
+ * 相册原图动辄十几 MB，plus.io 的 FileReader 读整张原图在部分机型会直接失败
+ * （界面提示「读取文件失败」），base64 也会把请求体撑得很大。这里先把大图压成
+ * 较小的 JPEG 再读：路径、名字、MIME 一起换成压缩后的，避免“内容 JPEG、标注 PNG”。
+ */
+export async function prepareAttachment(attachment: PickedAttachment): Promise<PickedAttachment> {
+  if (attachment.kind !== 'image' || attachment.file) return attachment
+  const needsCompress = attachment.size === 0 || attachment.size > 1.5 * 1024 * 1024
+  if (!needsCompress) return attachment
+  const compressed = await compressImageForRead(attachment.path)
+  if (compressed === '' || compressed === attachment.path) return attachment
+  const name = attachment.name.replace(/\.[A-Za-z0-9]+$/, '') + '.jpg'
+  return { ...attachment, path: compressed, name, mediaType: 'image/jpeg' }
+}
+
 export async function readAttachmentBase64(attachment: PickedAttachment): Promise<string> {
   if (attachment.file) return readBrowserFile(attachment.file)
   // #ifdef APP-PLUS

@@ -47,7 +47,13 @@ import {
   type GatewayChangesSummary,
   type GatewayTimelineItem,
 } from '@/api/gateway'
-import { MAX_ATTACHMENTS, MAX_ATTACHMENT_BYTES, readAttachmentBase64, type PickedAttachment } from '@/services/attachment-picker'
+import {
+  MAX_ATTACHMENTS,
+  MAX_ATTACHMENT_BYTES,
+  prepareAttachment,
+  readAttachmentBase64,
+  type PickedAttachment,
+} from '@/services/attachment-picker'
 import type { GatewayFollowSnapshot } from '@/api/gateway-follow'
 import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
@@ -1069,15 +1075,17 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       if (file.size > MAX_ATTACHMENT_BYTES) {
         throw new Error(`「${file.name}」超过 20 MB 上限`)
       }
+      // 大图先压缩再读：原图读整张在部分机型会失败，也更容易撑大请求体。
+      const ready = await prepareAttachment(file)
       let data = ''
       try {
-        data = await readAttachmentBase64(file)
+        data = await readAttachmentBase64(ready)
       } catch (cause) {
         // 把失败钉到具体文件上：手机端排障时能分清是选图、读文件还是上传。
-        throw new Error(`读取「${file.name}」失败：${errorText(cause, '无法访问文件')}`)
+        throw new Error(`读取「${ready.name}」失败：${errorText(cause, '无法访问文件')}`)
       }
-      const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data, file.mediaType)
-      receipts.push({ name: file.name, receiptId: uploaded.receiptId })
+      const uploaded = await uploadGatewayAttachment(sessionId.value, ready.name, data, ready.mediaType)
+      receipts.push({ name: ready.name, receiptId: uploaded.receiptId })
     }
     await promptGatewaySession(sessionId.value, text, receipts)
     running.value = true
