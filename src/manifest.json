@@ -2,8 +2,8 @@
     "name" : "Workbench 远程",
     "appid" : "__UNI__99DA4AF",
     "description" : "手机远程查看和操作桌面工作台",
-    "versionName" : "0.1.22",
-    "versionCode" : "129",
+    "versionName" : "0.1.22.1",
+    "versionCode" : "130",
     "transformPx" : false,
     "app-plus" : {
         "usingComponents" : true,
