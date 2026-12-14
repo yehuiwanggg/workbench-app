@@ -2,6 +2,15 @@
 
 [三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+## 2026-12-14 跨平台附件导入
+
+**需要重新打包 APK。旧版基座缺少原生插件，不能单独下发本次 WGT。** 当前只验证了构建和模拟调用，未在卓易通和原生鸿蒙设备上验收。
+
+- Android（含卓易通 APK）用系统文档选择器和 Kotlin 后台流复制。原生鸿蒙用文档或照片选择器和系统文件接口。实现位于 `src/uni_modules/wb-attachments`，H5 独立使用浏览器 File。
+- 单次最多 9 个，单个 20 MiB。选中后先复制并校验，任一失败就清理本批副本，保留之前已选的附件。图片按原文件发送。旧版草稿附件、系统已回收的缓存需要重选。
+- 原生每段读取 384 KiB，App 仍合并成单个 Base64 字段上传。工作台逐个返回 receiptId，再发送消息。移除或消息受理后清理，发送失败保留副本供重试。大文件仍需关注内存和网络超时。
+- 真机验收请分别从下载目录、第三方文件提供方和相册选择文件，覆盖中文名、多选、预览、移除、切后台再发送、断网重试及超限拒绝。对比工作台收到的普通文件与原始文件的 SHA-256。
+
 ## 2026-12-14 多工作台与实时会话
 
 **本轮已完成源码和 H5 验证，未发布 App，未做本轮真机公网验收。**
@@ -31,15 +40,12 @@
 - 会话流式输出滚动：自动贴底和用户意愿分开——`autoScrollToBottom()` 执行前重新确认 `stickToBottom` 与手指是否按住，`pinToBottom()` 只在发送、点「最新」、首次加载时恢复跟随；流式贴底改为瞬时滚动；手指连续上滑累计到 12px 即脱离跟随并显示「最新」（慢速拖动靠累计，不依赖单次回调幅度），且只认手指（含松手惯性）造成的回退，正文变长变短不会误判。
 - 执行过程样式：每轮回复顶部一条折叠摘要（运行中「正在执行请求」+计时，结束「已完成，用时 X」），默认收起；展开后一行一步骤（思考/运行命令/读取/工具调用 + 简短参数），点单条思考再看全文；工具卡不再铺进消息流，底部浮动执行卡去掉，回答正文单独一层。逻辑在 `components/chat/turn-model.ts` + `ChatRunPanel.vue`，旧 `ChatExecutionCard`/`ChatRunSummary`/`ChatReasoning` 已删。
 - 问答/授权弹层：卡片高度按实际可视区域量（`selectorQuery` 量 `.cw-question-layer`）后用内联 `max-height` 限制，选项区 `overflow-y:auto` 内部滚动、按钮始终可见；监听自由窗口尺寸和键盘变化重新测量，小窗模式不再把选项裁掉。
-- 选文件：鸿蒙卓易通等 Android 兼容层没有暴露 `ContentResolver.query`，改为先 `plus.android.invoke` 再普通调用，都失败时用 URI 末段兜底文件名、读取阶段走流拷贝；内部 TypeError 不再原样弹给用户。
 - 在线状态：会话页和列表页统一走 `services/connection-status.ts`（并发合并、单次失败重试一次、1.5s 缓存）；离线后 5 秒自动重探，任一状态请求成功立即恢复绿点，单次抖动不再把在线点打成灰。
 - 输入框：`auto-height` 在 App 端会把 textarea 内部容器撑到全高、盖住下面的模型/权限行；关掉 auto-height，改按 `@linechange` 的行数自己算高度（最多 6 行），超出部分在输入框内部滚动。
-- 附件：一次可选/发送多个文件（SAF `EXTRA_ALLOW_MULTIPLE` + ClipData，H5 `chooseFile` count 9），最多 9 个；每个文件单独上传换 receipt，prompt 的 content 里带多条 file part（桥本来就支持多个 receipt）。
 - 错误文案：`errorText()` 统一把 `request:fail abort statusCode:-1 timeout` 这类网络错误换成「网络有点慢，请稍后重试」；prompt 超时从 15 秒放宽到 60 秒（桥最多等 30 秒），回答/授权请求放宽到 30 秒。
 - 执行摘要：整轮结束后即使个别工具事件没收到结果，也不再显示转圈（面板按 `run.running` 决定是否转圈）。
 - 补历史：改为量锚点消息前后的视口位置，用 `scroll-top` 补偿，不再用 `scroll-into-view` 跳回（会先跳到最旧再跳回来，闪一下）。
 - 桌面桥：`normalizeEvent` 只把 `source.kind === 'user'` 的 user/message 当作用户消息；项目记忆、时间上下文、技能目录、后台任务结果等注入内容不再变成手机上的用户气泡，也不会把执行过程切到错误的一轮。桌面端需要重启一次 DSH 才生效。
-- 附件读取：`plus.android` 桥拿到的 `InputStream`/cursor 不保证暴露 `close()`，统一走 `closeQuietly`（直接调不到就 `plus.android.invoke`），单/多选发送都不再抛 `i.close is not a function`；`content://` 里编码的 `raw:`/`primary:` 路径会先还原成真实路径再读，`msf:` 这类文档 id 不硬拼路径；多选结果改走 `ClipData` 的 invoke 兜底（部分兼容层直接拿不到）。
 - 会话列表：桥为每个会话补 `lastReplyAt`（最后一次 `turn/end`，回退 `assistant/message`，带缓存、单次最多补算 40 个）；App 按它排序，运行中置顶显示「进行中」，其它显示「X 分钟前」。
 - 补历史：`hasMoreHistory` 只按用户轮次判断（`hasEarlier`），工具/思考/提示条不再被当成「还有历史」；进入会话定位完成后 400ms 内不响应 `scrolltoupper`，不会一进去就自动补一页。
 - 服务器链路：`api/http.ts` 请求加 12 秒超时、GET/可重试错误自动重试一次（鉴权接口不重试）；手动检查更新失败 800ms 后重试一次；网关轮询 `state` 用 8 秒、`timeline` 用 12 秒超时，避免中继挂起请求长时间占用连接。

@@ -28,6 +28,8 @@ npm run check        # type-check + test + build:h5
 
 Android 打包需在 HBuilderX 中导入本目录，使用自定义基座或云打包；本机未安装 Android SDK，因此当前以 H5 完成联调。`npm run build:app` 只生成 App 资源，不产出 APK。
 
+附件功能依赖 `src/uni_modules/wb-attachments`。首次升级必须重新打包带此插件的 APK 或自定义基座，旧 APK 无法仅靠 WGT 获得插件。卓易通安装 APK 使用 Android 实现。原生鸿蒙请运行 `npm run build:harmony`，再用 HBuilderX 导入 `dist/build/app-harmony` 进行原生编译、签名和真机验证。
+
 ### 真机调试（HBuilder 标准基座，秒级热更新）
 
 改动只涉及 `src/` 里的页面和组件时，不必重新打包 APK：把 `npm run build:app` 的产物直接推给已安装的 HBuilder 基座即可，约十秒看到效果。

@@ -50,7 +50,6 @@ import {
 import {
   MAX_ATTACHMENTS,
   MAX_ATTACHMENT_BYTES,
-  prepareAttachment,
   readAttachmentBase64,
   releaseAttachment,
   type PickedAttachment,
@@ -1027,6 +1026,13 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
   const queueing = running.value
   sending.value = true
   const files = attachments.slice(0, MAX_ATTACHMENTS)
+  const target = currentBinding()
+  const checkDestination = () => {
+    const active = currentBinding()
+    if (files.length && (!target || active?.id !== target.id || active.deviceToken !== target.deviceToken)) {
+      throw new Error('工作台连接已切换，已停止发送附件')
+    }
+  }
   const displayText = [text, ...files.map((file) => `[文件] ${file.name}`)]
     .filter((line) => line !== '')
     .join('\n')
@@ -1037,8 +1043,9 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     ? null
     : { key: `local-${Date.now()}`, role: 'user', text: displayText }
   if (optimistic !== null) messages.value = [...messages.value, optimistic]
-  await pinToBottom(true)
   try {
+    await pinToBottom(true)
+    checkDestination()
     if (draftMode.value) {
       // 草稿会话的第一条消息：先创建会话，再把消息发进去。
       const created = await createGatewaySession()
@@ -1072,22 +1079,21 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     const receipts: GatewayPromptAttachment[] = []
     for (const file of files) {
-      // 选图拿到的 size 可能是 0，这里只拦能确定超限的，避免误伤。
       if (file.size > MAX_ATTACHMENT_BYTES) {
         throw new Error(`「${file.name}」超过 20 MB 上限`)
       }
-      // 大图先压缩再读：原图读整张在部分机型会失败，也更容易撑大请求体。
-      const ready = await prepareAttachment(file)
       let data = ''
       try {
-        data = await readAttachmentBase64(ready)
+        data = await readAttachmentBase64(file)
       } catch (cause) {
         // 把失败钉到具体文件上：手机端排障时能分清是选图、读文件还是上传。
-        throw new Error(`读取「${ready.name}」失败：${errorText(cause, '无法访问文件')}`)
+        throw new Error(`读取「${file.name}」失败：${errorText(cause, '无法访问文件')}`)
       }
-      const uploaded = await uploadGatewayAttachment(sessionId.value, ready.name, data, ready.mediaType)
-      receipts.push({ name: ready.name, receiptId: uploaded.receiptId })
+      checkDestination()
+      const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data, file.mediaType)
+      receipts.push({ name: file.name, receiptId: uploaded.receiptId })
     }
+    checkDestination()
     await promptGatewaySession(sessionId.value, text, receipts)
     files.forEach(releaseAttachment)
     running.value = true
@@ -1259,7 +1265,8 @@ async function stop(): Promise<void> {
     <ChatComposer
       v-if="!readOnly"
       ref="composerRef"
-      :running="running || sending"
+      :running="running"
+      :sending="sending"
       :offline="!online"
       :session-id="sessionId"
       :model="modelLabel"

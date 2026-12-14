@@ -1,0 +1,13 @@
+{
+  "id": "wb-attachments",
+  "displayName": "工作台附件导入",
+  "version": "1.0.0",
+  "description": "Android 和 HarmonyOS 私有附件缓存",
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

@@ -6,6 +6,7 @@ import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachm
 
 const props = defineProps<{
   running?: boolean
+  sending?: boolean
   /** 工作台离线：输入、发送和两个 chip 都不可用，避免用户在连不上的时候反复试。 */
   offline?: boolean
   placeholder?: string
@@ -44,12 +45,13 @@ function onLineChange(event: Event): void {
 // 有内容就允许发送：运行中发出去会进 DSH 队列，执行完自动跑；没内容时按钮才是停止。
 const hasDraft = computed(() => draft.value.trim().length > 0 || attachments.value.length > 0)
 
-const canSend = computed(() => hasDraft.value && !props.offline && !attaching.value)
+const canSend = computed(() => hasDraft.value && !props.offline && !props.sending && !attaching.value)
 
 const canAddMore = computed(() => attachments.value.length < MAX_ATTACHMENTS)
 
 const placeholderText = computed(
-  () => (props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…'),
+  () => props.sending ? '正在发送…' : attaching.value ? '正在导入附件…'
+    : props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…',
 )
 
 /* ---------------- 草稿按会话缓存 ---------------- */
@@ -87,11 +89,10 @@ function restoreInput(text: string, files: PickedAttachment[] = []): void {
 
 /**
  * 附件里的 File 既不能序列化、跨页面也活不下来，草稿只留能重建列表的元数据；
- * 恢复时 file 留空，App 端发消息靠 path / uri 读取。
+ * 恢复时 file 留空，App 端只按私有缓存地址读取。
  */
 function toDraftAttachment(file: PickedAttachment): DraftAttachment {
   const attachment: DraftAttachment = { name: file.name, size: file.size, path: file.path }
-  if (file.uri) attachment.uri = file.uri
   if (file.mediaType) attachment.mediaType = file.mediaType
   return attachment
 }
@@ -144,7 +145,6 @@ function restoreDraft(sessionId: string): void {
   draft.value = cached?.text ?? ''
   attachments.value = (cached?.attachments ?? []).map((file) => {
     const picked: PickedAttachment = { name: file.name, size: file.size, path: file.path }
-    if (file.uri) picked.uri = file.uri
     if (file.mediaType) picked.mediaType = file.mediaType
     if (isPicture(picked)) picked.kind = 'image'
     return picked
@@ -188,7 +188,9 @@ onMounted(() => {
 })
 
 // 直接离开页面时（如返回上一页）不会再触发 sessionId 变化，这里兜底补存最后一次输入。
+let disposed = false
 onBeforeUnmount(() => {
+  disposed = true
   flushDraft()
 })
 
@@ -196,29 +198,24 @@ onBeforeUnmount(() => {
 const attachMenu = ref(false)
 
 function toggleAttachMenu(): void {
-  if (props.offline || attaching.value || !canAddMore.value) return
+  if (props.offline || props.sending || attaching.value || !canAddMore.value) return
   attachMenu.value = !attachMenu.value
 }
 
 async function attach(source: 'image' | 'file'): Promise<void> {
   attachMenu.value = false
-  if (props.offline || attaching.value || !canAddMore.value) return
+  if (props.offline || props.sending || attaching.value || !canAddMore.value) return
+  const destination = draftKey()
   attaching.value = true
   try {
     const remaining = MAX_ATTACHMENTS - attachments.value.length
-    // 图片走相册/图片选择器（临时文件可直接读），文件走系统文件选择器（SAF）。
-    const picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments()
-    const merged = [...attachments.value]
-    for (const file of picked) {
-      // 同一个文件重复选中时不叠加，按名称+大小去重。
-      const duplicated = merged.some((item) => item.name === file.name && item.size === file.size)
-      if (!duplicated && merged.length < MAX_ATTACHMENTS) merged.push(file)
-      else releaseAttachment(file)
+    const picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments(remaining)
+    if (disposed || destination !== draftKey()) {
+      picked.forEach(releaseAttachment)
+      return
     }
-    attachments.value = merged
-    if (attachments.value.length >= MAX_ATTACHMENTS && picked.length > 0) {
-      toast(`一次最多带 ${MAX_ATTACHMENTS} 个文件`)
-    }
+    // 同名同大小的文档内容可能不同，不能据此丢弃新导入的副本。
+    attachments.value = [...attachments.value, ...picked]
   } catch (error) {
     const message = error instanceof Error ? error.message : '选择文件失败'
     if (message !== '已取消选择') toast(message)
@@ -258,6 +255,7 @@ function fileSize(bytes: number): string {
 }
 
 function send(): void {
+  if (props.sending) return
   if (props.offline) {
     toast('工作台离线，暂时不能发送')
     return
@@ -324,7 +322,7 @@ defineExpose({ restoreInput })
           v-model="draft"
           class="cw-input"
           :style="{ height: inputHeight }"
-          :disabled="offline"
+          :disabled="offline || sending"
           :auto-height="false"
           :maxlength="8000"
           :show-confirm-bar="false"
@@ -336,7 +334,7 @@ defineExpose({ restoreInput })
           @confirm="send"
         />
         <view
-          v-if="running && !offline && !hasDraft"
+          v-if="running && !sending && !offline && !hasDraft"
           class="cw-send is-stop"
           role="button"
           aria-label="停止运行"
@@ -359,7 +357,7 @@ defineExpose({ restoreInput })
         <view class="cw-add-wrap">
           <view
             class="cw-add"
-            :class="{ 'is-disabled': offline || attaching || !canAddMore, 'is-open': attachMenu }"
+            :class="{ 'is-disabled': offline || sending || attaching || !canAddMore, 'is-open': attachMenu }"
             role="button"
             :aria-label="canAddMore ? '选择图片或文件' : `最多 ${MAX_ATTACHMENTS} 个文件`"
             @tap="toggleAttachMenu"

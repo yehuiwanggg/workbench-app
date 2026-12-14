@@ -86,13 +86,14 @@ function parseStoredJson(raw: string): unknown {
 
 function normalizeAttachment(value: unknown): DraftAttachment | null {
   if (!value || typeof value !== 'object') return null
-  const item = value as { name?: unknown; size?: unknown; path?: unknown; uri?: unknown }
+  const item = value as { name?: unknown; size?: unknown; path?: unknown; uri?: unknown; mediaType?: unknown }
   if (typeof item.name !== 'string' || item.name === '') return null
   // size 允许为 0：H5 有些浏览器只回 tempFilePaths，拿不到大小。
   if (typeof item.size !== 'number' || !Number.isFinite(item.size) || item.size < 0) return null
   if (typeof item.path !== 'string') return null
   const attachment: DraftAttachment = { name: item.name, size: item.size, path: item.path }
   if (typeof item.uri === 'string' && item.uri !== '') attachment.uri = item.uri
+  if (typeof item.mediaType === 'string' && item.mediaType.startsWith('image/')) attachment.mediaType = item.mediaType
   return attachment
 }
 

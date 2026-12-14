@@ -1,0 +1,54 @@
+import Intent from 'android.content.Intent'
+import Activity from 'android.app.Activity'
+import { UTSAndroid } from 'io.dcloud.uts'
+import AttachmentStore from 'uts.sdk.modules.wbAttachments.AttachmentStore'
+
+const requestId: Int = 0x5742
+let selecting = false
+
+export function pickFiles(images: boolean, limit: number, done: (value: string, error: string) => void) {
+  const activity = UTSAndroid.getUniActivity()
+  if (activity == null || selecting) {
+    done('', '暂时无法打开文件选择器')
+    return
+  }
+  selecting = true
+  let listener: ((code: Int, result: Int, data: Intent | null) => void) | null = null
+  listener = (code: Int, result: Int, data: Intent | null) => {
+    if (code != requestId) return
+    UTSAndroid.offAppActivityResult(listener!)
+    selecting = false
+    if (result != Activity.RESULT_OK || data == null) {
+      done('', '已取消选择')
+      return
+    }
+    AttachmentStore.capture(activity, data, limit.toInt(), done)
+  }
+  UTSAndroid.onAppActivityResult(listener!)
+  try {
+    const intent = new Intent(Intent.ACTION_OPEN_DOCUMENT)
+    intent.addCategory(Intent.CATEGORY_OPENABLE)
+    intent.setType(images ? 'image/*' : '*/*')
+    intent.addFlags(Intent.FLAG_GRANT_READ_URI_PERMISSION)
+    intent.putExtra(Intent.EXTRA_ALLOW_MULTIPLE, limit.toInt() > 1)
+    activity.startActivityForResult(intent, requestId)
+  } catch (e) {
+    UTSAndroid.offAppActivityResult(listener!)
+    selecting = false
+    done('', '无法打开系统文件选择器')
+  }
+}
+
+export function readPart(path: string, offset: number, length: number, done: (value: string, error: string) => void) {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) {
+    done('', '无法访问应用缓存')
+    return
+  }
+  AttachmentStore.read(context, path, offset.toInt(), length.toInt(), done)
+}
+
+export function removeFile(path: string) {
+  const context = UTSAndroid.getAppContext()
+  if (context != null) AttachmentStore.remove(context, path)
+}

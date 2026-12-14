@@ -1,0 +1,104 @@
+import fs, { ReadOptions, WriteOptions } from '@ohos.file.fs'
+import picker from '@ohos.file.picker'
+import photo from '@ohos.file.photoAccessHelper'
+import fileUri from '@ohos.file.fileuri'
+import util from '@ohos.util'
+
+const maxBytes = 20 * 1024 * 1024
+type Item = { name: string, size: number, path: string }
+
+function cached(uri: string): string {
+  const name = new fileUri.FileUri(uri).name
+  const path = getContext().cacheDir + '/' + name
+  if (!/^wb-import-[\w-]+\.[a-zA-Z0-9]{1,12}$/.test(name) || fileUri.getUriFromPath(path) != uri) {
+    throw new Error('附件已失效，请重选')
+  }
+  return path
+}
+
+async function selectFiles(images: boolean, limit: number): Promise<string[]> {
+  if (images) {
+    const options = new photo.PhotoSelectOptions()
+    options.MIMEType = photo.PhotoViewMIMETypes.IMAGE_TYPE
+    options.maxSelectNumber = limit
+    const result = await new photo.PhotoViewPicker().select(options)
+    return result.photoUris
+  }
+  const options = new picker.DocumentSelectOptions()
+  options.maxSelectNumber = limit
+  return await new picker.DocumentViewPicker().select(options)
+}
+
+async function capture(uri: string, paths: string[]): Promise<Item> {
+  const source = await fs.open(uri, fs.OpenMode.READ_ONLY)
+  try {
+    const name = new fileUri.FileUri(uri).name || source.name || 'attachment'
+    const ext = name.includes('.') ? name.substring(name.lastIndexOf('.') + 1) : ''
+    const path = getContext().cacheDir + '/wb-import-' + util.generateRandomUUID() + '.' +
+      (/^[a-zA-Z0-9]{1,12}$/.test(ext) ? ext : 'bin')
+    let expected = 0
+    try { expected = (await fs.stat(source.fd)).size } catch (_) {}
+    if (expected > maxBytes) throw new Error('文件超过 20 MB 上限')
+    const target = await fs.open(path, fs.OpenMode.CREATE | fs.OpenMode.READ_WRITE)
+    paths.push(path)
+    let size = 0
+    try {
+      const buffer = new ArrayBuffer(65536)
+      while (true) {
+        const n = await fs.read(source.fd, buffer)
+        if (n == 0) break
+        size += n
+        if (size > maxBytes) throw new Error('文件超过 20 MB 上限')
+        if (await fs.write(target.fd, buffer, { length: n } as WriteOptions) != n) throw new Error('文件复制不完整')
+      }
+    } finally { await fs.close(target) }
+    if (size == 0 || (expected > 0 && size != expected) || (await fs.stat(path)).size != size) {
+      throw new Error('附件为空或复制不完整，请重选')
+    }
+    const check = await fs.open(path, fs.OpenMode.READ_ONLY)
+    try {
+      if (await fs.read(check.fd, new ArrayBuffer(1)) != 1) throw new Error('附件缓存不可读')
+    } finally { await fs.close(check) }
+    return { name: name, size: size, path: fileUri.getUriFromPath(path) }
+  } finally { await fs.close(source) }
+}
+
+async function importFiles(images: boolean, limit: number): Promise<string> {
+  const paths: string[] = []
+  try {
+    const uris = await selectFiles(images, limit)
+    if (uris.length == 0) throw new Error('已取消选择')
+    const items: Item[] = []
+    for (const uri of uris.slice(0, limit)) items.push(await capture(uri, paths))
+    return JSON.stringify(items)
+  } catch (error) {
+    for (const path of paths) {
+      try { await fs.unlink(path) } catch (_) {}
+    }
+    throw error
+  }
+}
+
+export function pickFiles(images: boolean, limit: number, done: (value: string, error: string) => void) {
+  importFiles(images, limit).then((value: string) => done(value, ''), (e: Error) => {
+    done('', /^(已取消选择|文件超过|附件为空|附件缓存|文件复制)/.test(e.message) ? e.message : '鸿蒙文件导入失败，请保存到本机后重选')
+  })
+}
+
+async function encodePart(path: string, offset: number, length: number): Promise<string> {
+  if (offset < 0 || length <= 0 || length > 393216 || offset + length > maxBytes) throw new Error('附件长度无效')
+  const file = await fs.open(cached(path), fs.OpenMode.READ_ONLY)
+  try {
+    const buffer = new ArrayBuffer(length)
+    if (await fs.read(file.fd, buffer, { offset: offset, length: length } as ReadOptions) != length) throw new Error('附件读取不完整')
+    return new util.Base64Helper().encodeToStringSync(new Uint8Array(buffer))
+  } finally { await fs.close(file) }
+}
+
+export function readPart(path: string, offset: number, length: number, done: (value: string, error: string) => void) {
+  encodePart(path, offset, length).then((value: string) => done(value, ''), (_: Error) => done('', '附件缓存读取失败，请重选'))
+}
+
+export function removeFile(path: string) {
+  try { fs.unlinkSync(cached(path)) } catch (_) {}
+}
