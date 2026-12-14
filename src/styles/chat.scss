@@ -109,6 +109,23 @@
   background: var(--surface-2);
 }
 
+/* 用户发的图片走缩略图：固定方形裁切，排在文字上面，点开再看原图。 */
+.cw-user-images {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: flex-end;
+  gap: 8rpx;
+  max-width: 76%;
+  margin-bottom: 10rpx;
+}
+
+.cw-user-thumb {
+  width: 168rpx;
+  height: 168rpx;
+  border-radius: 12rpx;
+  background: var(--surface-2);
+}
+
 .cw-image-mask {
   position: fixed;
   left: 0;

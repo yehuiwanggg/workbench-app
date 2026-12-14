@@ -16,8 +16,8 @@ interface SessionExecutionOptions {
   refresh: (force?: boolean) => Promise<void>
   /** 有新输出时请求时间线贴底（节流在时间线组件里做）。 */
   scheduleFollow: () => void
-  /** 当前最后一条 assistant 消息的 seq，用于结束本轮时挂完成用时。 */
-  lastAssistantSeq: () => number | undefined
+  /** 本轮第一条 assistant 的 seq：执行面板按它挂「已完成，用时」，和历史轮次保持同一把钥匙。 */
+  turnAnchorSeq: () => number | undefined
 }
 
 /**
@@ -100,7 +100,7 @@ export function useSessionExecution(options: SessionExecutionOptions) {
     const startedAt = execStartedAt.value
     if (startedAt !== null) {
       const durationMs = Math.max(0, eventTime(at) - startedAt)
-      const anchorSeq = execAnchorSeq.value ?? options.lastAssistantSeq()
+      const anchorSeq = execAnchorSeq.value ?? options.turnAnchorSeq()
       if (anchorSeq !== undefined) {
         completedRuns.value = {
           ...completedRuns.value,

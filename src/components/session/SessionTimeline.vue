@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
@@ -20,6 +20,8 @@ const props = defineProps<{
   changesAt: (index: number) => GatewayChangesSummary | null
   liveAssistant: string
   liveStreaming: boolean
+  /** 本轮还在跑（含等待首条 token）：底部固定显示「正在生成」。 */
+  generating: boolean
   showTyping: boolean
   hasMoreHistory: boolean
   loadingHistory: boolean
@@ -126,13 +128,6 @@ watch(
     enterPin()
   },
 )
-
-// 运行中的执行面板已经带「正在生成，用时」，不再额外渲染底部那个“正在生成”气泡。
-const hasRunningPanel = computed(() => {
-  const tail = props.runPanelAt(props.messages.length)
-  if (tail?.running === true) return true
-  return props.messages.some((_item, index) => props.runPanelAt(index)?.running === true)
-})
 
 /** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
 function onMediaSettled(): void {
@@ -334,18 +329,19 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
       <template v-for="(item, index) in messages" :key="item.key">
         <ChatRunPanel :run="runPanelAt(index)" :image-src="imageData" :changes="changesAt(index)" />
         <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
-          <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
-          <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
+          <!-- 附件排在文字上面：先看到图/文件，再看到自己说了什么。 -->
+          <view v-if="item.imageRefs && item.imageRefs.length" class="cw-user-images">
             <image
               v-for="ref in item.imageRefs"
               :key="ref.attachmentId"
-              class="cw-msg-image"
+              class="cw-user-thumb"
               :src="imageData[ref.attachmentId] || ''"
-              mode="widthFix"
+              mode="aspectFill"
               @load="onMediaSettled"
               @tap="emit('preview-image', ref)"
             />
           </view>
+          <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
         <view
@@ -380,7 +376,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
         </view>
       </view>
 
-      <view v-if="showTyping && !hasRunningPanel" class="cw-assistant">
+      <view v-if="generating" class="cw-assistant">
         <view class="cw-typing">
           <view class="cw-typing-dot" />
           <view class="cw-typing-dot" />

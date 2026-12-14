@@ -175,7 +175,14 @@ const {
   running,
   refresh: (force) => refresh(force),
   scheduleFollow: () => scheduleLiveScroll(),
-  lastAssistantSeq: () => [...messages.value].reverse().find((item) => item.role === 'assistant')?.seq,
+  turnAnchorSeq: () => {
+    // 面板的用时按「本轮第一条 assistant 的 seq」索引（turn.anchorSeq），
+    // 拿最后一条会在一轮多个 assistant 时对不上，表现为只显示「已完成」没有用时。
+    let index = messages.value.length - 1
+    while (index >= 0 && messages.value[index].role !== 'user') index -= 1
+    const anchor = messages.value.slice(index + 1).find((item) => item.role === 'assistant' && item.seq !== undefined)
+    return anchor?.seq
+  },
 })
 // 提问/审批接管：轮询桥的 attention 队列，离开页面时归还桌面端。
 const {
@@ -1245,6 +1252,7 @@ async function stop(): Promise<void> {
       :changes-at="changesForRun"
       :live-assistant="liveAssistant"
       :live-streaming="liveStreaming"
+      :generating="running || sending"
       :show-typing="showTyping"
       :has-more-history="hasMoreHistory"
       :loading-history="loadingHistory"
