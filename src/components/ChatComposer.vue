@@ -191,32 +191,22 @@ onBeforeUnmount(() => {
   flushDraft()
 })
 
-/** 选附件来源：相册图片，还是系统文件选择器。 */
-function chooseAttachmentSource(): Promise<'image' | 'file'> {
-  return new Promise((resolve, reject) => {
-    uni.showActionSheet({
-      itemList: ['图片', '文件'],
-      success: (result) => resolve(result.tapIndex === 0 ? 'image' : 'file'),
-      fail: () => reject(new Error('已取消选择')),
-    })
-  })
+/** 附件菜单：点“+”在按钮上方弹出气泡，选图片还是文件。 */
+const attachMenu = ref(false)
+
+function toggleAttachMenu(): void {
+  if (props.offline || attaching.value || !canAddMore.value) return
+  attachMenu.value = !attachMenu.value
 }
 
-async function attach(): Promise<void> {
+async function attach(source: 'image' | 'file'): Promise<void> {
+  attachMenu.value = false
   if (props.offline || attaching.value || !canAddMore.value) return
   attaching.value = true
   try {
     const remaining = MAX_ATTACHMENTS - attachments.value.length
-    let picked: PickedAttachment[] = []
-    // #ifdef APP-PLUS
-    // 图片走相册选择器（返回可直接读的临时文件），文件继续走 SAF；
-    // 兼容层里媒体库 URI 读不了的问题就绕开了。
-    const source = await chooseAttachmentSource()
-    picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments()
-    // #endif
-    // #ifndef APP-PLUS
-    picked = await chooseAttachments()
-    // #endif
+    // 图片走相册/图片选择器（临时文件可直接读），文件走系统文件选择器（SAF）。
+    const picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments()
     const merged = [...attachments.value]
     for (const file of picked) {
       // 同一个文件重复选中时不叠加，按名称+大小去重。
@@ -336,15 +326,28 @@ defineExpose({ restoreInput })
         </view>
       </view>
       <view class="cw-toolbar">
-        <view
-          class="cw-add"
-          :class="{ 'is-disabled': offline || attaching || !canAddMore }"
-          role="button"
-          :aria-label="canAddMore ? '选择文件' : `最多 ${MAX_ATTACHMENTS} 个文件`"
-          @tap="attach"
-        >
-          <AppIcon v-if="!attaching" name="plus" :size="16" :stroke-width="2.2" tone="muted" />
-          <text v-else class="cw-add-loading">…</text>
+        <view class="cw-add-wrap">
+          <view
+            class="cw-add"
+            :class="{ 'is-disabled': offline || attaching || !canAddMore, 'is-open': attachMenu }"
+            role="button"
+            :aria-label="canAddMore ? '选择图片或文件' : `最多 ${MAX_ATTACHMENTS} 个文件`"
+            @tap="toggleAttachMenu"
+          >
+            <AppIcon v-if="!attaching" name="plus" :size="16" :stroke-width="2.2" tone="muted" />
+            <text v-else class="cw-add-loading">…</text>
+          </view>
+          <view v-if="attachMenu" class="cw-add-mask" @tap="attachMenu = false" />
+          <view v-if="attachMenu" class="cw-add-menu">
+            <view class="cw-add-item" role="button" @tap="attach('image')">
+              <AppIcon name="image" :size="15" :stroke-width="1.9" tone="muted" />
+              <text>图片</text>
+            </view>
+            <view class="cw-add-item" role="button" @tap="attach('file')">
+              <AppIcon name="file" :size="15" :stroke-width="1.9" tone="muted" />
+              <text>文件</text>
+            </view>
+          </view>
         </view>
         <view
           class="cw-chip"
@@ -381,7 +384,7 @@ defineExpose({ restoreInput })
   border-top: 1rpx solid var(--line);
   /* 输入区顶部留一点圆角，和页面内容衔接更柔和。 */
   border-radius: 28rpx 28rpx 0 0;
-  overflow: hidden;
+  /* 不裁剪子元素：附件气泡要从“+”上方弹出来，超出输入区也得完整显示。 */
 }
 
 .cw-input-card {
@@ -522,6 +525,53 @@ defineExpose({ restoreInput })
   border-radius: 50%;
   background: var(--surface-2);
   transition: background-color 160ms ease;
+}
+
+.cw-add-wrap {
+  position: relative;
+  flex: none;
+  display: flex;
+}
+
+.cw-add.is-open {
+  background: rgba(22, 119, 255, 0.14);
+}
+
+/* 附件气泡：透明遮罩负责点空白关闭，菜单压在遮罩之上，锚在“+”上方。 */
+.cw-add-mask {
+  position: fixed;
+  inset: 0;
+  z-index: 40;
+  background: transparent;
+}
+
+.cw-add-menu {
+  position: absolute;
+  left: 0;
+  bottom: calc(100% + 12rpx);
+  z-index: 50;
+  min-width: 220rpx;
+  display: flex;
+  flex-direction: column;
+  padding: 8rpx;
+  border-radius: 20rpx;
+  border: 1rpx solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 16rpx 40rpx rgba(15, 23, 42, 0.18);
+}
+
+.cw-add-item {
+  display: flex;
+  align-items: center;
+  gap: 14rpx;
+  padding: 20rpx 22rpx;
+  border-radius: 12rpx;
+  color: var(--ink);
+  font-size: 28rpx;
+}
+
+.cw-add-item:active {
+  background: var(--surface-2);
 }
 
 .cw-add.is-disabled {
