@@ -2,7 +2,10 @@ import type { Account } from '@/types/control-plane'
 
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
-const FALLBACK_SERVER_URL = 'http://101.201.113.76:8790'
+// 只用于本地 H5 调试；生产必须由 VITE_CONTROL_PLANE_URL 注入。
+// 不能把公网 IP 写进代码兜底：换部署/换域名时旧地址仍会把用户带到错误服务器。
+// 生产构建若漏配 env，宁可留空让登录页明确报错，也不能默认指到手机自身的 127.0.0.1。
+const DEV_SERVER_URL = import.meta.env.DEV ? 'http://127.0.0.1:8799' : ''
 
 export interface StoredSession {
   serverUrl: string
@@ -13,7 +16,7 @@ export interface StoredSession {
 
 const defaultServerUrl =
   (import.meta.env.VITE_CONTROL_PLANE_URL as string | undefined)?.trim().replace(/\/+$/, '') ||
-  FALLBACK_SERVER_URL
+  DEV_SERVER_URL
 
 /**
  * 旧版本允许在登录页手填服务器。开发机残留的 127.0.0.1/localhost 在手机上指向手机自身，
@@ -24,6 +27,7 @@ function normalizeServerUrl(value: string | null | undefined): string {
   if (!url) return defaultServerUrl
   try {
     const parsed = new URL(url)
+    if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') return defaultServerUrl
     if (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost') {
       return defaultServerUrl
     }

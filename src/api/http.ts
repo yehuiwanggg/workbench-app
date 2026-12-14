@@ -103,9 +103,20 @@ export function onSessionExpired(callback: () => void): void {
 let refreshing: { token: string; task: Promise<boolean> } | null = null
 
 function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
+  const serverUrl = getSession().serverUrl.replace(/\/+$/, '')
+  if (!serverUrl) {
+    return Promise.reject(
+      new ApiError(0, {
+        code: 'server_not_configured',
+        message: '当前安装包未配置控制面地址，请联系管理员重新打包',
+        retryable: false,
+        requestId: '',
+      }),
+    )
+  }
   return new Promise<T>((resolve, reject) => {
     uni.request({
-      url: `${getSession().serverUrl.replace(/\/+$/, '')}${options.path}`,
+      url: `${serverUrl}${options.path}`,
       method: options.method ?? 'GET',
       data: options.body,
       timeout: REQUEST_TIMEOUT_MS,

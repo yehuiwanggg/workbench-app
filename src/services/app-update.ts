@@ -1,3 +1,5 @@
+import { sha256 } from '@noble/hashes/sha256'
+import { bytesToHex } from '@noble/hashes/utils'
 import { fetchLatestRelease, type AppRelease } from '@/api/releases'
 import { getServerUrl } from '@/services/token-store'
 import { hasPlusRuntime } from '@/services/platform'
@@ -65,6 +67,8 @@ export interface CachedApk {
   versionName: string
   filePath: string
   fileSize: number
+  /** 下载并通过校验后的 SHA-256；旧缓存没有该字段时必须重新下载。 */
+  sha256?: string
   savedAt: number
 }
 
@@ -111,6 +115,8 @@ export function canUseCachedApk(
   if (cache.fileSize <= 0) return false
   if (release.fileSize !== null && cache.fileSize !== release.fileSize) return false
   if (actualSize !== undefined && actualSize !== null && actualSize !== cache.fileSize) return false
+  // 清单有哈希时缓存也必须记录同一个哈希；旧缓存没有哈希，宁可重新下载。
+  if (release.sha256 && cache.sha256 !== release.sha256) return false
   return true
 }
 
@@ -130,6 +136,7 @@ function readCachedApk(): CachedApk | null {
       versionName: typeof value.versionName === 'string' ? value.versionName : '',
       filePath: value.filePath,
       fileSize: value.fileSize,
+      sha256: typeof value.sha256 === 'string' ? value.sha256 : undefined,
       savedAt: typeof value.savedAt === 'number' ? value.savedAt : 0,
     }
   } catch {
@@ -172,10 +179,18 @@ function resolveCachedApk(release: AppRelease): Promise<string | null> {
     }
     uni.getSavedFileInfo({
       filePath: cache.filePath,
-      success: (info) => {
+      success: async (info) => {
         if (canUseCachedApk(cache, release, info.size)) {
-          resolve(cache.filePath)
-          return
+          try {
+            // 缓存文件也可能被替换；命中缓存同样要校验哈希，不能只信存储里的元数据。
+            await verifyDownloadedFile(cache.filePath, release.sha256, '安装包')
+            resolve(cache.filePath)
+            return
+          } catch {
+            clearCachedApk()
+            resolve(null)
+            return
+          }
         }
         clearCachedApk()
         resolve(null)
@@ -193,12 +208,22 @@ function saveDownloadedApk(tempFilePath: string, release: AppRelease): Promise<s
     uni.saveFile({
       tempFilePath,
       success: (result) => {
-        writeCachedApk({
-          versionCode: release.versionCode,
-          versionName: release.versionName,
+        const write = (fileSize: number): void => {
+          writeCachedApk({
+            versionCode: release.versionCode,
+            versionName: release.versionName,
+            filePath: result.savedFilePath,
+            fileSize,
+            sha256: release.sha256 ?? undefined,
+            savedAt: Date.now(),
+          })
+        }
+        // 清单的 fileSize 可能为空；缓存实际大小要取保存后的文件信息，
+        // 否则下一次缓存命中会因 fileSize=0 被误判为不可用。
+        uni.getSavedFileInfo({
           filePath: result.savedFilePath,
-          fileSize: release.fileSize ?? 0,
-          savedAt: Date.now(),
+          success: (info) => write(info.size),
+          fail: () => write(release.fileSize ?? 0),
         })
         resolve(result.savedFilePath)
       },
@@ -219,6 +244,68 @@ function formatSize(bytes: number | null): string {
 function normalizeDownloadUrl(url: string): string {
   if (/^https?:\/\//i.test(url)) return url
   return `${getServerUrl().replace(/\/+$/, '')}/${url.replace(/^\/+/, '')}`
+}
+
+/** 读取 App 下载目录里的文件为字节；仅 APP-PLUS 路径调用。 */
+function readFileBytes(path: string): Promise<Uint8Array> {
+  return new Promise((resolve, reject) => {
+    const plusApi = (globalThis as { plus?: any }).plus
+    if (!plusApi?.io) {
+      reject(new Error('当前环境不支持校验安装包'))
+      return
+    }
+    plusApi.io.resolveLocalFileSystemURL(
+      path,
+      (entry: any) => {
+        entry.file(
+          (file: any) => {
+            const reader = new plusApi.io.FileReader()
+            reader.onloadend = (event: { target?: { result?: unknown } }) => {
+              const result = event.target?.result
+              if (typeof result !== 'string') {
+                reject(new Error('读取安装包失败'))
+                return
+              }
+              const comma = result.indexOf(',')
+              if (comma < 0) {
+                reject(new Error('读取安装包失败'))
+                return
+              }
+              const binary = atob(result.slice(comma + 1))
+              const bytes = new Uint8Array(binary.length)
+              for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index)
+              resolve(bytes)
+            }
+            reader.onerror = () => reject(new Error('读取安装包失败'))
+            // plus.io.FileReader 只提供 readAsDataURL/readAsText，没有
+            // readAsArrayBuffer；大包下会有一次 base64 峰值，但这是平台限制。
+            reader.readAsDataURL(file)
+          },
+          () => reject(new Error('读取安装包失败')),
+        )
+      },
+      () => reject(new Error('无法访问安装包')),
+    )
+  })
+}
+
+function expectedSha256(value: string | null | undefined): string {
+  const digest = (value ?? '').trim().toLowerCase()
+  if (!/^[a-f0-9]{64}$/.test(digest)) {
+    throw new Error('发布清单缺少有效的 SHA-256，已拒绝安装')
+  }
+  return digest
+}
+
+async function verifyDownloadedFile(
+  path: string,
+  sha256Value: string | null | undefined,
+  label: string,
+): Promise<void> {
+  const expected = expectedSha256(sha256Value)
+  const bytes = await readFileBytes(path)
+  const actual = bytesToHex(sha256(bytes))
+  if (actual !== expected) throw new Error(`${label}完整性校验失败，请重新下载`)
 }
 
 function showInstallError(message: string): void {
@@ -273,6 +360,13 @@ async function downloadAndInstall(release: AppRelease): Promise<void> {
         return
       }
       markUpdatePreparing()
+      try {
+        await verifyDownloadedFile(result.tempFilePath, release.sha256, '安装包')
+      } catch (error) {
+        finishUpdateDownload()
+        showInstallError(error instanceof Error ? error.message : '安装包校验失败')
+        return
+      }
       const filePath = await saveDownloadedApk(result.tempFilePath, release)
       finishUpdateDownload()
       installApk(filePath)
@@ -340,6 +434,13 @@ async function downloadAndApplyWgt(release: AppRelease): Promise<void> {
         return
       }
       markUpdatePreparing()
+      try {
+        await verifyDownloadedFile(result.tempFilePath, wgt.sha256, '资源包')
+      } catch (error) {
+        finishUpdateDownload()
+        showInstallError(error instanceof Error ? error.message : '资源包校验失败')
+        return
+      }
       const filePath = await saveWgtFile(result.tempFilePath)
       finishUpdateDownload()
       installWgt(filePath, wgt.versionCode)
