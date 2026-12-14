@@ -1,3 +1,4 @@
+import { sessionGeneration } from './token-store'
 import { checkWorkbenchConnection, type WorkbenchConnection } from '@/services/workbench-connection'
 
 /** 连续两次失败才判离线时的重试间隔：只吸收一次网络抖动，不让用户等太久。 */
@@ -5,6 +6,7 @@ export const CONNECTION_RETRY_DELAY_MS = 600
 /** 页面切换、列表刷新会同时触发探测；短时间内的重复请求直接复用结果。 */
 const CONNECTION_CACHE_TTL_MS = 1_500
 
+let generation = -1
 let inflight: Promise<WorkbenchConnection> | null = null
 let cached: { at: number; value: WorkbenchConnection } | null = null
 
@@ -29,17 +31,21 @@ export async function probeWithRetry(
  * 越排队越容易超时，表现就是「一操作在线点就变灰」。
  */
 export function probeWorkbenchConnection(options: { force?: boolean } = {}): Promise<WorkbenchConnection> {
+  if (generation !== sessionGeneration()) {
+    resetConnectionCache()
+    generation = sessionGeneration()
+  }
   if (!options.force && cached !== null && Date.now() - cached.at < CONNECTION_CACHE_TTL_MS) {
     return Promise.resolve(cached.value)
   }
   if (inflight !== null) return inflight
   const task = probeWithRetry(() => checkWorkbenchConnection())
     .then((value) => {
-      cached = { at: Date.now(), value }
+      if (inflight === task) cached = { at: Date.now(), value }
       return value
     })
     .finally(() => {
-      inflight = null
+      if (inflight === task) inflight = null
     })
   inflight = task
   return task

@@ -71,7 +71,7 @@ function switchAccount(): void {
   // 切换账号必须先清掉本地登录态，否则登录页 onShow 会立刻把用户弹回会话页。
   uni.showModal({
     title: '切换账号',
-    content: '当前账号会退出登录，本机的配对关系仍然保留。',
+    content: '退出后，本账号的配对仅在重新登录该账号时恢复。',
     confirmText: '切换',
     success: async (res) => {
       if (!res.confirm || busy.value) return

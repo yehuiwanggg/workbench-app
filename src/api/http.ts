@@ -1,5 +1,5 @@
 import type { ApiErrorBody, SessionPayload } from '@/types/control-plane'
-import { clearAuth, getSession, saveAuth } from '@/services/token-store'
+import { clearAuth, getSession, saveAuth, sessionGeneration } from '@/services/token-store'
 
 /** 控制面请求的最长等待时间：工作台重连时服务端可能短暂无响应，不能让请求一直挂着。 */
 const REQUEST_TIMEOUT_MS = 12_000
@@ -94,7 +94,13 @@ function delay(ms: number): Promise<void> {
   })
 }
 
-let refreshPromise: Promise<boolean> | null = null
+let onExpired: (() => void) | undefined
+
+export function onSessionExpired(callback: () => void): void {
+  onExpired = callback
+}
+
+let refreshing: { token: string; task: Promise<boolean> } | null = null
 
 function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
@@ -144,11 +150,13 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
 
 /** 幂等请求失败时自动重试一次；重试仍失败则抛出首次错误，保持对外文案稳定。 */
 async function requestWithRetry<T>(options: RequestOptions, token: string): Promise<T> {
+  const owner = sessionGeneration()
   try {
     return await rawRequest<T>(options, token)
   } catch (error) {
     if (!shouldRetryRequest(error, options)) throw error
     await delay(retryDelayMs())
+    if (owner !== sessionGeneration()) throw error
     try {
       // 等待期间可能刚好完成了令牌刷新，重试前重新读取一次，避免继续用旧令牌。
       const retryToken = options.auth === false ? '' : getSession().accessToken
@@ -167,19 +175,24 @@ async function refreshAccessToken(): Promise<boolean> {
       { path: '/cp/v1/auth/refresh', method: 'POST', body: { refreshToken } },
       '',
     )
+    if (refreshToken !== getSession().refreshToken) return false
     saveAuth({
       account: payload.user,
       accessToken: payload.accessToken,
       refreshToken: payload.refreshToken,
     })
     return true
-  } catch {
+  } catch (error) {
+    if (refreshToken !== getSession().refreshToken) return false
+    if (!(error instanceof ApiError) || ![401, 403].includes(error.statusCode)) throw error
     clearAuth()
+    onExpired?.()
     return false
   }
 }
 
 export async function request<T>(options: RequestOptions): Promise<T> {
+  const owner = sessionGeneration()
   const auth = options.auth !== false
   const token = auth ? getSession().accessToken : ''
   try {
@@ -191,11 +204,18 @@ export async function request<T>(options: RequestOptions): Promise<T> {
       error instanceof ApiError &&
       error.statusCode === 401
     ) {
-      refreshPromise ??= refreshAccessToken().finally(() => {
-        refreshPromise = null
-      })
-      const refreshed = await refreshPromise
-      if (refreshed) {
+      if (owner !== sessionGeneration()) throw error
+      const current = getSession()
+      if (current.accessToken === token) {
+        if (refreshing?.token !== current.refreshToken) {
+          const task = refreshAccessToken().finally(() => {
+            if (refreshing?.task === task) refreshing = null
+          })
+          refreshing = { token: current.refreshToken, task }
+        }
+        if (!(await refreshing.task)) throw error
+      }
+      if (owner === sessionGeneration()) {
         return requestWithRetry<T>(options, getSession().accessToken)
       }
     }

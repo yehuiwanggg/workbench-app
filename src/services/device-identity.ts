@@ -1,3 +1,4 @@
+import { accountStorageKey } from '@/services/token-store'
 import { p256 } from '@noble/curves/p256'
 import { numberToBytesBE } from '@noble/curves/utils'
 import type { DevicePublicKey } from '@/types/control-plane'
@@ -28,7 +29,7 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 export function loadOrCreateDeviceIdentity(): DeviceIdentity {
-  const cached = uni.getStorageSync(IDENTITY_KEY) as DeviceIdentity | ''
+  const cached = uni.getStorageSync(accountStorageKey(IDENTITY_KEY)) as DeviceIdentity | ''
   if (cached && cached.publicKey && cached.privateKey) return cached
 
   // 不能用 p256.utils.randomPrivateKey()：uni-app App 运行时没有 Web Crypto 会直接抛错。
@@ -45,7 +46,7 @@ export function loadOrCreateDeviceIdentity(): DeviceIdentity {
       y: toBase64Url(uncompressed.slice(33, 65)),
     },
   }
-  uni.setStorageSync(IDENTITY_KEY, identity)
+  uni.setStorageSync(accountStorageKey(IDENTITY_KEY), identity)
   return identity
 }
 

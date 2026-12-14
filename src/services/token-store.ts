@@ -52,6 +52,20 @@ let session: StoredSession = storedSession
       refreshToken: '',
     }
 
+// 登录/退出时递增。进行中的请求不能把旧账号的结果写进新账号。
+let generation = 0
+
+export function sessionGeneration(): number {
+  return generation
+}
+
+export function accountStorageKey(key: string): string {
+  const owner = session.account?.id
+  return owner
+    ? `${key}:${encodeURIComponent(session.serverUrl)}:${encodeURIComponent(owner)}`
+    : `${key}:signed-out`
+}
+
 export function getSession(): StoredSession {
   return session
 }
@@ -62,7 +76,10 @@ export function getServerUrl(): string {
 
 export function saveServerUrl(serverUrl: string): void {
   const normalized = normalizeServerUrl(serverUrl)
-  session.serverUrl = normalized
+  if (normalized !== session.serverUrl) {
+    clearAuth()
+    session.serverUrl = normalized
+  }
   uni.setStorageSync(SERVER_KEY, normalized)
 }
 
@@ -72,11 +89,13 @@ export function saveAuth(payload: {
   accessToken: string
   refreshToken: string
 }): void {
+  if (payload.account.id !== session.account?.id) generation++
   session = { ...session, ...payload }
   uni.setStorageSync(SESSION_KEY, session)
 }
 
 export function clearAuth(): void {
+  generation++
   session = { ...session, account: null, accessToken: '', refreshToken: '' }
   uni.removeStorageSync(SESSION_KEY)
 }

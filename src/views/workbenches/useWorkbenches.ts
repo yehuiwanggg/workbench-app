@@ -13,7 +13,7 @@ import {
   setCurrentBinding,
   upsertBinding,
 } from '@/services/bindings'
-import { getServerUrl } from '@/services/token-store'
+import { getServerUrl, sessionGeneration } from '@/services/token-store'
 import { resetConnectionCache } from '@/services/connection-status'
 import {
   describeConnectionError,
@@ -113,6 +113,7 @@ export function useWorkbenches() {
 
   /** 配对成功返回 true，由页面负责跳到会话列表；失败把原因留在表单里。 */
   async function submitAdd(): Promise<boolean> {
+    const owner = sessionGeneration()
     if (!canAdd.value) return false
     addBusy.value = true
     addError.value = ''
@@ -139,6 +140,7 @@ export function useWorkbenches() {
         pairingGrant: paired.pairingGrant,
         deviceName,
       })
+      if (owner !== sessionGeneration()) return false
       upsertBinding({
         id: paired.workbench.id,
         name: paired.workbench.name,
@@ -167,11 +169,13 @@ export function useWorkbenches() {
    * 如果删的是当前工作台，自动切到剩下的第一台，避免页面停在不可用的绑定上。
    */
   async function removeWorkbench(workbenchId: string): Promise<boolean> {
+    const owner = sessionGeneration()
     if (removingId.value !== '') return false
     removingId.value = workbenchId
     removeError.value = ''
     try {
       await deleteWorkbench(workbenchId)
+      if (owner !== sessionGeneration()) return false
       const bindings = listBindings()
       if (bindings.some((item) => item.id === workbenchId)) {
         removeBinding(workbenchId)
@@ -197,6 +201,7 @@ export function useWorkbenches() {
    * 一台手机可以依次绑定多台电脑；绑定成功就切到该工作台。
    */
   async function bindExisting(workbench: WorkbenchSummary): Promise<boolean> {
+    const owner = sessionGeneration()
     if (bindingId.value !== '') return false
     bindingId.value = workbench.id
     bindError.value = ''
@@ -221,6 +226,7 @@ export function useWorkbenches() {
         pairingGrant: paired.pairingGrant,
         deviceName,
       })
+      if (owner !== sessionGeneration()) return false
       upsertBinding({
         id: paired.workbench.id,
         name: paired.workbench.name,
@@ -274,6 +280,7 @@ export function useWorkbenches() {
   async function load(): Promise<void> {
     if (inFlight) return
     inFlight = true
+    const owner = sessionGeneration()
     const token = ++loadToken
     error.value = ''
     if (!loadedOnce.value) loading.value = true
@@ -285,6 +292,7 @@ export function useWorkbenches() {
       } catch {
         // 控制面不可达时只影响恢复入口，本地已有绑定照常展示。
       }
+      if (owner !== sessionGeneration()) return
       await upgradeRelayBindings(serverList)
       const list = await listBoundWorkbenches()
       if (token !== loadToken) return

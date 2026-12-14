@@ -1,3 +1,4 @@
+import { accountStorageKey } from '@/services/token-store'
 /**
  * 工作台备注名。
  *
@@ -14,7 +15,7 @@ type AliasMap = Record<string, string>
 
 function readAll(): AliasMap {
   try {
-    const raw = uni.getStorageSync(STORAGE_KEY)
+    const raw = uni.getStorageSync(accountStorageKey(STORAGE_KEY))
     return raw && typeof raw === 'object' ? (raw as AliasMap) : {}
   } catch {
     return {}
@@ -53,7 +54,7 @@ export function setWorkbenchAlias(keys: string[], alias: string): void {
     }
   }
   try {
-    uni.setStorageSync(STORAGE_KEY, map)
+    uni.setStorageSync(accountStorageKey(STORAGE_KEY), map)
   } catch {
     // 存储写失败时保持原样，不阻断页面交互。
   }

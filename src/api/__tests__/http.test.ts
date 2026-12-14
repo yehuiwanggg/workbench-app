@@ -123,3 +123,44 @@ describe('控制面请求', () => {
     expect(storage.has('workbench.session.v1')).toBe(false)
   })
 })
+
+it('刷新遇到 503 保留登录，下一次请求可以恢复', async () => {
+  responder = (call, index) => call.success(json(index === 0 ? 401 : 503, {}))
+  const { request } = await import('../http')
+  await expect(request({ path: '/cp/v1/me' })).rejects.toMatchObject({ statusCode: 503 })
+  expect(storage.get('workbench.session.v1')).toMatchObject({ refreshToken: 'refresh-old' })
+})
+
+it('旧账号的刷新响应不能覆盖新账号', async () => {
+  const store = await import('@/services/token-store')
+  const { request } = await import('../http')
+  responder = (call, index) => {
+    if (!index) return call.success(json(401, {}))
+    store.clearAuth()
+    store.saveAuth({ account: { ...account, id: 'other' }, accessToken: 'b', refreshToken: 'next' })
+    call.success(json(200, { user: account, accessToken: 'stale', refreshToken: 'old' }))
+  }
+  await expect(request({ path: '/cp/v1/me' })).rejects.toMatchObject({ statusCode: 401 })
+  expect(store.getSession().accessToken).toBe('b')
+  expect(calls).toHaveLength(2)
+})
+
+it('绑定只在同一服务器同一账号下恢复，旧版无归属绑定不可见', async () => {
+  const store = await import('@/services/token-store')
+  const { upsertBinding, currentBinding } = await import('@/services/bindings')
+  const binding = { id: 'wb', name: 'PC', gatewayUrl: 'http://localhost', deviceId: 'phone', deviceToken: 'a', pairedAt: '' }
+  storage.set('workbench.bindings.v2', [binding])
+  expect(currentBinding()).toBeNull()
+  upsertBinding(binding)
+  store.clearAuth()
+  expect(currentBinding()).toBeNull()
+  const signIn = (id: string) => store.saveAuth({ account: { ...account, id }, accessToken: 'x', refreshToken: 'y' })
+  signIn('other')
+  expect(currentBinding()).toBeNull()
+  store.clearAuth()
+  signIn(account.id)
+  expect(currentBinding()).toEqual(binding)
+  store.saveServerUrl('https://other.example')
+  signIn(account.id)
+  expect(currentBinding()).toBeNull()
+})

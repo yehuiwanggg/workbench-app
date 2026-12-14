@@ -26,7 +26,7 @@ beforeEach(() => {
 })
 
 function storageKey(sessionId: string): string {
-  return `workbench.composer.draft.v1:${sessionId}`
+  return `workbench.composer.draft.v1::signed-out:${sessionId}`
 }
 
 function freshDraft(overrides: Partial<ComposerDraft> = {}): ComposerDraft {

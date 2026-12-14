@@ -5,7 +5,7 @@
  * App 立刻用它去网关换取长期设备令牌。之后会话、项目、模型等所有请求都只带
  * 这台工作台的地址和设备令牌，不再依赖控制面是否在线，也不需要用户手填令牌。
  */
-import { getServerUrl } from './token-store'
+import { accountStorageKey, getServerUrl, isSignedIn } from './token-store'
 
 const BINDINGS_KEY = 'workbench.bindings.v2'
 const CURRENT_KEY = 'workbench.current-binding.v2'
@@ -32,7 +32,7 @@ export interface DeviceSessionGrant {
 
 function read<T>(key: string): T | null {
   try {
-    const value = uni.getStorageSync(key)
+    const value = uni.getStorageSync(accountStorageKey(key))
     return value ? (value as T) : null
   } catch {
     return null
@@ -40,6 +40,8 @@ function read<T>(key: string): T | null {
 }
 
 function write(key: string, value: unknown): void {
+  if (!isSignedIn()) return
+  key = accountStorageKey(key)
   try {
     if (value === null || value === undefined) uni.removeStorageSync(key)
     else uni.setStorageSync(key, value)
@@ -56,6 +58,7 @@ export function normalizeGatewayUrl(raw: string): string {
 }
 
 export function listBindings(): WorkbenchBinding[] {
+  if (!isSignedIn()) return []
   const list = read<WorkbenchBinding[]>(BINDINGS_KEY)
   if (!Array.isArray(list)) return []
   return list.filter(

@@ -1,3 +1,4 @@
+import { accountStorageKey } from '@/services/token-store'
 /**
  * 会话输入框草稿缓存。
  *
@@ -34,7 +35,7 @@ export type ComposerDraft = {
 }
 
 function draftKey(sessionId: string): string {
-  return `${STORAGE_PREFIX}${sessionId}`
+  return `${accountStorageKey(STORAGE_PREFIX)}:${sessionId}`
 }
 
 /** 会话 id 为空时既没有可靠的键，也不该污染 storage，一律当成「没有草稿」。 */

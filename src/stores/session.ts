@@ -36,7 +36,7 @@ export function hydrateSession(): void {
 export function setServerUrl(serverUrl: string): void {
   const normalized = serverUrl.trim().replace(/\/+$/, '')
   saveServerUrl(normalized)
-  state.serverUrl = normalized
+  hydrateSession()
 }
 
 export async function signIn(username: string, password: string, deviceLabel: string): Promise<void> {
@@ -73,11 +73,10 @@ export async function signUp(input: {
 
 export async function signOut(): Promise<void> {
   const { refreshToken } = getSession()
-  try {
-    if (refreshToken) await authApi.logout(refreshToken)
-  } finally {
-    clearAuth()
-    state.account = null
-    state.signedIn = false
+  clearAuth()
+  hydrateSession()
+  if (refreshToken) {
+    // 本地立即退出，网络不可用也不阻塞页面切换。
+    void authApi.logout(refreshToken).catch(() => {})
   }
 }
