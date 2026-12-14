@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, onUnmounted, ref, watch } from 'vue'
+import { nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
@@ -91,6 +91,41 @@ function clearSettle(): void {
   settleTimers = []
 }
 
+// 进入会话后的贴底窗口：刚进页面时 markdown/图片/长回复还在陆续渲染，只做一次或两次
+// 贴底会停在“最后一轮回复的开头”。窗口内只要内容变长就重新贴底；用户一碰屏幕立刻让位。
+const ENTER_PIN_WINDOW_MS = 2_500
+let enterPinDeadline = 0
+let enterPinTimers: ReturnType<typeof setTimeout>[] = []
+
+function enterPin(): void {
+  if (Date.now() > enterPinDeadline || userTouching) return
+  // 进入时的姿态就是看最新消息，这里直接复位跟随状态，不受中途的滚动事件影响。
+  stickToBottom.value = true
+  showJump.value = false
+  void scrollToAnchor(false)
+}
+
+function stopEnterPin(): void {
+  enterPinDeadline = 0
+  for (const timer of enterPinTimers) clearTimeout(timer)
+  enterPinTimers = []
+}
+
+onMounted(() => {
+  enterPinDeadline = Date.now() + ENTER_PIN_WINDOW_MS
+  for (const delay of [0, 100, 260, 600, 1_200, 2_000]) {
+    enterPinTimers.push(setTimeout(enterPin, delay))
+  }
+})
+
+// 窗口内消息列表变长（补了历史、快照带了更多轮）也重新贴底。
+watch(
+  () => props.messages.length,
+  () => {
+    enterPin()
+  },
+)
+
 /** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
 function onMediaSettled(): void {
   if (stickToBottom.value) scheduleFollow()
@@ -153,6 +188,8 @@ function onScroll(event: Event): void {
 }
 
 function onTouchStart(): void {
+  // 用户已经上手，进入时段的自动贴底立刻停止，不能再把人拽回去。
+  stopEnterPin()
   userTouching = true
   lastTouchAt = Date.now()
   scrollUpDistance = 0
@@ -244,6 +281,7 @@ async function applyHistoryInsert(previous: HistoryAnchor | null): Promise<void>
 
 onUnmounted(() => {
   clearSettle()
+  stopEnterPin()
   if (liveScrollTimer !== null) clearTimeout(liveScrollTimer)
 })
 
