@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { nextTick, ref, watch } from 'vue'
+import { nextTick, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import ChatMarkdown from '@/components/chat/ChatMarkdown.vue'
 import ChatRunPanel from '@/components/chat/ChatRunPanel.vue'
@@ -49,6 +49,11 @@ let scrollUpDistance = 0
 let userTouching = false
 let lastTouchAt = 0
 let liveScrollTimer: ReturnType<typeof setTimeout> | null = null
+// 程序化贴底（scroll-into-view）在人少的内容上也会先产生一次大负向滚动事件；
+// App-Plus 上这次事件经常被误判成“用户上滑”，贴底随后被关掉、页面停在半空。
+// 贴底后的一小段窗口内只记录位置，不做跟随释放。
+let programmaticUntil = 0
+let settleTimers: ReturnType<typeof setTimeout>[] = []
 
 watch(
   () => props.ready,
@@ -64,6 +69,30 @@ async function scrollToBottom(animate = false): Promise<void> {
   showJump.value = false
   scrollUpDistance = 0
   await scrollToAnchor(animate)
+  scheduleSettle()
+}
+
+/**
+ * 首次进入时列表高度还在变（图片、markdown、字体异步排版），一次贴底可能只贴到
+ * 当时的底部。这里在布局稳定前再补两次；用户一上手就停（stickToBottom/触摸判定）。
+ */
+function scheduleSettle(): void {
+  clearSettle()
+  const repin = (): void => {
+    if (!stickToBottom.value || userTouching) return
+    void scrollToAnchor(false)
+  }
+  settleTimers = [setTimeout(repin, 120), setTimeout(repin, 420)]
+}
+
+function clearSettle(): void {
+  for (const timer of settleTimers) clearTimeout(timer)
+  settleTimers = []
+}
+
+/** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
+function onMediaSettled(): void {
+  if (stickToBottom.value) scheduleFollow()
 }
 
 /** 流式输出、轮询和工具事件触发的自动贴底；执行时重新确认贴底意愿。 */
@@ -84,6 +113,8 @@ function scheduleFollow(): void {
 
 async function scrollToAnchor(animate: boolean): Promise<void> {
   scrollAnimated.value = animate
+  // 接下来的滚动事件是程序化贴底产生的，不能当成用户上滑。
+  programmaticUntil = Date.now() + 500
   await nextTick()
   // scroll-into-view 只有值真正变化才会滚动；先清空再设目标，重复贴底才生效。
   anchor.value = ''
@@ -104,6 +135,8 @@ function onScroll(event: Event): void {
   // 用户继续上拉不会再触发事件，这里用滚动位置兜底，避免必须点一下提示才能加载。
   if (fingerScrolling && top <= 8 && historyReady.value && props.hasMoreHistory) emit('load-history')
   if (!fingerScrolling) {
+    // 程序化贴底/补历史后的滚动事件不参与跟随释放判断。
+    if (Date.now() < programmaticUntil) return
     // 兜底：个别基座收不到触摸事件时，退化回大阈值判断，至少不会完全卡死跟随。
     if (delta <= -FOLLOW_RELEASE_FALLBACK_DELTA) {
       stickToBottom.value = false
@@ -197,6 +230,8 @@ async function applyHistoryInsert(previous: HistoryAnchor | null): Promise<void>
   if (Math.abs(delta) <= 1) return
   const target = Math.max(0, lastScrollTop + delta)
   scrollAnimated.value = false
+  // 补偿也是一次程序化滚动，期间不参与跟随释放判断。
+  programmaticUntil = Date.now() + 500
   // scroll-top 只在绑定值变化时生效：上一页补偿后绑定值可能残留成和这次
   // 目标相同的数字，直接赋值会被当成「没变化」而忽略，视图停在顶部，
   // 下一次上拉就再也触发不了 scrolltoupper。先把绑定值对齐当前真实位置。
@@ -207,6 +242,11 @@ async function applyHistoryInsert(previous: HistoryAnchor | null): Promise<void>
   scrollTopValue.value = target
   lastScrollTop = target
 }
+
+onUnmounted(() => {
+  clearSettle()
+  if (liveScrollTimer !== null) clearTimeout(liveScrollTimer)
+})
 
 defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistoryAnchor, applyHistoryInsert })
 </script>
@@ -249,6 +289,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
               class="cw-msg-image"
               :src="imageData[ref.attachmentId] || ''"
               mode="widthFix"
+              @load="onMediaSettled"
               @tap="emit('preview-image', ref)"
             />
           </view>
@@ -269,6 +310,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
               class="cw-msg-image"
               :src="imageData[ref.attachmentId] || ''"
               mode="widthFix"
+              @load="onMediaSettled"
               @tap="emit('preview-image', ref)"
             />
           </view>
