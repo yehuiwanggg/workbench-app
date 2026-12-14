@@ -1063,6 +1063,27 @@ async function loadHistory(): Promise<void> {
   }
 }
 
+/** 把本地选中的图片登记成可渲染的缩略图：App 用本地文件路径，H5 用 object URL。 */
+function registerLocalImages(files: PickedAttachment[]): GatewayImageRef[] {
+  const refs: GatewayImageRef[] = []
+  files.forEach((file, index) => {
+    const key = `local-img-${Date.now()}-${index}`
+    let src = ''
+    try {
+      src =
+        file.file && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
+          ? URL.createObjectURL(file.file)
+          : file.path
+    } catch {
+      src = file.path
+    }
+    if (src === '') return
+    imageCache.value = putBounded(imageCache.value, key, src, IMAGE_CACHE_LIMIT)
+    refs.push({ attachmentId: key, mediaType: file.mediaType ?? 'image/jpeg', name: file.name })
+  })
+  return refs
+}
+
 async function send(text: string, attachments: PickedAttachment[] = []): Promise<void> {
   if (sending.value) return
   // 离线时先把话拦住，不然要等十几秒超时才知道发不出去。
@@ -1081,7 +1102,11 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       throw new Error('工作台连接已切换，已停止发送附件')
     }
   }
-  const displayText = [text, ...files.map((file) => `[文件] ${file.name}`)]
+  // 图片不走文件名文本：本地先按缩略图占位（发送期间盖加载层），
+  // 文档仍保留文件名，服务端回显后 displayUserText 会去掉图片名。
+  const images = files.filter((file) => file.kind === 'image')
+  const documents = files.filter((file) => file.kind !== 'image')
+  const displayText = [text, ...documents.map((file) => `[文件] ${file.name}`)]
     .filter((line) => line !== '')
     .join('\n')
   // 排队消息不会立刻进时间线（要等轮到它执行才有 user 事件），
@@ -1089,7 +1114,12 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
   // 运行中只刷排队区，让排队列表给出受理反馈。
   const optimistic: ChatItem | null = queueing
     ? null
-    : { key: `local-${Date.now()}`, role: 'user', text: displayText }
+    : {
+        key: `local-${Date.now()}`,
+        role: 'user',
+        text: displayText,
+        ...(images.length > 0 ? { imageRefs: registerLocalImages(images), pending: true } : {}),
+      }
   if (optimistic !== null) messages.value = [...messages.value, optimistic]
   try {
     await pinToBottom(true)
@@ -1143,6 +1173,13 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     checkDestination()
     await promptGatewaySession(sessionId.value, text, receipts)
+    // 附件已经上传、消息也被受理：本地占位不再需要加载层，
+    // 等服务端回显替换成带真实 attachmentId 的正式消息。
+    if (optimistic !== null) {
+      messages.value = messages.value.map((item) =>
+        item.key === optimistic.key ? { ...item, pending: false } : item,
+      )
+    }
     files.forEach(releaseAttachment)
     running.value = true
     // 运行中再发会进队列：受理后立刻提示并连拉两次 queue（第二次兜住 DSH 入队稍晚的情况），

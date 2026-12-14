@@ -338,15 +338,18 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
         <view v-if="item.role === 'user'" :id="messageElementId(item.key)" class="cw-user-row">
           <!-- 附件排在文字上面：先看到图/文件，再看到自己说了什么。 -->
           <view v-if="item.imageRefs && item.imageRefs.length" class="cw-user-images">
-            <image
-              v-for="ref in item.imageRefs"
-              :key="ref.attachmentId"
-              class="cw-user-thumb"
-              :src="imageData[ref.attachmentId] || ''"
-              mode="aspectFill"
-              @load="onMediaSettled"
-              @tap="emit('preview-image', ref)"
-            />
+            <view v-for="ref in item.imageRefs" :key="ref.attachmentId" class="cw-user-thumb-wrap">
+              <image
+                class="cw-user-thumb"
+                :src="imageData[ref.attachmentId] || ''"
+                mode="aspectFill"
+                @load="onMediaSettled"
+                @tap="emit('preview-image', ref)"
+              />
+              <view v-if="item.pending" class="cw-thumb-loading" aria-label="图片发送中">
+                <view class="cw-thumb-spinner" />
+              </view>
+            </view>
           </view>
           <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
