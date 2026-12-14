@@ -67,7 +67,7 @@ const menuStyle = computed(() => ({
   min-width: 280rpx;
   display: flex;
   flex-direction: column;
-  padding: 8rpx 0;
+  padding: 4rpx 0;
   border-radius: 20rpx;
   border: 1rpx solid #e3e9f4;
   background: #ffffff;
@@ -88,7 +88,8 @@ const menuStyle = computed(() => ({
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 22rpx 32rpx;
+  /* 行间留白收紧：项目多时一屏能多放几行，菜单也不用拉太高。 */
+  padding: 10rpx 28rpx;
 }
 
 .cw-more-item + .cw-more-item {
@@ -101,6 +102,7 @@ const menuStyle = computed(() => ({
 
 .cw-more-item text {
   font-size: 28rpx;
+  line-height: 1.35;
   color: #1f2a44;
   white-space: nowrap;
 }

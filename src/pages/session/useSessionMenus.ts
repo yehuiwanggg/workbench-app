@@ -24,6 +24,26 @@ interface SessionMenusOptions {
  * 会话页的「…」菜单、顶部项目切换和子智能体气泡。
  * 只处理弹层状态与对应动作，不碰时间线和实时流。
  */
+/**
+ * 气泡菜单的最大高度：项目多的会话在小窗里会把菜单撑到屏幕底边。
+ * 取「可视剩余高度」和「窗口高度的 55%」中较小者，列表在菜单内部滚动；
+ * 再给一个保底高度，避免极扁窗口里菜单只剩一条缝。
+ */
+function menuMaxHeight(top: number, windowHeight: number): number {
+  const available = Math.max(0, windowHeight - top - 22)
+  const preferred = Math.round(windowHeight * 0.55)
+  return Math.max(120, Math.min(available, preferred))
+}
+
+function currentMenuHeight(top: number): number {
+  try {
+    const info = typeof uni.getWindowInfo === 'function' ? uni.getWindowInfo() : uni.getSystemInfoSync()
+    return menuMaxHeight(top, Number(info.windowHeight) || 600)
+  } catch {
+    return menuMaxHeight(top, 600)
+  }
+}
+
 export function useSessionMenus(options: SessionMenusOptions) {
   const { sessionId, readOnly, draftMode, title, currentCwd, toast } = options
 
@@ -168,14 +188,14 @@ export function useSessionMenus(options: SessionMenusOptions) {
           projectMenuTop.value = top
           projectMenuRight.value =
             rect && typeof rect.right === 'number' && rect.right > 0 ? Math.max(8, width - rect.right) : 12
-          projectMenuMaxHeight.value = Math.max(180, height - top - 22)
+          projectMenuMaxHeight.value = menuMaxHeight(top, height)
           showProjectMenu.value = true
         })
         .exec()
     } catch {
       projectMenuTop.value = 88
       projectMenuRight.value = 12
-      projectMenuMaxHeight.value = 0
+      projectMenuMaxHeight.value = currentMenuHeight(88)
       showProjectMenu.value = true
     }
   }
@@ -206,14 +226,14 @@ export function useSessionMenus(options: SessionMenusOptions) {
           moreMenuTop.value = top
           moreMenuRight.value =
             rect && typeof rect.right === 'number' && rect.right > 0 ? Math.max(8, width - rect.right) : 12
-          moreMenuMaxHeight.value = Math.max(180, height - top - 22)
+          moreMenuMaxHeight.value = menuMaxHeight(top, height)
           showMoreMenu.value = true
         })
         .exec()
     } catch {
       moreMenuTop.value = 96
       moreMenuRight.value = 12
-      moreMenuMaxHeight.value = 0
+      moreMenuMaxHeight.value = currentMenuHeight(96)
       showMoreMenu.value = true
     }
   }
