@@ -10,14 +10,19 @@ import type { GatewayImageRef } from '@/api/gateway'
 
 export interface ChatTimelineItem {
   key: string
-  role: 'user' | 'assistant' | 'note' | 'tool'
+  role: 'user' | 'assistant' | 'note' | 'tool' | 'error'
   text: string
   seq?: number
   /** 事件时间（epoch ms）；聊天记录的时间分隔用它。 */
   time?: number
+  /** 本轮失败/中止的错误码（QUOTA、AUTH、INTERRUPTED 等）。 */
+  code?: string
   /** 本地乐观消息还在上传附件：图片上盖一层加载提示，等服务端回显后消失。 */
   pending?: boolean
   reasoning?: string
+  /** note 步骤在运行面板里的标签和状态；审批默认「审批」，模型重试为「重试 n/max」。 */
+  noteLabel?: string
+  noteStatus?: RunStepStatus
   /** 工具行的展示名，例如「读取文件」「运行命令」。 */
   toolLabel?: string
   /** 工具行的单行参数摘要，例如命令或文件路径。 */
@@ -147,9 +152,9 @@ export function stepsFromItems(items: ChatTimelineItem[]): RunStepView[] {
       steps.push({
         key: item.key,
         kind: 'note',
-        label: '审批',
+        label: item.noteLabel ?? '审批',
         summary: summaryLine(item.text, 64),
-        status: 'ok',
+        status: item.noteStatus ?? 'ok',
       })
     }
   }

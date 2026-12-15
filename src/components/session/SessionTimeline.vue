@@ -130,10 +130,17 @@ watch(
   },
 )
 
-/** 这一条是不是本轮的最后一条内容（下一条是用户消息或列表结束）。 */
+/** 这一条是不是本轮的最后一条内容（下一条是用户消息、错误提示或列表结束）。 */
 function isTurnEnd(index: number): boolean {
   const next = props.messages[index + 1]
-  return next === undefined || next.role === 'user'
+  return next === undefined || next.role === 'user' || next.role === 'error'
+}
+
+/** 进程中断/退出登录导致的停止沿用桌面端「任务已停止」标题，其余是「本轮运行失败」。 */
+function errorTitleOf(item: ChatTimelineItem): string {
+  return item.code === 'ACCOUNT_SIGNED_OUT' || item.code === 'INTERRUPTED'
+    ? '任务已停止'
+    : '本轮运行失败'
 }
 
 /** 图片按宽度自适应，加载完才占满高度；贴底状态要跟着重新贴一次。 */
@@ -390,6 +397,24 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
           <ChatChangesCard v-if="isTurnEnd(index)" :changes="changesAt(index)" />
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
+        <view
+          v-else-if="item.role === 'error'"
+          :id="messageElementId(item.key)"
+          class="cw-turn-error"
+          role="status"
+        >
+          <view class="cw-turn-error-icon">
+            <AppIcon name="alert" :size="16" :stroke-width="2" tone="red" />
+          </view>
+          <view class="cw-turn-error-copy">
+            <view class="cw-turn-error-head">
+              <text class="cw-turn-error-title">{{ errorTitleOf(item) }}</text>
+              <text v-if="item.code" class="cw-turn-error-code">{{ item.code }}</text>
+            </view>
+            <text class="cw-turn-error-message">{{ item.text }}</text>
+            <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
+          </view>
+        </view>
       </template>
 
       <ChatRunPanel :run="runPanelAt(messages.length)" :image-src="imageData" />
@@ -432,6 +457,63 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
   min-height: 0;
   padding: 20rpx 24rpx 8rpx;
   box-sizing: border-box;
+}
+
+/* 本轮失败/中止提示：时间线里的持久行，和桌面端 turn-error 对齐。 */
+.cw-turn-error {
+  display: flex;
+  align-items: flex-start;
+  gap: 12rpx;
+  margin: 0 0 32rpx;
+  padding: 16rpx 20rpx;
+  border-radius: 16rpx;
+  background: var(--red-soft);
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.6;
+}
+
+.cw-turn-error-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  height: 36rpx;
+}
+
+.cw-turn-error-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+}
+
+.cw-turn-error-head {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.cw-turn-error-title {
+  color: var(--red);
+  font-weight: 650;
+}
+
+.cw-turn-error-code {
+  padding: 0 8rpx;
+  border-radius: 6rpx;
+  background: rgba(220, 38, 38, 0.08);
+  color: var(--red);
+  font-family: var(--mono);
+  font-size: var(--text-xs);
+  line-height: 1.5;
+}
+
+.cw-turn-error-message {
+  color: var(--ink-2);
+  overflow-wrap: anywhere;
+  white-space: pre-wrap;
 }
 
 .cw-empty {

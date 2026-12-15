@@ -4,6 +4,7 @@ import { onHide, onLoad, onShow } from '@dcloudio/uni-app'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
+import GlobalAttentionLayer from '@/components/GlobalAttentionLayer.vue'
 import SessionsView from '@/views/sessions/SessionsView.vue'
 import ProjectsView from '@/views/projects/ProjectsView.vue'
 import WorkbenchesView from '@/views/workbenches/WorkbenchesView.vue'
@@ -140,6 +141,7 @@ function openDevice(): void {
     </view>
     <AppTabbar :active="activeTab" @change="switchTab" />
     <AppUpdateProgress />
+    <GlobalAttentionLayer />
   </view>
 </template>
 

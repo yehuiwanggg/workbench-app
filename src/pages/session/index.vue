@@ -4,17 +4,15 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
-import ChatApproval from '@/components/ChatApproval.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
-import ChatQuestion from '@/components/ChatQuestion.vue'
+import GlobalAttentionLayer from '@/components/GlobalAttentionLayer.vue'
 import SessionTodoCard from '@/components/SessionTodoCard.vue'
 import SessionQueueList from '@/components/SessionQueueList.vue'
 import SessionMoreMenu from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
 import SessionTimeline from '@/components/session/SessionTimeline.vue'
-import { useSessionAttention } from './useSessionAttention'
 import { useSessionFollow } from './useSessionFollow'
 import { useSessionQueue } from './useSessionQueue'
 import { useSessionMenus } from './useSessionMenus'
@@ -38,7 +36,6 @@ import {
   readGatewayTimeline,
   stopGatewaySession,
   selectGatewaySessionModel,
-  setGatewayMode,
   setGatewaySessionPermission,
   uploadGatewayAttachment,
   type GatewayModelOption,
@@ -63,6 +60,7 @@ import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounde
 import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
+import { setAttentionFocus } from '@/stores/attentions'
 import { useSessionExecution } from './useSessionExecution'
 import { projectName } from '@/utils/project-name'
 import {
@@ -184,31 +182,6 @@ const {
     const anchor = messages.value.slice(index + 1).find((item) => item.role === 'assistant' && item.seq !== undefined)
     return anchor?.seq
   },
-})
-// 提问/审批接管：轮询桥的 attention 队列，离开页面时归还桌面端。
-const {
-  attention,
-  foreignAttention,
-  answering,
-  questionMaxHeight,
-  questionCardStyle,
-  measureQuestionCard,
-  refreshAttentions,
-  startAttentionPolling,
-  stopAttentionPolling,
-  openForeignAttention,
-  activateAttentionBridge,
-  submitQuestion,
-  submitApproval,
-} = useSessionAttention({
-  sessionId,
-  toast: (text) => toast(text),
-  refresh: (force) => refresh(force),
-  startPolling: () => startPolling(),
-  keepPolling: () => {
-    keepPollingUntil = Date.now() + 60_000
-  },
-  syncSessionMeta: () => syncSessionMeta(),
 })
 // 实时连接与兜底轮询：页面只提供消息处理函数，连接生命周期在 composable 里。
 const { startPolling, stopPolling, startFollowing, stopFollowing } = useSessionFollow({
@@ -342,8 +315,6 @@ function runPanelOf(index: number): RunPanelView | null {
 
 let loaded = false
 let polling = false
-// 提交答案后，服务端要等 Agent 真正开跑才把 running 置为 true；这段窗口内不能立刻停表。
-let keepPollingUntil = 0
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
 let summarySyncedAt = 0
 // 首个 SSE 事件到达之前和断线期间使用轮询。
@@ -353,7 +324,6 @@ let connectionProbeTimer: ReturnType<typeof setTimeout> | null = null
 // 首屏 onShow 与 onLoad 前后脚触发，没有 onHide 配对；只有真正离开过页面才刷新。
 let hasHidden = false
 let keyboardHandler: ((result: { height: number }) => void) | null = null
-let resizeHandler: (() => void) | null = null
 
 onLoad((query) => {
   const raw = query as Record<string, string | undefined> | undefined
@@ -381,17 +351,8 @@ onLoad((query) => {
     keyboardHandler = (result) => {
       // 软键盘弹起只是视口变矮：本来就在底部才重新贴底，正在翻历史时不能把人拽回去。
       if (result.height > 0) void autoScrollToBottom()
-      // 问题卡里的输入框也会顶起键盘，弹层高度要跟着重量一次。
-      if (attention.value) measureQuestionCard()
     }
     uni.onKeyboardHeightChange(keyboardHandler)
-  }
-  if (typeof uni.onWindowResize === 'function') {
-    // 自由窗口拖拽/分屏会实时改变可视高度；根容器交给 100vh 跟随，这里只重量弹层。
-    resizeHandler = () => {
-      measureQuestionCard()
-    }
-    uni.onWindowResize(resizeHandler)
   }
   void load()
 })
@@ -401,8 +362,8 @@ onShow(() => {
     uni.reLaunch({ url: '/pages/login/index' })
     return
   }
-  // 会话页在前台时由手机接管提问；离开页面立即还给桌面，避免问题被手机静默吞掉。
-  void activateAttentionBridge()
+  // 只看当前会话的待处理项；全局轮询和 bridge 模式归属由 App 前台生命周期统一管理。
+  setAttentionFocus(sessionId.value)
   if (draftMode.value) return
   if (!hasHidden) {
     if (loaded) startFollowing()
@@ -419,22 +380,19 @@ onShow(() => {
 
 onHide(() => {
   hasHidden = true
+  setAttentionFocus('')
   stopPolling()
-  stopAttentionPolling()
   stopFollowing()
   stopTodoPolling()
   stopConnectionProbe()
-  void setGatewayMode('passthrough').catch(() => {
-    // 模式切回失败不阻塞页面离开；下次进入会重新尝试接管。
-  })
 })
 
 onUnload(() => {
   hasHidden = true
+  setAttentionFocus('')
   // 离开会话后图片 data URI 没有复用价值，主动释放。
   imageCache.value = emptyBoundedCache()
   stopPolling()
-  stopAttentionPolling()
   stopFollowing()
   stopTodoPolling()
   stopConnectionProbe()
@@ -444,13 +402,6 @@ onUnload(() => {
     }
     keyboardHandler = null
   }
-  if (typeof uni.offWindowResize === 'function') {
-    if (resizeHandler !== null) uni.offWindowResize(resizeHandler)
-    resizeHandler = null
-  }
-  void setGatewayMode('passthrough').catch(() => {
-    // 应用被系统回收时请求可能发不出去，下次进入会重新设置。
-  })
 })
 
 /**
@@ -706,7 +657,7 @@ async function refresh(force = false): Promise<void> {
     // 正常流只在运行中低频校准状态，断线时恢复快速轮询。
     if (fallbackPolling) startPolling(running.value ? 1_000 : 2_000)
     else if (running.value) startPolling(5_000)
-    else if (Date.now() >= keepPollingUntil) stopPolling()
+    else stopPolling()
   } catch {
     // 轮询失败保持上一帧内容，不打断阅读。
   } finally {
@@ -1308,26 +1259,6 @@ async function stop(): Promise<void> {
       @preview-image="previewImage"
     />
 
-    <view v-if="attention && !loading && !error" class="cw-question-layer">
-      <view class="cw-question-mask" />
-      <view class="cw-question-slot">
-        <ChatQuestion
-          v-if="attention.kind === 'question'"
-          :style="questionCardStyle"
-          :questions="attention.questions"
-          :busy="answering"
-          @submit="submitQuestion"
-        />
-        <ChatApproval
-          v-else
-          :style="questionCardStyle"
-          :attention="attention"
-          :busy="answering"
-          @decide="submitApproval"
-        />
-      </view>
-    </view>
-
     <SessionTodoCard v-if="todos.length > 0 && !readOnly" :todos="todos" />
     <SessionQueueList
       v-if="queue.length > 0 && !readOnly"
@@ -1338,17 +1269,6 @@ async function stop(): Promise<void> {
       @remove="removeQueueItem"
       @steer="steerQueueItem"
     />
-
-    <view
-      v-if="foreignAttention && !readOnly"
-      class="cw-foreign-attention"
-      role="button"
-      @tap="openForeignAttention"
-    >
-      <AppIcon name="alert" :size="13" :stroke-width="2" tone="orange" />
-      <text>其他会话有 {{ foreignAttention.count }} 项待处理</text>
-      <AppIcon name="chevron-right" :size="12" :stroke-width="2" tone="faint" />
-    </view>
 
     <ChatComposer
       v-if="!readOnly"
@@ -1377,6 +1297,7 @@ async function stop(): Promise<void> {
     <view v-if="previewSrc" class="cw-image-mask" @tap="previewSrc = ''">
       <image class="cw-image-full" :src="previewSrc" mode="widthFix" />
     </view>
+    <GlobalAttentionLayer :current-session-id="sessionId" />
   </view>
 </template>
 
@@ -1387,36 +1308,6 @@ async function stop(): Promise<void> {
   // 进页面时抓一次的 windowHeight 更可靠；写 100% 会因为父级高度是 auto 而失效。
   height: 100vh;
   overflow: hidden;
-}
-
-/* 问答/授权弹层：从底部铺满内容区，卡片高度按实际可视高度限制，内部自己滚动。 */
-.cw-question-layer {
-  position: absolute;
-  inset: 0;
-  z-index: 30;
-  display: flex;
-  flex-direction: column;
-  justify-content: flex-end;
-  pointer-events: none;
-}
-
-.cw-question-mask {
-  position: absolute;
-  inset: 0;
-  background: rgba(15, 23, 42, 0.26);
-  pointer-events: auto;
-}
-
-.cw-question-slot {
-  position: relative;
-  z-index: 1;
-  width: 100%;
-  display: flex;
-  flex-direction: column;
-  min-height: 0;
-  box-sizing: border-box;
-  padding: 24rpx 24rpx calc(24rpx + env(safe-area-inset-bottom));
-  pointer-events: auto;
 }
 
 .cw-empty {

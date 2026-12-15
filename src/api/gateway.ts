@@ -70,9 +70,14 @@ export interface GatewayTimelineItem {
   seq?: number
   time?: number
   type: string
-  kind: 'user' | 'assistant' | 'approval' | 'status' | 'tool' | 'changes'
+  kind: 'user' | 'assistant' | 'approval' | 'status' | 'tool' | 'changes' | 'error' | 'retry'
   text: string
   status?: string
+  /** 本轮失败/中止的错误码（QUOTA、AUTH、INTERRUPTED 等），或重试事件的失败码。 */
+  code?: string
+  /** llm/retry 的次序与上限；非重试事件缺省。 */
+  retry?: number
+  maxRetries?: number
   images?: number
   imageRefs?: GatewayImageRef[]
   /** 工具结果正文（已截断），步骤卡展开用。 */
@@ -536,10 +541,16 @@ export function decideGatewayAttention(
   })
 }
 
-/** 会话页处于前台时由手机接管提问；没有该路由的旧网关会直接忽略。 */
-export async function setGatewayMode(mode: 'bridge' | 'passthrough'): Promise<void> {
+/**
+ * 手机前台接管提问/审批时切到 bridge，退后台时归还桌面；没有该路由的旧网关会直接忽略。
+ * 显式传 binding 用于切换工作台时把旧工作台切回 passthrough，避免旧桥一直占着审批。
+ */
+export async function setGatewayMode(
+  mode: 'bridge' | 'passthrough',
+  binding: WorkbenchBinding | null = currentBinding(),
+): Promise<void> {
   try {
-    await request({ path: '/mode', method: 'POST', body: { mode } })
+    await request({ path: '/mode', method: 'POST', body: { mode } }, binding)
   } catch (error) {
     if (error instanceof GatewayError && error.statusCode === 404) return
     throw error

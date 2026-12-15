@@ -63,6 +63,30 @@ export function executionStepOf(item: GatewayTimelineItem): Pick<ExecutionStep, 
 }
 
 /**
+ * 错误码到用户可读文案：与桌面端 DSH 的 failureMessage 口径一致，
+ * 手机端不直接展示 provider 返回的英文/原始报错，除非没有已知错误码。
+ */
+export function failureTextOf(message: string, code?: string): string {
+  switch (code) {
+    case 'ACCOUNT_SIGNED_OUT':
+      return '任务已因退出 DeepSeek 登录而停止。'
+    case 'INTERRUPTED':
+      return 'DSH 进程在本轮完成前退出（例如被强制结束、崩溃或关闭超时），重新启动后本轮已中止。未完成的工具调用结果未知。'
+    case 'ACCOUNT_SIGN_IN_REQUIRED':
+      return '请先登录 DeepSeek，并确认请求地址支持账号认证。'
+    case 'QUOTA':
+    case 'ACCOUNT_QUOTA':
+      return '当前请求的额度已用尽'
+    case 'AUTH':
+      return 'API 密钥无效'
+    default: {
+      const text = message.trim()
+      return text !== '' ? text : '模型请求失败，请稍后重试'
+    }
+  }
+}
+
+/**
  * 连续 assistant 事件是同一轮回复被切成的多段，拼回一个气泡才像桌面端的一整段回答；
  * 工具调用单独抽成细行，不混进正文里打断阅读。
  */
@@ -71,10 +95,40 @@ export function toChatItems(items: GatewayTimelineItem[]): ChatTimelineItem[] {
   items.forEach((item, index) => {
     const text = typeof item.text === 'string' ? item.text.trim() : ''
     const reasoning = typeof item.reasoning === 'string' ? item.reasoning.trim() : ''
-    if (text === '' && reasoning === '') return
+    const hasContentKind = item.kind === 'user' || item.kind === 'assistant'
+    if (hasContentKind && text === '' && reasoning === '') return
     // 工具事件会同时来自历史时间线和实时 follow，统一按 callId 归并，
     // 避免同一个工具调用在消息流里出现两次。
     const key = item.kind === 'tool' && item.callId ? `tool-${item.callId}` : `${item.seq ?? index}-${item.kind}`
+    if (item.kind === 'error') {
+      result.push({
+        key,
+        role: 'error',
+        text: failureTextOf(text, item.code),
+        seq: item.seq,
+        ...(item.code ? { code: item.code } : {}),
+        ...(typeof item.time === 'number' ? { time: item.time } : {}),
+      })
+      return
+    }
+    if (item.kind === 'retry') {
+      const retry = typeof item.retry === 'number' ? item.retry : undefined
+      const maxRetries = typeof item.maxRetries === 'number' ? item.maxRetries : undefined
+      result.push({
+        key,
+        role: 'note',
+        text: failureTextOf(text, item.code),
+        seq: item.seq,
+        noteLabel: retry === undefined
+          ? '重试'
+          : maxRetries === undefined
+            ? `重试 ${retry}`
+            : `重试 ${retry}/${maxRetries}`,
+        noteStatus: 'error',
+        ...(typeof item.time === 'number' ? { time: item.time } : {}),
+      })
+      return
+    }
     if (item.kind === 'user') {
       if (isInjectedContext(text)) return
       result.push({

@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import type { GatewayTimelineItem } from '@/api/gateway'
 import {
+  failureTextOf,
   isInjectedContext,
   limitToLastTurns,
   mergeAdjacentAssistants,
@@ -66,6 +67,51 @@ describe('timeline-items', () => {
     ])
     expect(merged.map((entry) => entry.key)).toEqual(['a', 'c'])
     expect(merged[0]?.text).toBe('a\n\nb')
+  })
+
+  it('turn/end 的模型异常转成错误条目，已知错误码用中文文案', () => {
+    const items = toChatItems([
+      item({ kind: 'error', status: 'error', text: 'quota exhausted', code: 'QUOTA', seq: 7, time: 100 }),
+      item({ kind: 'error', status: 'error', text: '', code: 'INTERRUPTED', seq: 8 }),
+      item({ kind: 'error', status: 'error', text: 'provider said no', seq: 9 }),
+    ])
+    expect(items).toHaveLength(3)
+    expect(items[0]).toMatchObject({
+      role: 'error',
+      key: '7-error',
+      code: 'QUOTA',
+      text: '当前请求的额度已用尽',
+      time: 100,
+    })
+    expect(items[1]).toMatchObject({ role: 'error', code: 'INTERRUPTED' })
+    expect(items[1]?.text).toContain('本轮已中止')
+    expect(items[2]).toMatchObject({ role: 'error', text: 'provider said no' })
+    expect(items[2]?.code).toBeUndefined()
+  })
+
+  it('failureTextOf 映射鉴权/额度/中断错误码，未知错误保留原文', () => {
+    expect(failureTextOf('', 'QUOTA')).toBe('当前请求的额度已用尽')
+    expect(failureTextOf('', 'ACCOUNT_QUOTA')).toBe('当前请求的额度已用尽')
+    expect(failureTextOf('', 'AUTH')).toBe('API 密钥无效')
+    expect(failureTextOf('secret leak', 'AUTH')).toBe('API 密钥无效')
+    expect(failureTextOf('', 'ACCOUNT_SIGNED_OUT')).toContain('退出 DeepSeek 登录')
+    expect(failureTextOf('boom', 'PI_AI_ERROR')).toBe('boom')
+    expect(failureTextOf('', undefined)).toBe('模型请求失败，请稍后重试')
+  })
+
+  it('llm/retry 转成运行步骤里的重试项', () => {
+    const items = toChatItems([
+      item({ kind: 'retry', status: 'retry', text: 'rate limited', code: 'RATE_LIMIT', retry: 2, maxRetries: 5, seq: 11 }),
+      item({ kind: 'retry', status: 'retry', text: 'quota exhausted', code: 'QUOTA', retry: 3, seq: 12 }),
+    ])
+    expect(items[0]).toMatchObject({
+      role: 'note',
+      noteLabel: '重试 2/5',
+      noteStatus: 'error',
+      text: 'rate limited',
+      key: '11-retry',
+    })
+    expect(items[1]).toMatchObject({ role: 'note', noteLabel: '重试 3' })
   })
 
   it('limitToLastTurns 只按用户消息切轮次', () => {

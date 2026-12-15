@@ -2,6 +2,21 @@
 
 [三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+## 2026-12-15 多会话时全局提问/授权
+
+**问题**：手机端只在进入某个会话详情页时轮询 `/attentions` 并把桥切到 `bridge`；停在会话首页、切到别的页面或离开会话时立即切回 `passthrough`。多个会话同时跑时，后台会话的提问/授权被交给桌面，而桌面只显示当前打开的会话；该会话不在桌面当前页时，手机端收不到任何提示。
+
+- `src/stores/attentions.ts` + `src/utils/attention-queue.ts`：App 级全局轮询所有待处理项（1.2 秒一次），前台期间持续保持桥 `bridge` 模式（每 15 秒重申一次，覆盖 DSH 重启后模式重置），退后台才 `passthrough` 交还桌面；切换工作台时把旧工作台切回 `passthrough`。当前正在查看的会话优先，其余按创建时间排队；标题按需从会话列表补全，未拿到时显示短会话 id。
+- `src/components/GlobalAttentionLayer.vue`：挂在会话首页（Shell）和会话详情页的全局弹层，展示提问/授权卡片、来源会话标题、待处理总数和「查看会话」入口；从首页 `navigateTo`，从另一个会话页 `redirectTo`。原来的 `useSessionAttention` 和「其他会话有 N 项待处理」角标已移除。
+- `src/App.vue`：按 App 的 `onShow`/`onHide` 启动/停止全局注意力中心，不再由会话页 onShow/onHide 控制桥模式。
+- 验证：workbench-app `npm run check` 通过（type-check、26 个测试文件 143 项测试、H5 构建）。未重新打包/发布 App，未做真机验收；需要更新手机端资源包后验证多会话场景。
+
+## 2026-12-15 手机端显示模型异常
+
+- 桌面桥 `normalizeEvent` 不再把所有 `turn/end` 都当成「本轮结束」：带失败原因（`error`、`interrupted`、退出登录取消）时输出 `kind: 'error'` 条目，带 `code`/`text`/`turn`；`llm/retry` 输出 `kind: 'retry'` 条目（失败码、文案、重试次数）。桥改动需要重启 Person Workbench 的 DSH 引擎后生效。
+- App：`timeline-items` 把 `error` 映射为 `role: 'error'`，按桌面端口径将 `QUOTA`/`ACCOUNT_QUOTA`、`AUTH`、`ACCOUNT_SIGNED_OUT`、`INTERRUPTED` 等错误码转成中文文案，未知错误保留原文；重试事件进入执行摘要的「重试 n/max」步骤。`SessionTimeline` 新增「本轮运行失败 / 任务已停止」错误卡，历史时间线与实时 follow 都会显示。
+- 验证：workbench-app `npm run check`（type-check、139 项测试、H5 构建）通过；person-workbench `npm run check` 与 `node --check` 通过。未重新打包/发布 App，手机端需要更新资源包或安装包后生效；本轮未做真机验收。
+
 ## 2026-12-15 v1.0.0 定版
 
 **App 以 v1.0.0 定版（2026-12-15，用户确认核心功能验收通过：对话、发文件等可见）。** `src/manifest.json` 的 `versionName` 为 `1.0.0`、`versionCode` 为 `137`，`package.json` 同步为 `1.0.0`。本次不重新打包 APK、不发布 WGT，安装包与真机验证留待下次打包；版本以仓库 tag `v1.0.0` 为准。
