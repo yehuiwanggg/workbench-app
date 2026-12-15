@@ -104,7 +104,6 @@ function openSession(id: string): void {
 
 function openDevice(): void {
   switchTab('workbenches')
-  workbenchesRef.value?.beginAdd()
 }
 </script>
 

@@ -3,7 +3,6 @@ import { computed, onMounted, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import WorkbenchCard from './components/WorkbenchCard.vue'
 import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
-import WorkbenchPairingSheet from './components/WorkbenchPairingSheet.vue'
 import { useWorkbenches } from './useWorkbenches'
 import { useSession } from '@/stores/session'
 import { relativeTime } from '@/utils/format'
@@ -21,12 +20,6 @@ const {
   currentId,
   editing,
   aliasDraft,
-  adding,
-  codeDraft,
-  deviceDraft,
-  addBusy,
-  addError,
-  canAdd,
   available,
   bindingId,
   bindError,
@@ -39,10 +32,6 @@ const {
   openRename,
   cancelRename,
   saveRename,
-  openAdd,
-  cancelAdd,
-  onCodeInput,
-  submitAdd,
   load,
   select,
 } = useWorkbenches()
@@ -87,19 +76,8 @@ function removeWithConfirm(name: string, workbenchId: string): void {
   })
 }
 
-async function confirmAdd(): Promise<void> {
-  const paired = await submitAdd()
-  if (!paired) return
-  uni.showToast({ title: '已绑定工作台', icon: 'none' })
-  emit('navigate', 'sessions')
-}
-
 function setAliasDraft(value: string): void {
   aliasDraft.value = value
-}
-
-function setDeviceName(value: string): void {
-  deviceDraft.value = value
 }
 
 onMounted(() => {
@@ -110,8 +88,7 @@ watch(() => props.active, (active) => {
   if (active) void load()
 })
 
-// 别的 Tab 也能直接落到「添加工作台」表单，不用先切到工作台再点一次。
-defineExpose({ refresh: load, beginAdd: openAdd })
+defineExpose({ refresh: load })
 </script>
 
 <template>
@@ -191,8 +168,7 @@ defineExpose({ refresh: load, beginAdd: openAdd })
         <view class="empty-stand" />
       </view>
       <text class="state-title">还没有工作台</text>
-      <text class="state-text">在电脑端「设置 → 手机远程」生成配对码，再用「添加工作台」完成配对。</text>
-      <view class="pw-btn is-primary state-btn" role="button" @tap="openAdd">添加工作台</view>
+      <text class="state-text">在电脑端「设置 → 手机」登录同一账号并注册这台电脑，工作台会自动出现在「账号下的工作台」里。</text>
     </view>
 
     <view v-if="!loading && !error && rows.length > 0" class="list">
@@ -211,10 +187,6 @@ defineExpose({ refresh: load, beginAdd: openAdd })
         @rename="openRename(row)"
         @remove="removeWithConfirm(label(row), row.binding.id)"
       />
-      <view class="wb-add" role="button" @tap="openAdd">
-        <AppIcon name="plus" :size="18" :stroke-width="2" tone="primary" />
-        <text>添加工作台</text>
-      </view>
     </view>
 
     <WorkbenchAliasSheet
@@ -223,19 +195,6 @@ defineExpose({ refresh: load, beginAdd: openAdd })
       @update:value="setAliasDraft"
       @cancel="cancelRename"
       @save="saveRename(editing)"
-    />
-
-    <WorkbenchPairingSheet
-      :visible="adding"
-      :code="codeDraft"
-      :device-name="deviceDraft"
-      :busy="addBusy"
-      :error="addError"
-      :can-submit="canAdd"
-      @update:code="onCodeInput"
-      @update:device-name="setDeviceName"
-      @cancel="cancelAdd"
-      @submit="confirmAdd"
     />
   </view>
 </template>
@@ -279,26 +238,6 @@ defineExpose({ refresh: load, beginAdd: openAdd })
   display: flex;
   flex-direction: column;
   gap: 16rpx;
-}
-
-/* 只有一台工作台时底部会空出很大一块，用同尺寸的添加入口收住页面。 */
-.wb-add {
-  min-height: 96rpx;
-  margin-top: 8rpx;
-  display: flex;
-  align-items: center;
-  justify-content: center;
-  gap: 10rpx;
-  border: 1rpx dashed var(--line-strong);
-  border-radius: 32rpx;
-  background: rgba(255, 255, 255, 0.55);
-  color: var(--primary);
-  font-size: var(--text-sm);
-  font-weight: 600;
-}
-
-.wb-add:active {
-  background: var(--primary-soft);
 }
 
 .list-head {

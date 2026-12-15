@@ -152,7 +152,7 @@ function requestDeviceToken(base: string, input: {
         const message =
           payload && 'error' in payload && payload.error?.message
             ? payload.error.message
-            : '换取设备令牌失败，请重新生成配对码'
+            : '换取设备令牌失败，请重新连接工作台'
         reject(new Error(message))
       },
       fail: (error) => {

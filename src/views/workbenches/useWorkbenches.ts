@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/http'
-import { bindWorkbench, confirmPairingByCode, deleteWorkbench, listWorkbenches } from '@/api/workbenches'
+import { bindWorkbench, deleteWorkbench, listWorkbenches } from '@/api/workbenches'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
@@ -86,80 +86,6 @@ export function useWorkbenches() {
     cancelRename()
   }
 
-  // 新增工作台只认电脑端显示的 6 位配对码：手机不必先在列表里找到那台机器，
-  // 控制面会在账号名下的待确认配对里按码匹配。
-  const adding = ref(false)
-  const codeDraft = ref('')
-  const deviceDraft = ref('')
-  const addBusy = ref(false)
-  const addError = ref('')
-
-  const canAdd = computed(
-    () => /^\d{6}$/.test(codeDraft.value) && deviceDraft.value.trim().length > 0 && !addBusy.value,
-  )
-
-  function openAdd(): void {
-    adding.value = true
-    codeDraft.value = ''
-    deviceDraft.value = detectDeviceName()
-    addError.value = ''
-  }
-
-  function cancelAdd(): void {
-    if (addBusy.value) return
-    adding.value = false
-    addError.value = ''
-  }
-
-  function onCodeInput(value: string): void {
-    codeDraft.value = value.replace(/\D/g, '').slice(0, 6)
-  }
-
-  /** 配对成功返回 true，由页面负责跳到会话列表；失败把原因留在表单里。 */
-  async function submitAdd(): Promise<boolean> {
-    const owner = sessionGeneration()
-    if (!canAdd.value) return false
-    addBusy.value = true
-    addError.value = ''
-    try {
-      const deviceName = deviceDraft.value.trim()
-      const paired = await confirmPairingByCode({
-        code: codeDraft.value,
-        deviceName,
-        devicePublicKey: loadOrCreateDeviceIdentity().publicKey,
-      })
-      if (owner !== sessionGeneration()) return false
-      const gatewayUrl = relayUrlFor(paired.workbench.id)
-      const grant = await exchangeDeviceToken({
-        workbenchId: paired.workbench.id,
-        pairingGrant: paired.pairingGrant,
-        deviceName,
-      })
-      if (owner !== sessionGeneration()) return false
-      upsertBinding({
-        id: paired.workbench.id,
-        name: paired.workbench.name,
-        gatewayUrl,
-        relayGatewayUrl: gatewayUrl,
-        deviceToken: grant.deviceToken,
-        deviceId: grant.deviceId,
-        pairedAt: new Date().toISOString(),
-      })
-      currentId.value = paired.workbench.id
-      resetConnectionCache()
-      adding.value = false
-      return true
-    } catch (value) {
-      addError.value =
-        value instanceof ApiError || value instanceof Error
-          ? value.message
-          : describeConnectionError(value)
-      return false
-    } finally {
-      addBusy.value = false
-    }
-  }
-
   /**
    * 删除账号下的一条工作台记录：服务端删除后，本机的绑定/设备授权也一并清掉；
    * 如果删的是当前工作台，自动切到剩下的第一台，避免页面停在不可用的绑定上。
@@ -191,7 +117,7 @@ export function useWorkbenches() {
   }
 
   /**
-   * 免配对码恢复绑定：账号登录态已证明身份，直接向控制面要这台工作台的 pairingGrant。
+   * 账号绑定工作台：登录态已证明身份，直接向控制面要这台工作台的 pairingGrant。
    * 一台手机可以依次绑定多台电脑；绑定成功就切到该工作台。
    */
   async function bindExisting(workbench: WorkbenchSummary): Promise<boolean> {
@@ -289,12 +215,6 @@ export function useWorkbenches() {
     currentId,
     editing,
     aliasDraft,
-    adding,
-    codeDraft,
-    deviceDraft,
-    addBusy,
-    addError,
-    canAdd,
     available,
     bindingId,
     bindError,
@@ -307,10 +227,6 @@ export function useWorkbenches() {
     openRename,
     cancelRename,
     saveRename,
-    openAdd,
-    cancelAdd,
-    onCodeInput,
-    submitAdd,
     load,
     select,
   }

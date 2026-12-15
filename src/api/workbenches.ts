@@ -6,34 +6,8 @@ export async function listWorkbenches(): Promise<WorkbenchSummary[]> {
   return result.workbenches
 }
 
-export function confirmPairing(input: {
-  workbenchId: string
-  code: string
-  deviceName: string
-  devicePublicKey: DevicePublicKey
-}): Promise<PairingResult> {
-  return request<PairingResult>({
-    path: '/cp/v1/pair/confirm',
-    method: 'POST',
-    body: input,
-  })
-}
-
-/** 只凭 6 位配对码确认：由控制面在账号名下的待确认配对里匹配工作台。 */
-export function confirmPairingByCode(input: {
-  code: string
-  deviceName: string
-  devicePublicKey: DevicePublicKey
-}): Promise<PairingResult> {
-  return request<PairingResult>({
-    path: '/cp/v1/pair/confirm-code',
-    method: 'POST',
-    body: input,
-  })
-}
-
 /**
- * 登录后免配对码绑定自己账号下的工作台：重装 App / 换手机时恢复用。
+ * 登录后绑定自己账号下的工作台：重装 App / 换手机时恢复用。
  * 服务端校验工作台归属后直接签发 pairingGrant，手机再拿它去网关换设备令牌。
  */
 export function bindWorkbench(input: {
