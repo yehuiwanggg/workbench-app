@@ -1,4 +1,4 @@
-import type { GatewayTimelineItem } from '@/api/gateway'
+import type { GatewayImageRef, GatewayTimelineItem } from '@/api/gateway'
 import type { ChatTimelineItem } from './turn-model'
 import type { ExecutionStep } from './execution-types'
 
@@ -86,6 +86,22 @@ export function failureTextOf(message: string, code?: string): string {
   }
 }
 
+/** 合并相邻 assistant 片段时，图片引用也要按 attachmentId 去重合并，避免截图跟着片段被丢掉。 */
+function mergeImageRefs(
+  previous: GatewayImageRef[] | undefined,
+  next: GatewayImageRef[] | undefined,
+): GatewayImageRef[] | undefined {
+  if (!next || next.length === 0) return previous
+  const merged = previous ? [...previous] : []
+  const seen = new Set(merged.map((ref) => ref.attachmentId))
+  for (const ref of next) {
+    if (seen.has(ref.attachmentId)) continue
+    seen.add(ref.attachmentId)
+    merged.push(ref)
+  }
+  return merged
+}
+
 /**
  * 连续 assistant 事件是同一轮回复被切成的多段，拼回一个气泡才像桌面端的一整段回答；
  * 工具调用单独抽成细行，不混进正文里打断阅读。
@@ -146,6 +162,8 @@ export function toChatItems(items: GatewayTimelineItem[]): ChatTimelineItem[] {
       if (previous?.role === 'assistant') {
         if (text !== '' && !previous.text.includes(text)) previous.text = `${previous.text}\n\n${text}`
         if (reasoning !== '') previous.reasoning = previous.reasoning ? `${previous.reasoning}\n\n${reasoning}` : reasoning
+        const imageRefs = mergeImageRefs(previous.imageRefs, item.imageRefs)
+        if (imageRefs && imageRefs.length > 0) previous.imageRefs = imageRefs
         return
       }
       result.push({
@@ -200,6 +218,8 @@ export function mergeAdjacentAssistants(items: ChatTimelineItem[]): ChatTimeline
     if (item.role === 'assistant' && previous?.role === 'assistant') {
       if (item.text !== '' && !previous.text.includes(item.text)) previous.text = `${previous.text}\n\n${item.text}`
       if (item.reasoning) previous.reasoning = previous.reasoning ? `${previous.reasoning}\n\n${item.reasoning}` : item.reasoning
+      const imageRefs = mergeImageRefs(previous.imageRefs, item.imageRefs)
+      if (imageRefs && imageRefs.length > 0) previous.imageRefs = imageRefs
       continue
     }
     merged.push(item)

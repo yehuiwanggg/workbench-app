@@ -35,6 +35,24 @@ describe('timeline-items', () => {
     expect(items[0]?.reasoning).toBe('思考')
   })
 
+  it('连续 assistant 片段合并时保留并去重 imageRefs', () => {
+    const first = { attachmentId: 'file-a', mediaType: 'image/png', name: 'a.png' }
+    const second = { attachmentId: 'file-b', mediaType: 'image/png', name: 'b.png' }
+    const items = toChatItems([
+      item({ kind: 'assistant', text: '第一段', imageRefs: [first], seq: 2 }),
+      item({ kind: 'assistant', text: '第二段', imageRefs: [first, second], seq: 3 }),
+    ])
+    expect(items).toHaveLength(1)
+    expect(items[0]?.imageRefs?.map((ref) => ref.attachmentId)).toEqual(['file-a', 'file-b'])
+
+    const merged = mergeAdjacentAssistants([
+      { key: 'a', role: 'assistant', text: 'a', imageRefs: [first] },
+      { key: 'b', role: 'assistant', text: 'b', imageRefs: [second] },
+    ])
+    expect(merged).toHaveLength(1)
+    expect(merged[0]?.imageRefs?.map((ref) => ref.attachmentId)).toEqual(['file-a', 'file-b'])
+  })
+
   it('工具调用按 callId 归并并带上中文标签', () => {
     const items = toChatItems([
       item({

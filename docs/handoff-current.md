@@ -2,6 +2,15 @@
 
 [三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+## 2026-12-16 会话回复中的工作区截图
+
+**问题**：桌面 assistant 回复里的 Markdown 本地截图（如 `![模型页](D:/...png)`）在手机端只显示原始语法。
+
+- 桌面桥 `dsh-remote-bridge`：读取 assistant 正文时识别工作区内的本地图片语法，转换成手机端已有的 `imageRefs`，并从手机文本中移除对应 Markdown；复用既有 `GET /sessions/:id/images/:attachmentId` 返回 base64，不新增网关接口。仅接受会话 `cwd` 内、常见位图扩展名（png/jpg/jpeg/webp/gif）、≤10MB、`realpath` 仍在工作区内的文件；越界、非图片或超限的引用保留原文。
+- App：连续 assistant 片段合并（`timeline-items.ts` 的 `toChatItems` / `mergeAdjacentAssistants`）时合并并按 `attachmentId` 去重 `imageRefs`，避免分段回复丢失截图。
+- 生效条件：桌面桥改动需要重启 Person Workbench 的 DSH 引擎；App 合并修复随本次 WGT（versionCode 138）下发，旧版 App 对单段回复已可直接显示新桥返回的图片引用。
+- 验证：桌面桥 `bridge.test.mjs`、`router.test.mjs` 通过；workbench-app `npm run check` 通过（类型检查、测试、H5 构建）。
+
 ## 2026-12-15 多会话时全局提问/授权
 
 **问题**：手机端只在进入某个会话详情页时轮询 `/attentions` 并把桥切到 `bridge`；停在会话首页、切到别的页面或离开会话时立即切回 `passthrough`。多个会话同时跑时，后台会话的提问/授权被交给桌面，而桌面只显示当前打开的会话；该会话不在桌面当前页时，手机端收不到任何提示。
