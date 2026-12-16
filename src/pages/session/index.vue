@@ -9,6 +9,7 @@ import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
 import GlobalAttentionLayer from '@/components/GlobalAttentionLayer.vue'
 import SessionTodoCard from '@/components/SessionTodoCard.vue'
+import SessionGoalCard from '@/components/SessionGoalCard.vue'
 import SessionQueueList from '@/components/SessionQueueList.vue'
 import SessionMoreMenu from '@/components/SessionMoreMenu.vue'
 import SessionSubagentsPopover from '@/components/SessionSubagentsPopover.vue'
@@ -25,6 +26,7 @@ import {
 } from '@/components/chat/turn-model'
 import {
   createGatewaySession,
+  executeGatewayCommand,
   GatewayError,
   getGatewayChanges,
   getGatewayImage,
@@ -206,9 +208,12 @@ const { startPolling, stopPolling, startFollowing, stopFollowing } = useSessionF
 // 待办/排队消息轮询与操作。
 const {
   todos,
+  goal,
   queue,
   queueBusy,
+  refreshTodos,
   refreshQueue,
+  refreshGoal,
   startTodoPolling,
   stopTodoPolling,
   queueItemBusy,
@@ -1044,6 +1049,29 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     toast('工作台离线，暂时不能发送')
     return
   }
+  // 斜杠命令（/plan、/goal ...）交给 DSH 自己解析，不发给模型。
+  // 带附件时按普通消息处理，避免命令和附件混在一起。
+  const commandLine = text.trim()
+  if (commandLine.startsWith('/') && attachments.length === 0) {
+    if (draftMode.value) {
+      toast('先发一条消息创建会话，再用 / 命令')
+      return
+    }
+    sending.value = true
+    try {
+      const result = await executeGatewayCommand(sessionId.value, commandLine)
+      if (!result.accepted) throw new Error('命令没有被接受')
+      void refreshGoal()
+      void refreshTodos()
+    } catch (cause) {
+      // 命令没执行成功就把原文还回输入区，省得用户重打。
+      composerRef.value?.restoreInput(commandLine, [])
+      toast(errorText(cause, '命令执行失败'))
+    } finally {
+      sending.value = false
+    }
+    return
+  }
   // 当前轮还在跑时，这条消息会进 DSH 队列；先记下来，受理后立刻给排队反馈。
   const queueing = running.value
   sending.value = true
@@ -1259,6 +1287,7 @@ async function stop(): Promise<void> {
       @preview-image="previewImage"
     />
 
+    <SessionGoalCard v-if="goal && !readOnly" :goal="goal" />
     <SessionTodoCard v-if="todos.length > 0 && !readOnly" :todos="todos" />
     <SessionQueueList
       v-if="queue.length > 0 && !readOnly"

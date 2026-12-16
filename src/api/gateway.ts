@@ -259,6 +259,55 @@ export async function listGatewayTodos(sessionId: string, timeoutMs?: number): P
   return Array.isArray(result.todos) ? result.todos : []
 }
 
+/** 会话当前目标（DSH goal 投影）：手机端只读展示「进行中的目标」。 */
+export interface GatewayGoal {
+  objective: string
+  phase: 'active' | 'paused' | 'blocked' | 'complete' | string
+  roundsStarted: number
+  maxGoalRounds?: number
+  blockedReason?: string
+  updatedAt?: number
+}
+
+export async function getGatewayGoal(sessionId: string, timeoutMs?: number): Promise<GatewayGoal | null> {
+  const result = await request<{ ok: boolean; goal?: GatewayGoal | null }>({
+    path: `/sessions/${encodeURIComponent(sessionId)}/goal`,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  })
+  return result.goal ?? null
+}
+
+/** 会话可用的斜杠命令（DSH commands 注册表）。 */
+export interface GatewayCommand {
+  name: string
+  description: string
+  hint?: string
+}
+
+export async function listGatewayCommands(sessionId: string, timeoutMs?: number): Promise<GatewayCommand[]> {
+  const result = await request<{ ok: boolean; commands?: GatewayCommand[] }>({
+    path: `/sessions/${encodeURIComponent(sessionId)}/commands`,
+    ...(timeoutMs === undefined ? {} : { timeoutMs }),
+  })
+  return Array.isArray(result.commands) ? result.commands : []
+}
+
+/**
+ * 执行一条斜杠命令（/plan、/goal ...）。
+ * 命令由 DSH 自己解析，不经过模型；失败时按普通请求异常抛出。
+ */
+export function executeGatewayCommand(
+  sessionId: string,
+  line: string,
+): Promise<{ ok: boolean; accepted: boolean; commandId: string | null }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/commands`,
+    method: 'POST',
+    body: { line },
+    timeoutMs: 60_000,
+  })
+}
+
 /** 会话头部的子智能体入口：直接子代理 + 状态/耗时。 */
 export interface GatewaySubagent {
   id: string

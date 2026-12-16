@@ -2,6 +2,16 @@
 
 [三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+## 2026-12-16 进行中的目标与 /plan、/goal 命令
+
+**问题**：手机端只能看到会话底部的任务清单（todo 投影），看不到桌面端那条「进行中的目标」；`/plan`、`/goal` 这类斜杠命令在 App 里无处可用——发出去会被当成普通消息交给模型。
+
+- 桌面桥 `dsh-remote-bridge` 新增三个路由，都不改 DSH 的写协议：`GET /sessions/:id/goal`（读 goal 投影，无目标返回 `goal: null`）、`GET /sessions/:id/commands`（`ctx.commands.list` 的命令名/说明/参数提示）、`POST /sessions/:id/commands {line}`（`ctx.commands.execute`，只接受以 `/` 开头的行）。health 的 `services` 增加 `goal`、`commands` 两项。
+- 网关 `dsh-remote-gateway` 同步代理这三个路由，手机端只认网关。
+- App：`src/components/SessionGoalCard.vue` 在任务卡片上方展示目标（进行中/已暂停/受阻/已完成、轮次、受阻原因，最多两行）；`useSessionQueue` 与任务一起轮询目标，有目标时保持轮询不停；输入框内容以 `/` 开头且没有附件时走 `executeGatewayCommand`，交给 DSH 自己的命令解析，不发给模型，失败时把原文还回输入区。草稿会话（还没有 sessionId）会先提示先发一条消息。
+- 生效条件：桥和网关改动需要重启 Person Workbench 的 DSH 引擎；App 改动随下一次 WGT 下发。
+- 验证：桌面 `npm run check` 494 项通过（新增桥 2 项、网关 1 项路由用例）；App `npm run type-check`、`vitest` 144 项、`build:h5` 通过。真机端到端验证：用控制面 token 直连桥，`/goal` 设置后 `goal.objective`/`phase`/`roundsStarted` 正确回读，`/plan`、`/plan off`、`/goal clear` 均被接受且清除后回到 `null`。未做手机真机验收，网关到手机一段仍是单元测试覆盖。
+
 ## 2026-12-16 会话回复中的工作区截图
 
 **问题**：桌面 assistant 回复里的 Markdown 本地截图（如 `![模型页](D:/...png)`）在手机端只显示原始语法。

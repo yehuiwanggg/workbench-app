@@ -1,9 +1,11 @@
 import { ref, watch, type Ref } from 'vue'
 import {
+  getGatewayGoal,
   getGatewaySessionState,
   listGatewayTodos,
   updateGatewayQueueItem,
   GatewayError,
+  type GatewayGoal,
   type GatewayTodo,
 } from '@/api/gateway'
 import type { QueueRow } from '@/components/chat/queue-types'
@@ -27,10 +29,12 @@ interface SessionQueueOptions {
 export function useSessionQueue(options: SessionQueueOptions) {
   const { sessionId, running, sending } = options
   const todos = ref<GatewayTodo[]>([])
+  const goal = ref<GatewayGoal | null>(null)
   const queue = ref<QueueRow[]>([])
   // 每条排队消息操作期间的忙标记：按钮立即置灰并拦住重复点击，避免「没反应→多点几次」。
   const queueBusy = ref<string[]>([])
   let todoPolling = false
+  let goalPolling = false
   let queuePolling = false
   let todoStopped = false
   let todoTimer: ReturnType<typeof setTimeout> | null = null
@@ -44,6 +48,22 @@ export function useSessionQueue(options: SessionQueueOptions) {
       // 任务接口失败不影响聊天，下一轮再试。
     } finally {
       todoPolling = false
+    }
+  }
+
+  /**
+   * 进行中的目标：和任务一起轮询。老版本插件没有这个路由时当作没有目标，
+   * 不能让目标接口拖垮任务卡片和聊天。
+   */
+  async function refreshGoal(): Promise<void> {
+    if (goalPolling || sessionId.value === '') return
+    goalPolling = true
+    try {
+      goal.value = await getGatewayGoal(sessionId.value, 8_000)
+    } catch {
+      goal.value = null
+    } finally {
+      goalPolling = false
     }
   }
 
@@ -73,15 +93,18 @@ export function useSessionQueue(options: SessionQueueOptions) {
     todoTimer = setTimeout(async () => {
       todoTimer = null
       if (todoStopped) return
-      await Promise.all([refreshTodos(), refreshQueue()])
+      await Promise.all([refreshTodos(), refreshGoal(), refreshQueue()])
       if (running.value) void options.refreshSubagents()
-      if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0) scheduleTodoPolling()
+      if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0 || goal.value !== null) {
+        scheduleTodoPolling()
+      }
     }, delay)
   }
 
   function startTodoPolling(): void {
     todoStopped = false
     void refreshTodos()
+    void refreshGoal()
     void refreshQueue()
     scheduleTodoPolling()
   }
@@ -162,9 +185,11 @@ export function useSessionQueue(options: SessionQueueOptions) {
 
   return {
     todos,
+    goal,
     queue,
     queueBusy,
     refreshTodos,
+    refreshGoal,
     refreshQueue,
     startTodoPolling,
     stopTodoPolling,
