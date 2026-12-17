@@ -34,7 +34,7 @@ function argAll(name) {
 }
 
 const dryRun = args.includes('--dry-run') || args.includes('--no-upload')
-const host = arg('host', process.env.WB_ECS_HOST ?? '101.201.113.76')
+const host = arg('host', process.env.WB_ECS_HOST ?? '')
 const user = arg('user', process.env.WB_ECS_USER ?? 'root')
 const keyPath = arg('key', process.env.WB_ECS_KEY ?? join(homedir(), '.ssh', 'wb_ecs'))
 const appId = arg('app-id', process.env.WB_APP_ID ?? '__UNI__99DA4AF')
@@ -48,6 +48,10 @@ const manifestPath = join(projectRoot, 'src', 'manifest.json')
 
 if (!existsSync(manifestPath)) {
   console.error(`找不到 ${manifestPath}，请在 workbench-app 仓库里运行`)
+  process.exit(1)
+}
+if (!dryRun && !host) {
+  console.error('未指定 ECS 主机：用 --host 或 WB_ECS_HOST 指定')
   process.exit(1)
 }
 if (!dryRun && !existsSync(keyPath)) {
@@ -110,7 +114,7 @@ function scp(local, remote) {
 
 if (dryRun) {
   console.log('[wgt] --dry-run：跳过上传。上传时执行：')
-  console.log(`  scp -i "${keyPath}" "${outPath}" ${user}@${host}:${remoteDir}/`)
+  console.log(`  scp -i "${keyPath}" "${outPath}" ${user}@${host || '<host>'}:${remoteDir}/`)
   process.exit(0)
 }
 

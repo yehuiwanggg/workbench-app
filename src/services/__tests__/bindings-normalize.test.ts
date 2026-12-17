@@ -21,17 +21,17 @@ describe('网关地址规范化（App-Plus 运行时）', () => {
   })
 
   it('没有全局 URL 时也能识别同主机的公网网关', async () => {
-    vi.stubGlobal('uni', createUni('http://101.201.113.76:8790'))
+    vi.stubGlobal('uni', createUni('http://203.0.113.10:8790'))
     vi.stubGlobal('URL', undefined)
     vi.resetModules()
     const { normalizeGatewayUrl } = await import('@/services/bindings')
-    expect(normalizeGatewayUrl('http://101.201.113.76:8792/remote-gateway')).toBe(
-      'http://101.201.113.76:8792/remote-gateway',
+    expect(normalizeGatewayUrl('http://203.0.113.10:8792/remote-gateway')).toBe(
+      'http://203.0.113.10:8792/remote-gateway',
     )
   })
 
   it('仍然拒绝其他公网主机的明文 HTTP 地址，局域网地址照常放行', async () => {
-    vi.stubGlobal('uni', createUni('http://101.201.113.76:8790'))
+    vi.stubGlobal('uni', createUni('http://203.0.113.10:8790'))
     vi.stubGlobal('URL', undefined)
     vi.resetModules()
     const { normalizeGatewayUrl } = await import('@/services/bindings')

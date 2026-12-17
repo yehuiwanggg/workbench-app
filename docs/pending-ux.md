@@ -8,7 +8,7 @@
 
 以下为旧版发布记录。当前连接方式见[最新交接](handoff-current.md)，不再自动切换至共享隧道。
 
-- 控制面配对改为优先下发工作台心跳上报的**隧道网关地址**（`http://101.201.113.76:8792/remote-gateway`），并下发 `relayGatewayUrl` 作回退；`/relay/poll`、`/relay/result` 单独限额 1200/分钟，不再和心跳共用 120 的全局桶（workbench-server，已部署）。
+- 控制面配对改为优先下发工作台心跳上报的**隧道网关地址**（`<控制面主机>:8792/remote-gateway`），并下发 `relayGatewayUrl` 作回退；`/relay/poll`、`/relay/result` 单独限额 1200/分钟，不再和心跳共用 120 的全局桶（workbench-server，已部署）。
 - 桌面端内置反向 SSH 隧道守护：探测 guard 是否可达、断线指数退避重连、随 App 启动、退出时清理（person-workbench `src/main/remote-tunnel/agent.ts`）。
 - App 绑定保存「隧道主地址 + 中继回退地址」；配对换令牌隧道优先、中继兜底；打开工作台页时把旧的中继绑定静默升级到隧道地址。
 - 已验证：长任务期间控制面网关请求为 0、429 为 0；两个会话并行输出正常；停止正常；授权拒绝正常；模型问题提交正常。
