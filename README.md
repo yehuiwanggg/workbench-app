@@ -63,3 +63,7 @@ src/
 ```
 
 设备私钥与登录 token 目前存在 `uni.setStorageSync`，M2 接入 UTS/Android Keystore 插件后迁移，M1 仅用于联调。
+
+## 许可
+
+[MIT License](LICENSE) © 2026 yehuiwang

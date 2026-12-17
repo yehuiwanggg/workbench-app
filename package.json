@@ -3,6 +3,7 @@
   "version": "1.0.0",
   "private": true,
   "description": "Workbench 手机远程控制台（uni-app + Vue 3）",
+  "license": "MIT",
   "scripts": {
     "publish:wgt": "node scripts/publish-wgt.mjs",
     "dev:h5": "uni",
