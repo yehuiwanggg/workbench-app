@@ -19,6 +19,7 @@ import { useSessionQueue } from './useSessionQueue'
 import { useSessionMenus } from './useSessionMenus'
 import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
+import { earliestSeqOf, fetchInitialHistory } from './initial-history'
 import {
   buildRunPanels,
   type ChatTimelineItem,
@@ -233,8 +234,14 @@ const {
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 const error = ref('')
 const timelineRef = ref<InstanceType<typeof SessionTimeline> | null>(null)
-// 首屏只展示最新 3 条；到顶继续下拉时再按 beforeSeq 往前补历史。
+// 首屏只展示最近 3 轮用户消息；到顶继续下拉时再按 beforeSeq 往前补历史。
 const hasMoreHistory = ref(false)
+const HISTORY_PAGE_MESSAGES = 30
+const INITIAL_HISTORY_TURNS = 3
+// 执行中的长轮次可能把一整页消息都占满；多翻几页来凑够首屏的最近几轮。
+const INITIAL_HISTORY_MAX_PAGES = 8
+// 单次下拉最多连续翻几页（跳过没有可显示内容的历史页）。
+const HISTORY_LOAD_MAX_PAGES = 5
 // 首次进入会话会把列表定位到最新消息，过程中 scroll-view 可能回一次"到顶"；
 // 这个标记保证只有定位完成后的真实上滑才触发自动补历史。
 const historyReady = ref(false)
@@ -320,6 +327,8 @@ function runPanelOf(index: number): RunPanelView | null {
 
 let loaded = false
 let polling = false
+// 当前时间线已载入的最早事件 seq；向上补历史时作为 beforeSeq。
+let timelineOldestSeq: number | undefined
 // 桌面端可能修改会话模型/权限；列表摘要只做低频同步，避免每次 1s 轮询都拉 142 个会话。
 let summarySyncedAt = 0
 // 首个 SSE 事件到达之前和断线期间使用轮询。
@@ -567,19 +576,61 @@ function addressOptions(): { parentSessionId?: string; mode?: 'one-shot' | 'cont
   return subagentParent.value === '' ? {} : { parentSessionId: subagentParent.value, mode: subagentMode.value }
 }
 
+/**
+ * 进入会话时读取时间线。DSH 按消息条数截断，执行中的长轮次（大量助手步骤/工具事件）
+ * 可能占满最新一页，使页内没有任何用户消息；只取一页会让首屏只剩执行面板和「加载历史」。
+ * 这里往前翻到至少包含最近几轮，再交给 applyTimeline 截断展示。
+ */
+async function readInitialTimeline(): Promise<{
+  items: GatewayTimelineItem[]
+  cursor: number | null
+  hasMore: boolean
+}> {
+  let cursor: number | null = null
+  const history = await fetchInitialHistory({
+    minTurns: INITIAL_HISTORY_TURNS,
+    maxPages: INITIAL_HISTORY_MAX_PAGES,
+    fetchPage: async (beforeSeq) => {
+      const page = await readGatewayTimeline(sessionId.value, {
+        maxMessages: HISTORY_PAGE_MESSAGES,
+        ...(beforeSeq === undefined ? {} : { beforeSeq }),
+        ...addressOptions(),
+      })
+      if (beforeSeq === undefined) cursor = page.cursor ?? null
+      return page
+    },
+  })
+  return { items: history.items, cursor, hasMore: history.hasMore }
+}
+
+/** 当前消息里最早一条带 seq 的消息位置。 */
+function oldestMessageSeq(): number | undefined {
+  let oldest: number | undefined
+  for (const item of messages.value) {
+    if (typeof item.seq !== 'number' || !Number.isFinite(item.seq)) continue
+    if (oldest === undefined || item.seq < oldest) oldest = item.seq
+  }
+  return oldest
+}
+
 async function load(): Promise<void> {
   if (draftMode.value) return
   loading.value = true
   historyReady.value = false
+  timelineOldestSeq = undefined
   error.value = ''
   try {
     const [state, timeline, summaries] = await Promise.all([
       readOnly.value ? Promise.resolve(null) : getGatewaySessionState(sessionId.value),
-      readGatewayTimeline(sessionId.value, { maxMessages: 30, ...addressOptions() }),
+      readInitialTimeline(),
       readOnly.value ? Promise.resolve(null) : listGatewaySessions().catch(() => null),
     ])
-    const applied = applyTimeline(timeline.items, 3)
+    const applied = applyTimeline(timeline.items, INITIAL_HISTORY_TURNS)
     hasMoreHistory.value = timeline.hasMore === true || applied.hasEarlier
+    // 被首屏轮次截断时，从截断后的第一条消息往前补；否则按已载入的最早原始事件补。
+    timelineOldestSeq = applied.hasEarlier
+      ? oldestMessageSeq()
+      : earliestSeqOf(timeline.items) ?? oldestMessageSeq()
     cursor.value = timeline.cursor ?? state?.cursor ?? null
     running.value = state?.running === true
     // 中途进入正在执行的会话时，用时间线里真实的本轮开始时间，而不是进页面时间。
@@ -606,8 +657,8 @@ async function load(): Promise<void> {
     setTimeout(() => {
       if (!loading.value) historyReady.value = true
     }, 150)
-    // 进入会话只显示最近几轮，更早的历史由用户下滑触发（scrolltoupper）。
-    // 主动补页会让首屏内容突然变长，也违背「默认停在最新、下滑才加载」的预期。
+    // 进入会话只显示最近几轮（readInitialTimeline 已保证长轮次下也能拿到最近几轮），
+    // 更早的历史由用户下滑触发（scrolltoupper）。
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
@@ -693,9 +744,12 @@ function scheduleLiveScroll(): void {
 }
 
 function handleFollowSnapshot(snapshot: GatewayFollowSnapshot): void {
-  const compact = messages.value.length <= 3 && hasMoreHistory.value
-  const applied = applyTimeline(snapshot.items, compact ? 3 : 0)
-  hasMoreHistory.value = snapshot.hasMore || applied.hasEarlier
+  applyTimeline(snapshot.items)
+  // snapshot 固定只带最新一页，不能用 snapshot.hasMore 覆盖首屏算好的「还有更早历史」；
+  // 首次加载若因全是不可见条目而没有消息，补上最早 seq 供之后下拉使用。
+  if (timelineOldestSeq === undefined) {
+    timelineOldestSeq = earliestSeqOf(snapshot.items)
+  }
   const current = cursor.value ?? 0
   cursor.value = Math.max(current, snapshot.cursor)
   if (snapshot.items.length > 0) loading.value = false
@@ -990,30 +1044,42 @@ function appendSteeredMessage(item: QueueRow): void {
 
 async function loadHistory(): Promise<void> {
   if (!hasMoreHistory.value || loadingHistory.value || loading.value) return
-  const firstSeq = messages.value.find((item) => item.seq !== undefined)?.seq
-  if (firstSeq === undefined) {
-    hasMoreHistory.value = false
-    return
-  }
   loadingHistory.value = true
   // 锚点要落在真正有 DOM 的 user/assistant 上，由时间线组件量取并补偿位置。
   const historyAnchor = (await timelineRef.value?.captureHistoryAnchor()) ?? null
+  let inserted = false
+  let pages = 0
   try {
-    const page = await readGatewayTimeline(sessionId.value, {
-      maxMessages: 30,
-      beforeSeq: firstSeq,
-      ...addressOptions(),
-    })
-    const older = toChatItems(page.items)
-    const existing = new Set(messages.value.map((item) => item.key))
-    const unique = older.filter((item) => !existing.has(item.key))
-    if (unique.length === 0) {
-      hasMoreHistory.value = false
-      return
+    while (pages < HISTORY_LOAD_MAX_PAGES) {
+      const beforeSeq = timelineOldestSeq
+      if (beforeSeq === undefined) {
+        hasMoreHistory.value = false
+        break
+      }
+      const page = await readGatewayTimeline(sessionId.value, {
+        maxMessages: HISTORY_PAGE_MESSAGES,
+        beforeSeq,
+        ...addressOptions(),
+      })
+      pages += 1
+      const older = toChatItems(page.items)
+      const existing = new Set(messages.value.map((item) => item.key))
+      const unique = older.filter((item) => !existing.has(item.key))
+      const pageOldest = earliestSeqOf(page.items)
+      if (unique.length > 0) {
+        messages.value = [...unique, ...messages.value]
+        inserted = true
+      }
+      // 这一页可能只有工具/注入上下文等不可显示条目；仍要继续往前翻，不能直接当没有历史。
+      if (pageOldest !== undefined && pageOldest < beforeSeq) timelineOldestSeq = pageOldest
+      hasMoreHistory.value = page.hasMore === true
+      if (inserted || !hasMoreHistory.value) break
+      if (pageOldest === undefined || pageOldest >= beforeSeq) {
+        hasMoreHistory.value = false
+        break
+      }
     }
-    messages.value = [...unique, ...messages.value]
-    hasMoreHistory.value = page.hasMore === true
-    await timelineRef.value?.applyHistoryInsert(historyAnchor)
+    if (inserted) await timelineRef.value?.applyHistoryInsert(historyAnchor)
   } catch (cause) {
     toast(errorText(cause, '加载历史失败'))
   } finally {

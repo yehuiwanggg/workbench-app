@@ -2,6 +2,16 @@
 
 [三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+## 2026-12-17 执行中长轮次进入会话看不到历史
+
+**问题**：模型在执行长轮次时进入会话页，顶部只显示「下拉加载更多历史」和执行面板，上面已有的历史不显示。
+
+- 原因：DSH 时间线按消息条数（user/assistant）往回截断，而一个长轮次的每个工具步骤都会产生一条空正文 `assistant/message`，最新一页（`maxMessages=30`）可能整页都属于当前轮次、一条用户消息都没有。App 只取这一页再按用户轮次截断，可见消息就只剩空/工具条目，页面只剩执行面板和加载历史提示；后续 follow snapshot 还会用 `snapshot.hasMore` 覆写 `hasMoreHistory`。
+- 新增 `src/pages/session/initial-history.ts`：首屏按 `beforeSeq` 继续往前翻页，直到累计够最近 3 个用户轮次（最多 8 页），翻页失败保留已有内容并保持 `hasMore`；注入的上下文用户消息不计入轮次。`index.vue` 的 `load()` 改用该读取，`timelineOldestSeq` 记录补历史用的边界，`loadHistory()` 改为按原始 seq 边界翻页，即使当前页没有可显示条目也能继续往前补。
+- `handleFollowSnapshot` 不再用固定 30 条的 `snapshot.hasMore` 覆写首屏历史状态。
+- 验证：`npm run check` 通过（`vue-tsc`、27 个测试文件 152 项、H5 构建），新增 `src/pages/session/__tests__/initial-history.test.ts` 8 项。
+- 发布：`versionCode` 140，`npm run build:app` 后取 `dist/build/app`（不含 `uni_modules`）、去掉压缩 manifest 的 `plus.distribute` 并排序，压成 `__UNI__99DA4AF__20261217070948__v140.wgt` 上传 ECS；`latest.json` 已更新，旧清单备份为 `latest-1.0.0-20261217071015.json`，公网下载校验通过。未做真机验收。
+
 ## 2026-12-16 进行中的目标与 /plan、/goal 命令
 
 **问题**：手机端只能看到会话底部的任务清单（todo 投影），看不到桌面端那条「进行中的目标」；`/plan`、`/goal` 这类斜杠命令在 App 里无处可用——发出去会被当成普通消息交给模型。
