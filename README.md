@@ -1,8 +1,28 @@
 # workbench-app
 
-[三端项目发展计划](../person-workbench/docs/项目发展计划.md) · [当前交接](docs/handoff-current.md) · [体验清单](docs/pending-ux.md)
+<p align="center">
+  <img src="docs/assets/banner.png" alt="workbench-app" width="100%">
+</p>
 
-Workbench 手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、账号下工作台绑定已完成；主页面已重构为常驻 Shell（会话/项目/工作台/我的四个视图，切换不重建页面），会话详情支持 Markdown、代码块、表格、工具调用行，并可通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
+<p align="center">
+  <a href="https://github.com/yehuiwanggg/workbench-app"><img src="https://img.shields.io/badge/GitHub-yehuiwanggg%2Fworkbench--app-181717?logo=github&logoColor=white" alt="GitHub"></a>
+  <a href="https://gitee.com/yehuiwang/workbench-app"><img src="https://img.shields.io/badge/Gitee-yehuiwang%2Fworkbench--app-C71D23?logo=gitee&logoColor=white" alt="Gitee"></a>
+  <img src="https://img.shields.io/badge/License-MIT-green" alt="License: MIT">
+  <img src="https://img.shields.io/badge/uni--app-Vue%203-42B883?logo=vue.js&logoColor=white" alt="uni-app + Vue 3">
+  <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
+</p>
+
+**workbench-app** 是 Person Workbench 的手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、账号下工作台绑定已完成；主页面已重构为常驻 Shell（会话/项目/工作台/我的四个视图，切换不重建页面），会话详情支持 Markdown、代码块、表格、工具调用行，并可通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
+
+三端仓库：[person-workbench（桌面端）](https://github.com/yehuiwanggg/person-workbench) · [workbench-server（手机远程控制面）](https://github.com/yehuiwanggg/workbench-server) · **workbench-app（手机客户端）**（Gitee 镜像：[workbench-app](https://gitee.com/yehuiwang/workbench-app)）
+
+[三端项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md) · [当前交接](docs/handoff-current.md) · [体验清单](docs/pending-ux.md)
+
+## 界面
+
+| 会话 | 工作台 |
+| --- | --- |
+| ![会话](docs/assets/screenshots/sessions.png) | ![工作台](docs/assets/screenshots/workbenches.png) |
 
 ## 本地运行
 
