@@ -1,6 +1,6 @@
 # Workbench App 当前交接
 
-[三端项目发展计划](../../person-workbench/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
+[三端项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
 ## 2026-12-17 控制面地址改为打包配置，手机端不设置地址
 

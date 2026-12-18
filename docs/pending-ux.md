@@ -1,6 +1,6 @@
 # 体验改动记录
 
-保留早期版本的体验需求、实现记录和验收场景。各条目按原始版本记录，排期前核对[最新交接](handoff-current.md)与现有代码。三端优先级见[项目发展计划](../../person-workbench/docs/项目发展计划.md)。
+保留早期版本的体验需求、实现记录和验收场景。各条目按原始版本记录，排期前核对[最新交接](handoff-current.md)与现有代码。三端优先级见[项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md)。
 
 ## 已完成
 
