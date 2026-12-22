@@ -17,8 +17,6 @@ const phaseLabel = computed(() => {
       return '已暂停'
     case 'blocked':
       return '受阻'
-    case 'complete':
-      return '已完成'
     default:
       return ''
   }
@@ -94,8 +92,7 @@ const roundsLabel = computed(() => {
   color: #d92d20;
 }
 
-.cw-goal-card.is-paused .cw-goal-phase,
-.cw-goal-card.is-complete .cw-goal-phase {
+.cw-goal-card.is-paused .cw-goal-phase {
   background: rgba(107, 122, 153, 0.14);
   color: #6b7a99;
 }

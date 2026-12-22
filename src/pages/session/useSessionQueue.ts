@@ -23,7 +23,7 @@ interface SessionQueueOptions {
 }
 
 /**
- * 待办与排队消息：只在运行、有排队或有待办时继续轮询，空闲时完全停表。
+ * 会话目标、待办与排队消息：有可见目标或其他活动时继续轮询，空闲时停表。
  * 队列操作失败时保住输入，由页面提示用户。
  */
 export function useSessionQueue(options: SessionQueueOptions) {
@@ -59,7 +59,9 @@ export function useSessionQueue(options: SessionQueueOptions) {
     if (goalPolling || sessionId.value === '') return
     goalPolling = true
     try {
-      goal.value = await getGatewayGoal(sessionId.value, 8_000)
+      const next = await getGatewayGoal(sessionId.value, 8_000)
+      // 网关仍可返回完成记录。输入框上方只保留尚未完成的目标。
+      goal.value = next?.phase === 'complete' ? null : next
     } catch {
       goal.value = null
     } finally {
@@ -73,13 +75,18 @@ export function useSessionQueue(options: SessionQueueOptions) {
     try {
       const state = await getGatewaySessionState(sessionId.value, 8_000)
       if (Array.isArray(state.queue)) {
-        queue.value = state.queue
+        const rows = state.queue
           .filter((item) => item && typeof item.id === 'string' && item.id !== '')
           .map((item) => ({
             id: String(item.id),
             placement: String(item.placement ?? 'queued'),
             content: Array.isArray(item.content) ? item.content : [],
           }))
+          // DSH 的 state.queue 同时包含 nextTurn（queued）和 nextStep（steering / context）。
+          // 插队后的消息已经进入当前步骤，上下文注入属于内部数据，都不该再显示成排队消息；
+          // 否则插队成功的消息会在会话里出现一次、列表里又挂着，重复点插队还会报「已结束」。
+          .filter((item) => item.placement === 'queued')
+        queue.value = Array.from(new Map(rows.map((row) => [row.id, row])).values())
       }
     } catch {
       // 队列接口失败不影响聊天，下一轮再试。
@@ -167,6 +174,8 @@ export function useSessionQueue(options: SessionQueueOptions) {
     try {
       await updateGatewayQueueItem(sessionId.value, item.id, { action: 'steer' })
       options.toast('已插队')
+      // 先本地移除再刷新：服务端快照可能落后一拍，不能让这一行在插队后继续挂着。
+      queue.value = queue.value.filter((row) => row.id !== item.id)
       // 先补进时间线再刷新：steer 只是把消息注进当前轮，时间线不一定立刻回显，
       // 只弹 toast 会让人以为“点了没发出去”。
       options.onSteered?.(item)
@@ -174,10 +183,15 @@ export function useSessionQueue(options: SessionQueueOptions) {
       options.scrollToBottom()
     } catch (cause) {
       // 当前轮已经结束（或刚好结束）时 DSH 会拒绝 steer；排队消息本来就会按顺序执行，不用报成错误。
-      const message = cause instanceof GatewayError && /steer/i.test(cause.message)
-        ? '当前任务已结束，排队消息会按顺序执行'
-        : errorText(cause, '插队失败')
-      options.toast(message)
+      const unavailable = cause instanceof GatewayError
+        && (cause.code === 'session/steer-unavailable' || /steer/i.test(cause.message))
+      if (unavailable) {
+        options.toast('当前轮已不接受插队，消息会按顺序执行')
+        // 状态可能已从排队变成执行中或已被消费，刷新一次让列表和会话一致。
+        await refreshQueue()
+        return
+      }
+      options.toast(errorText(cause, '插队失败'))
     } finally {
       setQueueBusy(item.id, false)
     }
