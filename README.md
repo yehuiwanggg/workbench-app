@@ -16,7 +16,7 @@
 
 三端仓库：[person-workbench（桌面端）](https://github.com/yehuiwanggg/person-workbench) · [workbench-server（手机远程控制面）](https://github.com/yehuiwanggg/workbench-server) · **workbench-app（手机客户端）**（Gitee 镜像：[workbench-app](https://gitee.com/yehuiwang/workbench-app)）
 
-[三端项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md) · [当前交接](docs/handoff-current.md) · [体验清单](docs/pending-ux.md)
+[三端项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md) · [当前交接](docs/handoff-current.md) · [体验清单](docs/pending-ux.md) · [会话页审计](docs/session-page-audit-2026-12-21.md)
 
 ## 界面
 

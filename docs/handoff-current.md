@@ -2,6 +2,28 @@
 
 [三端项目发展计划](https://github.com/yehuiwanggg/person-workbench/blob/master/docs/项目发展计划.md) · [运行与打包](../README.md) · [体验清单](pending-ux.md)
 
+会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
+
+## 2026-12-21 插队后消息仍挂在排队列表
+
+**问题**：点「立即插队」后，消息已经出现在会话里，但排队列表还留着同一条；再点插队会提示「当前任务已结束」。
+
+- 原因：DSH 的 `session/state` 队列同时返回 `nextTurn`（`placement: queued`）和 `nextStep`（`steering` / `context`）。插队会把这消息从 `nextTurn` 移到 `nextStep` 并立即投递，所以它仍在快照里，只是状态变成 `steering`。App 没有区分 `placement`，把已插队的行继续渲染成普通排队消息。
+- 修复：`useSessionQueue.refreshQueue` 只保留 `placement === 'queued'` 的行并按 id 去重；插队成功后先在本地移除该行再刷新，服务端快照落后也不会再挂出来；`session/steer-unavailable` 时提示「当前轮已不接受插队，消息会按顺序执行」并重新拉队列对齐状态。
+- 顺带效果：上下文注入（`placement: context`）不再作为「排队消息」出现在列表里；队列视图为空时轮询也会更早停下。
+- 已知取舍：已插队但被步骤挂起的消息不再出现在 App 队列中，也就不能在手机上取消这次插队；桌面端仍可处理。
+- 验证：`npm run check` 通过（30 个测试文件 165 项，新增 `session-queue` 4 项），`npm run build:app` 通过。未做真机验收。
+- 备注：桌面桥对 `session/steer-unavailable` 这类领域错误目前统一映射成 500 `internal_error`，App 侧靠错误文案兜底；后续可在桥里保留 409 与原始 code。
+
+## 2026-12-21 斜杠命令补全与已完目标收起
+
+**问题**：输入 `/` 没有任何提示，用户不知道有哪些命令可用；目标完成后底部仍一直显示「进行中的目标」。
+
+- 输入框新增命令面板：`src/utils/slash-commands.ts` 负责判断是否处于「选命令」阶段（整段输入只含前导斜杠与命令名，出现空格即进入参数阶段）并按前缀过滤；`src/components/SlashCommandPanel.vue` 展示名称、说明和参数提示。`ChatComposer` 在输入框上方浮出面板，支持点击填入、方向键切换、Enter 选中、Esc 收起；面板打开时点发送键会先补全而不是发出半截 `/go`。
+- 命令来源为 `GET /sessions/:id/commands`（`listGatewayCommands`），会话就绪后读取一次；老版本桥没有该路由时回退到内置 `plan`、`goal`、`compact`，面板始终有内容，不会「输入 / 没反应」。
+- 同时修复目标卡片：`useSessionQueue` 过滤 `phase === 'complete'`，已完成目标不再展示、也不再触发空闲轮询；`SessionGoalCard` 去掉完成态样式。
+- 验证：`npm run check` 通过（29 个测试文件 161 项，含新增 `slash-commands` 5 项和 `session-goal` 4 项），`npm run build:app` 通过。未做真机验收，也未重新打包 WGT。
+
 ## 2026-12-17 控制面地址改为打包配置，手机端不设置地址
 
 **问题**：发行包曾在 `.env.production` 写死控制面公网地址，仓库不应提交部署者的公网地址；同时手机端需要打包后直接用，不应要求用户在手机上填写服务器地址。
@@ -27,7 +49,7 @@
 
 - 桌面桥 `dsh-remote-bridge` 新增三个路由，都不改 DSH 的写协议：`GET /sessions/:id/goal`（读 goal 投影，无目标返回 `goal: null`）、`GET /sessions/:id/commands`（`ctx.commands.list` 的命令名/说明/参数提示）、`POST /sessions/:id/commands {line}`（`ctx.commands.execute`，只接受以 `/` 开头的行）。health 的 `services` 增加 `goal`、`commands` 两项。
 - 网关 `dsh-remote-gateway` 同步代理这三个路由，手机端只认网关。
-- App：`src/components/SessionGoalCard.vue` 在任务卡片上方展示目标（进行中/已暂停/受阻/已完成、轮次、受阻原因，最多两行）；`useSessionQueue` 与任务一起轮询目标，有目标时保持轮询不停；输入框内容以 `/` 开头且没有附件时走 `executeGatewayCommand`，交给 DSH 自己的命令解析，不发给模型，失败时把原文还回输入区。草稿会话（还没有 sessionId）会先提示先发一条消息。
+- App：`src/components/SessionGoalCard.vue` 在任务卡片上方展示尚未完成的目标（进行中、已暂停、受阻，以及轮次和受阻原因）。`useSessionQueue` 与任务一起轮询目标。收到完成状态后收起卡片，空闲时停止轮询。输入框内容以 `/` 开头且没有附件时走 `executeGatewayCommand`，交给 DSH 的命令解析，失败时把原文还回输入区。草稿会话（还没有 sessionId）会先提示先发一条消息。
 - 生效条件：桥和网关改动需要重启 Person Workbench 的 DSH 引擎；App 改动随下一次 WGT 下发。
 - 验证：桌面 `npm run check` 494 项通过（新增桥 2 项、网关 1 项路由用例）；App `npm run type-check`、`vitest` 144 项、`build:h5` 通过。真机端到端验证：用控制面 token 直连桥，`/goal` 设置后 `goal.objective`/`phase`/`roundsStarted` 正确回读，`/plan`、`/plan off`、`/goal clear` 均被接受且清除后回到 `null`。未做手机真机验收，网关到手机一段仍是单元测试覆盖。
 
