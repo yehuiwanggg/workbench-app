@@ -1,5 +1,5 @@
 <script setup lang="ts">
-import { computed, ref } from 'vue'
+import { computed, ref, watch } from 'vue'
 import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
@@ -34,6 +34,7 @@ import {
   getGatewayPermissionCatalog,
   getGatewaySessionState,
   listGatewayModels,
+  listGatewayCommands,
   listGatewaySessions,
   promptGatewaySession,
   readGatewayTimeline,
@@ -42,6 +43,7 @@ import {
   setGatewaySessionPermission,
   uploadGatewayAttachment,
   type GatewayModelOption,
+  type GatewayCommand,
   type GatewayPromptAttachment,
   type GatewayImageRef,
   type GatewayChangesSummary,
@@ -232,6 +234,23 @@ const {
 })
 // 发送失败时把正文和附件放回输入区，避免用户重打。
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
+// 斜杠命令候选：会话就绪后读 DSH 命令注册表；失败时输入框回退到内置的 plan/goal/compact。
+const slashCommands = ref<GatewayCommand[]>([])
+async function loadSlashCommands(): Promise<void> {
+  const id = sessionId.value
+  if (id === '') {
+    slashCommands.value = []
+    return
+  }
+  try {
+    const list = await listGatewayCommands(id, 6_000)
+    if (sessionId.value === id) slashCommands.value = list
+  } catch {
+    // 老版本桥没有这个路由时保持空列表，输入框会显示内置命令。
+    if (sessionId.value === id) slashCommands.value = []
+  }
+}
+watch(sessionId, () => { void loadSlashCommands() })
 const error = ref('')
 const timelineRef = ref<InstanceType<typeof SessionTimeline> | null>(null)
 // 首屏只展示最近 3 轮用户消息；到顶继续下拉时再按 beforeSeq 往前补历史。
@@ -1372,6 +1391,7 @@ async function stop(): Promise<void> {
       :sending="sending"
       :offline="!online"
       :session-id="sessionId"
+      :commands="slashCommands"
       :model="modelLabel"
       :permission="permissionLabel"
       @send="send"

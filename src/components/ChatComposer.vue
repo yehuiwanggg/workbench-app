@@ -1,8 +1,11 @@
 <script setup lang="ts">
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
+import SlashCommandPanel from './SlashCommandPanel.vue'
 import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, releaseAttachment, type PickedAttachment } from '@/services/attachment-picker'
 import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
+import { commandDraft, FALLBACK_SLASH_COMMANDS, filterSlashCommands, slashQuery } from '@/utils/slash-commands'
+import type { GatewayCommand } from '@/api/gateway'
 
 const props = defineProps<{
   running?: boolean
@@ -14,6 +17,8 @@ const props = defineProps<{
   permission?: string
   /** 当前会话 id；传了才按会话缓存草稿，没传（如运行中页）就完全不读写存储。 */
   sessionId?: string
+  /** 当前会话可用的斜杠命令；接口不可用时回退到内置的 plan/goal/compact。 */
+  commands?: GatewayCommand[]
 }>()
 
 const emit = defineEmits<{
@@ -48,6 +53,43 @@ const hasDraft = computed(() => draft.value.trim().length > 0 || attachments.val
 const canSend = computed(() => hasDraft.value && !props.offline && !props.sending && !attaching.value)
 
 const canAddMore = computed(() => attachments.value.length < MAX_ATTACHMENTS)
+
+/* ---------------- 斜杠命令补全 ---------------- */
+
+// 用户按 Esc 或选过命令后先收起；重新输入时再张开，避免面板一直挡住消息。
+const slashDismissed = ref(false)
+const slashActiveIndex = ref(0)
+const inputFocused = ref(false)
+
+const slashState = computed(() => {
+  if (props.offline || props.sending || attaching.value) return null
+  // 带附件时按普通消息处理，和发送逻辑保持一致。
+  if (attachments.value.length > 0) return null
+  return slashQuery(draft.value)
+})
+
+const slashItems = computed(() => {
+  const query = slashState.value ?? ''
+  const source = props.commands && props.commands.length > 0 ? props.commands : FALLBACK_SLASH_COMMANDS
+  return filterSlashCommands(source, query)
+})
+
+const isSlashOpen = computed(() => slashState.value !== null && !slashDismissed.value)
+
+watch(draft, () => {
+  slashDismissed.value = false
+  slashActiveIndex.value = 0
+})
+
+/** 选中命令：填入 `/name ` 并聚焦输入框，用户接着写目标或参数。 */
+function applyCommand(command: GatewayCommand): void {
+  draft.value = commandDraft(command.name)
+  slashDismissed.value = true
+  inputFocused.value = false
+  void nextTick(() => {
+    inputFocused.value = true
+  })
+}
 
 const placeholderText = computed(
   () => props.sending ? '正在发送…' : attaching.value ? '正在导入附件…'
@@ -260,6 +302,11 @@ function send(): void {
     toast('工作台离线，暂时不能发送')
     return
   }
+  // 面板还开着说明用户还没选完命令：先补全，不把半截 "/go" 当成命令发出去。
+  if (isSlashOpen.value && slashItems.value.length > 0) {
+    applyCommand(slashItems.value[slashActiveIndex.value] ?? slashItems.value[0])
+    return
+  }
   const value = draft.value.trim()
   if ((!value && attachments.value.length === 0) || attaching.value) return
   emit('send', value, attachments.value.length > 0 ? [...attachments.value] : undefined)
@@ -274,6 +321,32 @@ function send(): void {
 /** Enter 发送、Shift+Enter 换行；中文输入法组字期间的 Enter 绝不能当成发送。 */
 function onKeydown(event: Event): void {
   const keyboard = event as KeyboardEvent
+  // 面板打开时，键盘优先用于选命令，不能直接把半截 "/go" 发出去。
+  if (isSlashOpen.value) {
+    if (keyboard.key === 'Escape') {
+      keyboard.preventDefault()
+      slashDismissed.value = true
+      return
+    }
+    if (keyboard.key === 'ArrowDown' || keyboard.key === 'ArrowUp') {
+      keyboard.preventDefault()
+      const count = slashItems.value.length
+      if (count > 0) {
+        const delta = keyboard.key === 'ArrowDown' ? 1 : -1
+        slashActiveIndex.value = (slashActiveIndex.value + delta + count) % count
+      }
+      return
+    }
+    if (keyboard.key === 'Enter' && !keyboard.shiftKey) {
+      if (keyboard.isComposing || keyboard.keyCode === 229) return
+      const picked = slashItems.value[slashActiveIndex.value]
+      if (picked) {
+        keyboard.preventDefault()
+        applyCommand(picked)
+        return
+      }
+    }
+  }
   if (keyboard.key !== 'Enter' || keyboard.shiftKey) return
   if (keyboard.isComposing || keyboard.keyCode === 229) return
   keyboard.preventDefault()
@@ -298,6 +371,14 @@ defineExpose({ restoreInput })
 
 <template>
   <view class="cw-composer-seat">
+    <view v-if="isSlashOpen" class="cw-slash-layer">
+      <SlashCommandPanel
+        :commands="slashItems"
+        :query="slashState ?? ''"
+        :active-index="slashActiveIndex"
+        @pick="applyCommand"
+      />
+    </view>
     <view class="cw-input-card" :class="{ 'is-offline': offline }">
       <scroll-view v-if="attachments.length" class="cw-attachment-list" scroll-x :show-scrollbar="false">
         <view class="cw-attachment-track">
@@ -329,8 +410,10 @@ defineExpose({ restoreInput })
           :placeholder="placeholderText"
           placeholder-class="cw-placeholder"
           :confirm-type="'send'"
+          :focus="inputFocused"
           @linechange="onLineChange"
           @keydown="onKeydown"
+          @blur="inputFocused = false"
           @confirm="send"
         />
         <view
@@ -406,6 +489,8 @@ defineExpose({ restoreInput })
 <style scoped lang="scss">
 .cw-composer-seat {
   flex: none;
+  /* 斜杠命令面板以输入区为基准向上浮出。 */
+  position: relative;
   /* 输入区就是底部整条白底，内容宽度铺满屏幕，避免外面再套一层不同色的背景。 */
   padding: 4rpx 0 calc(8rpx + env(safe-area-inset-bottom));
   background: var(--surface);
@@ -413,6 +498,15 @@ defineExpose({ restoreInput })
   /* 输入区顶部留一点圆角，和页面内容衔接更柔和。 */
   border-radius: 28rpx 28rpx 0 0;
   /* 不裁剪子元素：附件气泡要从“+”上方弹出来，超出输入区也得完整显示。 */
+}
+
+.cw-slash-layer {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 100%;
+  z-index: 60;
+  padding: 0 24rpx 10rpx;
 }
 
 .cw-input-card {
