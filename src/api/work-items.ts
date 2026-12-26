@@ -63,3 +63,35 @@ export function reviewWorkItem(
 export function archiveWorkItem(id: string): Promise<null> {
   return request({ path: `/cp/v1/work-items/${encodeURIComponent(id)}`, method: 'DELETE' })
 }
+
+export interface WorkItemComment {
+  id: string
+  workItemId: string
+  authorId: string
+  authorUsername: string
+  authorDisplayName: string
+  body: string
+  createdAt: string
+}
+
+export async function listWorkItemComments(id: string): Promise<WorkItemComment[]> {
+  const result = await request<{ comments: WorkItemComment[] }>({
+    path: `/cp/v1/work-items/${encodeURIComponent(id)}/comments`,
+  })
+  return Array.isArray(result.comments) ? result.comments : []
+}
+
+export function addWorkItemComment(id: string, body: string): Promise<{ comment: WorkItemComment }> {
+  return request({
+    path: `/cp/v1/work-items/${encodeURIComponent(id)}/comments`,
+    method: 'POST',
+    body: { body },
+  })
+}
+
+export function deleteWorkItemComment(id: string, commentId: string): Promise<null> {
+  return request({
+    path: `/cp/v1/work-items/${encodeURIComponent(id)}/comments/${encodeURIComponent(commentId)}`,
+    method: 'DELETE',
+  })
+}

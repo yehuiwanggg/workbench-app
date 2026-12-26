@@ -1,5 +1,6 @@
 import { describe, expect, it } from 'vitest'
 import {
+  canDeleteWorkItemComment,
   canReviewWorkItem,
   canSubmitWorkItem,
   canToggleWorkItemStatus,
@@ -29,5 +30,12 @@ describe('work-item helpers', () => {
     expect(canToggleWorkItemStatus('doing')).toBe(true)
     expect(canToggleWorkItemStatus('review')).toBe(false)
     expect(canToggleWorkItemStatus('done')).toBe(false)
+  })
+
+  it('评论只能由作者或管理员删除', () => {
+    expect(canDeleteWorkItemComment('me', 'me', false)).toBe(true)
+    expect(canDeleteWorkItemComment('me', 'other', false)).toBe(false)
+    expect(canDeleteWorkItemComment('me', 'other', true)).toBe(true)
+    expect(canDeleteWorkItemComment('', '', false)).toBe(false)
   })
 })

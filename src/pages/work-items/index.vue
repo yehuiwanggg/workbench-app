@@ -3,19 +3,26 @@ import { computed, ref } from 'vue'
 import { onLoad } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import {
+  addWorkItemComment,
   archiveWorkItem,
   createWorkItem,
+  deleteWorkItemComment,
   listWorkItems,
+  listWorkItemComments,
   reviewWorkItem,
   submitWorkItem,
   updateWorkItem,
+  type WorkItemComment,
   type WorkItem,
 } from '@/api/work-items'
 import { getTeamProject, type TeamProjectDetail } from '@/api/projects'
 import { fetchTeam, type TeamMember } from '@/api/team'
 import { useAppearance } from '@/services/appearance'
 import { errorText } from '@/services/workbench-connection'
+import { useSession } from '@/stores/session'
+import { messageTime } from '@/utils/format'
 import {
+  canDeleteWorkItemComment,
   canReviewWorkItem,
   canSubmitWorkItem,
   canToggleWorkItemStatus,
@@ -23,6 +30,7 @@ import {
 } from '@/utils/work-item'
 
 const { themeClass, fontClass } = useAppearance()
+const session = useSession()
 
 const projectId = ref('')
 const projectName = ref('项目')
@@ -36,6 +44,12 @@ const busy = ref(false)
 const title = ref('')
 const description = ref('')
 const assigneeIndex = ref(0)
+const myUserId = computed(() => session.account?.id ?? '')
+const openCommentsId = ref('')
+const comments = ref<WorkItemComment[]>([])
+const commentsLoading = ref(false)
+const commentDraft = ref('')
+const commentsBusy = ref(false)
 
 const canEdit = computed(() => detail.value?.access.canEdit === true)
 const canManage = computed(() => detail.value?.access.canManage === true)
@@ -216,6 +230,67 @@ function archive(item: WorkItem): void {
     },
   })
 }
+
+async function toggleComments(item: WorkItem): Promise<void> {
+  if (openCommentsId.value === item.id) {
+    openCommentsId.value = ''
+    comments.value = []
+    return
+  }
+  openCommentsId.value = item.id
+  comments.value = []
+  commentDraft.value = ''
+  commentsLoading.value = true
+  try {
+    comments.value = await listWorkItemComments(item.id)
+  } catch (cause) {
+    toast(errorText(cause, '加载评论失败'))
+  } finally {
+    commentsLoading.value = false
+  }
+}
+
+async function sendComment(item: WorkItem): Promise<void> {
+  const body = commentDraft.value.trim()
+  if (body === '' || commentsBusy.value) return
+  commentsBusy.value = true
+  try {
+    await addWorkItemComment(item.id, body)
+    commentDraft.value = ''
+    comments.value = await listWorkItemComments(item.id)
+  } catch (cause) {
+    toast(errorText(cause, '评论失败'))
+  } finally {
+    commentsBusy.value = false
+  }
+}
+
+function removeComment(item: WorkItem, comment: WorkItemComment): void {
+  if (commentsBusy.value) return
+  uni.showModal({
+    title: '删除评论',
+    content: '删除这条评论？',
+    confirmText: '删除',
+    confirmColor: '#d93025',
+    success: async (result) => {
+      if (!result.confirm) return
+      commentsBusy.value = true
+      try {
+        await deleteWorkItemComment(item.id, comment.id)
+        comments.value = comments.value.filter((entry) => entry.id !== comment.id)
+      } catch (cause) {
+        toast(errorText(cause, '删除评论失败'))
+      } finally {
+        commentsBusy.value = false
+      }
+    },
+  })
+}
+
+function commentTime(iso: string): string {
+  const stamp = Date.parse(iso)
+  return Number.isFinite(stamp) ? messageTime(stamp) : ''
+}
 </script>
 
 <template>
@@ -301,6 +376,46 @@ function archive(item: WorkItem): void {
             <view class="wi-action is-danger" role="button" @tap="review(item, 'reject')">退回修改</view>
           </template>
           <view v-if="canManage" class="wi-action is-danger" role="button" @tap="archive(item)">归档</view>
+          <view class="wi-action" role="button" @tap="toggleComments(item)">
+            {{ openCommentsId === item.id ? '收起评论' : '评论' }}
+          </view>
+        </view>
+        <view v-if="openCommentsId === item.id" class="wi-comments">
+          <view v-if="commentsLoading" class="wi-comment-empty">正在读取评论…</view>
+          <view v-else-if="comments.length === 0" class="wi-comment-empty">还没有评论</view>
+          <view v-for="comment in comments" :key="comment.id" class="wi-comment">
+            <view class="wi-comment-head">
+              <text class="wi-comment-author">{{ comment.authorDisplayName || comment.authorUsername }}</text>
+              <text class="wi-comment-time">{{ commentTime(comment.createdAt) }}</text>
+              <view
+                v-if="canDeleteWorkItemComment(myUserId, comment.authorId, canManage)"
+                class="wi-comment-delete"
+                role="button"
+                @tap="removeComment(item, comment)"
+              >
+                删除
+              </view>
+            </view>
+            <text class="wi-comment-body">{{ comment.body }}</text>
+          </view>
+          <view v-if="canEdit" class="wi-comment-form">
+            <input
+              v-model="commentDraft"
+              class="wi-input wi-comment-input"
+              type="text"
+              placeholder="写评论…"
+              confirm-type="send"
+              @confirm="sendComment(item)"
+            />
+            <view
+              class="wi-action is-primary"
+              :class="{ 'is-disabled': commentsBusy }"
+              role="button"
+              @tap="sendComment(item)"
+            >
+              发送
+            </view>
+          </view>
         </view>
       </view>
     </view>
@@ -531,6 +646,77 @@ function archive(item: WorkItem): void {
   padding: 60rpx 20rpx;
   color: var(--muted);
   font-size: var(--text-sm);
+}
+
+.wi-comments {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 8rpx;
+  padding-top: 16rpx;
+  border-top: 1rpx solid var(--line);
+}
+
+.wi-comment-empty {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.wi-comment {
+  display: flex;
+  flex-direction: column;
+  gap: 4rpx;
+  padding: 14rpx 16rpx;
+  border-radius: 16rpx;
+  background: var(--surface-2);
+}
+
+.wi-comment-head {
+  display: flex;
+  align-items: center;
+  gap: 10rpx;
+}
+
+.wi-comment-author {
+  color: var(--ink);
+  font-size: var(--text-xs);
+  font-weight: 600;
+}
+
+.wi-comment-time {
+  flex: 1;
+  color: var(--faint);
+  font-size: 20rpx;
+}
+
+.wi-comment-delete {
+  flex: none;
+  padding: 4rpx 12rpx;
+  color: var(--red);
+  font-size: var(--text-xs);
+}
+
+.wi-comment-body {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  line-height: 1.55;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
+}
+
+.wi-comment-form {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.wi-comment-input {
+  flex: 1;
+  min-width: 0;
+}
+
+.wi-action.is-disabled {
+  opacity: 0.5;
 }
 
 .wi-retry {

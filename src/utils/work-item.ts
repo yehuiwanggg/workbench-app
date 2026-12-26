@@ -25,3 +25,8 @@ export function canReviewWorkItem(status: string): boolean {
 export function canToggleWorkItemStatus(status: string): boolean {
   return status === 'todo' || status === 'doing'
 }
+
+/** 评论作者本人或组织所有者/管理员可以删除评论。 */
+export function canDeleteWorkItemComment(myUserId: string, authorId: string, canManage: boolean): boolean {
+  return canManage || (myUserId !== '' && authorId === myUserId)
+}
