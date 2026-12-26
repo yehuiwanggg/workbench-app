@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 1.0.4 WGT 已发布
+
+- 通过 HBuilderX CLI 制作 `__UNI__99DA4AF__20261226__v144.wgt`（versionCode 144 / versionName 1.0.4，大小 1,198,451 字节，sha256 `079f16b0852f5beff3e6561a0d4cb93d8d06a8f5b5a131d727bcca8d3d1e56fb`）。
+- 已上传到 ECS `/www/workbench/releases/__UNI__99DA4AF/android/`，`latest.json` 的 `wgt` 更新为 1.0.4 / 144（APK 主版本保持 1.0.2 / 142），旧清单备份为 `latest-1.0.3-<时间>.json`。
+- 已验证：`GET /cp/v1/apps/__UNI__99DA4AF/releases/latest?platform=android` 返回 `wgt=1.0.4/144`，WGT 下载地址 HEAD 200、长度一致。
+- 本次包含字体大小统一、工作台页布局优化，以及 1.0.3 的通知设置二级页、语音停止修复、移除消息长按菜单、应用锁覆盖等改动。
+
 ## 2026-12-26 工作台页布局优化（1.0.4 / 144，未发布）
 
 - 工作台页顺序改为：我的工作台 → 账号下的工作台（如有）→ 当前工作台项目；不再让项目列表挡在工作台列表前面。
