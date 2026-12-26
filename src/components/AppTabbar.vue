@@ -7,6 +7,7 @@ const props = defineProps<{ active: TabKey }>()
 const emit = defineEmits<{ change: [tab: TabKey] }>()
 
 const tabs: { key: TabKey; label: string; icon: string }[] = [
+  { key: 'home', label: '首页', icon: 'home' },
   { key: 'sessions', label: '会话', icon: 'message' },
   { key: 'projects', label: '项目', icon: 'folder' },
   { key: 'workbenches', label: '工作台', icon: 'monitor' },

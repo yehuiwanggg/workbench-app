@@ -1,7 +1,7 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { onMounted, ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
-import { useAppLock } from '@/services/app-lock'
+import { syncAppLockState, useAppLock } from '@/services/app-lock'
 import { signOut } from '@/stores/session'
 import { normalizePin } from '@/utils/app-lock'
 
@@ -13,6 +13,10 @@ const { locked, settings, verifyPin, verifyBiometric, unlock } = useAppLock()
 const pin = ref('')
 const error = ref('')
 const busy = ref(false)
+
+onMounted(() => {
+  syncAppLockState()
+})
 
 function submitPin(): void {
   if (busy.value) return

@@ -6,6 +6,7 @@ import AppTabbar from '@/components/AppTabbar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
 import GlobalAttentionLayer from '@/components/GlobalAttentionLayer.vue'
 import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import HomeView from '@/views/home/HomeView.vue'
 import SessionsView from '@/views/sessions/SessionsView.vue'
 import ProjectsView from '@/views/projects/ProjectsView.vue'
 import WorkbenchesView from '@/views/workbenches/WorkbenchesView.vue'
@@ -13,10 +14,11 @@ import ProfileView from '@/views/profile/ProfileView.vue'
 import { useSession } from '@/stores/session'
 import { isTabKey, type TabKey } from '@/types/navigation'
 import { useAppearance } from '@/services/appearance'
+import { syncAppLockState } from '@/services/app-lock'
 
 const session = useSession()
 const { themeClass, fontClass } = useAppearance()
-const activeTab = ref<TabKey>('sessions')
+const activeTab = ref<TabKey>('home')
 const projectFilter = ref('')
 // 首次 onShow 与子组件自己的 onMounted 会同时触发；只让子组件负责首屏加载，避免重复请求。
 let shownOnce = false
@@ -24,6 +26,7 @@ let shownOnce = false
 // 首屏连续触发的 onShow 没有 onHide 配对，不能当成“回到页面”。
 let hasHidden = false
 
+const homeRef = ref<InstanceType<typeof HomeView> | null>(null)
 const sessionsRef = ref<InstanceType<typeof SessionsView> | null>(null)
 const projectsRef = ref<InstanceType<typeof ProjectsView> | null>(null)
 const workbenchesRef = ref<InstanceType<typeof WorkbenchesView> | null>(null)
@@ -37,6 +40,7 @@ onLoad((query) => {
 })
 
 onShow(() => {
+  syncAppLockState()
   if (!session.signedIn) {
     // 冷启动的未登录跳转由 App.vue 统一处理；这里只兜底运行中登录态失效，避免两个 reLaunch 叠加。
     if (shownOnce) uni.reLaunch({ url: '/pages/login/index' })
@@ -57,6 +61,7 @@ onHide(() => {
 })
 
 async function refreshActive(): Promise<void> {
+  if (activeTab.value === 'home') await homeRef.value?.refresh()
   if (activeTab.value === 'sessions') {
     await sessionsRef.value?.refresh()
     if (projectFilter.value) sessionsRef.value?.setProject(projectFilter.value)
@@ -115,6 +120,13 @@ function openDevice(): void {
   <view class="pw-screen app-shell" :class="[themeClass, fontClass]">
     <AppStatusBar />
     <view class="shell-body">
+      <HomeView
+        v-show="activeTab === 'home'"
+        ref="homeRef"
+        :active="activeTab === 'home'"
+        @navigate="onSimpleNavigate"
+        @open-session="openSession"
+      />
       <SessionsView
         v-show="activeTab === 'sessions'"
         ref="sessionsRef"

@@ -1,0 +1,95 @@
+const STORAGE_KEY = 'workbench.notify.v1'
+
+export interface NotifySettings {
+  enabled: boolean
+  /** 新的提问/授权到达时提醒。 */
+  pending: boolean
+  /** 会话从运行中变为完成时提醒。 */
+  completed: boolean
+  /** 锁屏/通知栏隐藏会话标题和内容。 */
+  hideContent: boolean
+}
+
+export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
+  enabled: true,
+  pending: true,
+  completed: true,
+  hideContent: false,
+}
+
+export function normalizeNotifySettings(raw: unknown): NotifySettings {
+  if (raw === null || typeof raw !== 'object') return { ...DEFAULT_NOTIFY_SETTINGS }
+  const value = raw as Partial<NotifySettings>
+  return {
+    enabled: typeof value.enabled === 'boolean' ? value.enabled : DEFAULT_NOTIFY_SETTINGS.enabled,
+    pending: typeof value.pending === 'boolean' ? value.pending : DEFAULT_NOTIFY_SETTINGS.pending,
+    completed: typeof value.completed === 'boolean' ? value.completed : DEFAULT_NOTIFY_SETTINGS.completed,
+    hideContent: typeof value.hideContent === 'boolean' ? value.hideContent : DEFAULT_NOTIFY_SETTINGS.hideContent,
+  }
+}
+
+export function loadNotifySettings(): NotifySettings {
+  try {
+    if (typeof uni === 'undefined') return { ...DEFAULT_NOTIFY_SETTINGS }
+    return normalizeNotifySettings(uni.getStorageSync(STORAGE_KEY))
+  } catch {
+    return { ...DEFAULT_NOTIFY_SETTINGS }
+  }
+}
+
+export function saveNotifySettings(next: NotifySettings): NotifySettings {
+  const value = normalizeNotifySettings(next)
+  try {
+    if (typeof uni !== 'undefined') uni.setStorageSync(STORAGE_KEY, value)
+  } catch {
+    // 写失败只影响下次启动。
+  }
+  return value
+}
+
+interface LocalPushOptions {
+  title: string
+  content: string
+  payload?: Record<string, unknown>
+}
+
+interface UniWithPush {
+  createPushMessage?: (options: LocalPushOptions & { success?: () => void; fail?: () => void }) => void
+  showToast?: (options: { title: string; icon: string }) => void
+}
+
+export interface LocalNotifyInput {
+  title: string
+  content: string
+  sessionId?: string
+}
+
+/**
+ * 本地通知：App 端用 createPushMessage 发系统通知；H5/旧基座退化为页内 toast。
+ * 应用被系统杀进程后无法自行提醒，锁屏推送仍需要接入系统推送通道。
+ */
+export function notifyLocal(input: LocalNotifyInput): boolean {
+  if (typeof uni === 'undefined') return false
+  const settings = loadNotifySettings()
+  if (!settings.enabled) return false
+  const title = settings.hideContent ? 'Workbench' : input.title
+  const content = settings.hideContent ? '有新事项需要处理' : input.content
+  const api = uni as unknown as UniWithPush
+  try {
+    if (typeof api.createPushMessage === 'function') {
+      api.createPushMessage({
+        title,
+        content,
+        ...(input.sessionId ? { payload: { sessionId: input.sessionId } } : {}),
+      })
+      return true
+    }
+    if (typeof api.showToast === 'function') {
+      api.showToast({ title: `${title}：${content}`, icon: 'none' })
+      return true
+    }
+  } catch {
+    // 通知权限被拒或旧基座不支持时静默失败，不影响主流程。
+  }
+  return false
+}

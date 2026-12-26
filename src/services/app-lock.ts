@@ -5,6 +5,8 @@ import { secureStorageGet, secureStorageRemove, secureStorageSet } from '@/servi
 import { hashPin, isValidPin, verifyPin } from '@/utils/app-lock'
 
 const STORAGE_KEY = 'workbench.applock.v1'
+/** 锁定态需要跨页面共享（App 端各页面是独立 webview），用本机标记持久化。 */
+const LOCK_FLAG_KEY = 'workbench.applock.locked.v1'
 
 export interface AppLockSettings {
   enabled: boolean
@@ -90,15 +92,40 @@ export function setAppLockBiometric(enabled: boolean): void {
 
 /** 进入锁定态（应用启动或后台超时返回时调用）。 */
 export function lockApp(): void {
-  if (isAppLockEnabled()) lockedState.value = true
+  if (!isAppLockEnabled()) return
+  lockedState.value = true
+  try {
+    if (typeof uni !== 'undefined') uni.setStorageSync(LOCK_FLAG_KEY, Date.now())
+  } catch {
+    // 写失败时当前页面仍然处于锁定态。
+  }
 }
 
 export function unlockApp(): void {
   lockedState.value = false
+  try {
+    if (typeof uni !== 'undefined') uni.removeStorageSync(LOCK_FLAG_KEY)
+  } catch {
+    // 忽略
+  }
 }
 
 export function isAppLocked(): boolean {
   return lockedState.value
+}
+
+/** 页面 onShow 时从本机标记同步锁定态：应用锁开启且上次未解锁时显示遮罩。 */
+export function syncAppLockState(): void {
+  if (!isAppLockEnabled()) {
+    lockedState.value = false
+    return
+  }
+  try {
+    const flag = typeof uni !== 'undefined' ? uni.getStorageSync(LOCK_FLAG_KEY) : ''
+    lockedState.value = flag !== '' && flag !== null && flag !== undefined && flag !== false
+  } catch {
+    lockedState.value = false
+  }
 }
 
 /** 指纹/面容是否可用：没有指纹模块或没录入时返回 false，只走 PIN。 */

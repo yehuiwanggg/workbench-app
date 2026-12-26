@@ -13,8 +13,10 @@ import { useSession } from '@/stores/session'
 import { errorText } from '@/services/workbench-connection'
 import {
   attentionSessionLabel,
+  isPendingAttention,
   orderPendingAttentions,
 } from '@/utils/attention-queue'
+import { loadNotifySettings, notifyLocal } from '@/services/local-notify'
 
 const POLL_INTERVAL_MS = 1_200
 /** DSH 重启会把桥模式重置回 passthrough，前台期间定期重申一次。 */
@@ -34,6 +36,8 @@ let modeBinding: WorkbenchBinding | null = null
 let modeAt = 0
 let titlesAt = 0
 let titlesLoading = false
+// 待处理基线：第一次拉取只记录，不把打开应用前就存在的事项全部弹成新通知。
+let seenPending: Set<string> | null = null
 
 const ordered = computed(() => orderPendingAttentions(pending.value, focusSessionId.value))
 const current = computed<GatewayAttention | null>(() => ordered.value[0] ?? null)
@@ -50,6 +54,29 @@ function resetForBinding(bindingId: string): void {
   titles.value = {}
   titlesAt = 0
   focusSessionId.value = ''
+  seenPending = null
+}
+
+function notifyNewPending(items: GatewayAttention[]): void {
+  const pendingItems = items.filter(isPendingAttention)
+  const ids = new Set(pendingItems.map((item) => item.id))
+  if (seenPending === null) {
+    seenPending = ids
+    return
+  }
+  const settings = loadNotifySettings()
+  if (settings.enabled && settings.pending) {
+    for (const item of pendingItems) {
+      if (seenPending.has(item.id)) continue
+      const label = attentionSessionLabel(item.sessionId, titles.value[item.sessionId])
+      notifyLocal({
+        title: item.kind === 'question' ? '需要回答' : '需要授权',
+        content: `${label} · ${item.title || '有新的待处理事项'}`,
+        sessionId: item.sessionId,
+      })
+    }
+  }
+  seenPending = ids
 }
 
 /** 归还桌面端：只在应用退后台/切工作台/退出登录时调用，不随页面切换。 */
@@ -134,6 +161,7 @@ async function refresh(): Promise<void> {
     if (!foreground.value) return
     if (currentBinding()?.id !== binding.id) return
     pending.value = items
+    notifyNewPending(items)
     void loadTitles()
   } catch {
     // 短暂断网/旧网关保持上一帧，下一轮继续轮询。

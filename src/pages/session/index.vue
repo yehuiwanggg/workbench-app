@@ -70,6 +70,7 @@ import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import { setAttentionFocus } from '@/stores/attentions'
 import { useAppearance } from '@/services/appearance'
+import { syncAppLockState } from '@/services/app-lock'
 import { useSessionExecution } from './useSessionExecution'
 import { projectName } from '@/utils/project-name'
 import {
@@ -406,6 +407,7 @@ onLoad((query) => {
 })
 
 onShow(() => {
+  syncAppLockState()
   if (!session.signedIn) {
     uni.reLaunch({ url: '/pages/login/index' })
     return

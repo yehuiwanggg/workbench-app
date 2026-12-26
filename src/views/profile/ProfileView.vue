@@ -2,6 +2,7 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppLockSettings from '@/components/AppLockSettings.vue'
+import NotifySettings from '@/components/NotifySettings.vue'
 import { checkForUpdate, getAppVersion } from '@/services/app-update'
 import { currentBinding, listBindings } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -190,6 +191,10 @@ defineExpose({ refresh })
       <view class="pw-row pw-danger-row" role="button" @tap="confirmLogout">
         <text class="pw-row-title">退出登录</text>
       </view>
+    </view>
+
+    <view class="pw-settings-card profile-settings">
+      <NotifySettings />
     </view>
 
     <text class="version-note">Workbench for Mobile · {{ appVersion.versionName }}</text>

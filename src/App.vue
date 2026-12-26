@@ -5,6 +5,7 @@ import { hydrateSession, useSession } from '@/stores/session'
 import { scheduleUpdateCheck } from '@/services/app-update'
 import { startAttentionCenter, stopAttentionCenter } from '@/stores/attentions'
 import { isAppLockEnabled, LOCK_AFTER_BACKGROUND_MS, lockApp } from '@/services/app-lock'
+import { resetTaskWatcher, startTaskWatcher, stopTaskWatcher } from '@/stores/task-watcher'
 
 let hiddenAt = 0
 
@@ -21,8 +22,42 @@ onLaunch(() => {
   }
   // 应用锁开启时，冷启动先进入锁定态，解锁前不能看到会话内容。
   if (useSession().signedIn && isAppLockEnabled()) lockApp()
+  registerNotificationClick()
   scheduleUpdateCheck()
 })
+
+function parsePushPayload(raw: unknown): Record<string, unknown> | null {
+  if (raw === null || raw === undefined) return null
+  if (typeof raw === 'object') return raw as Record<string, unknown>
+  if (typeof raw !== 'string') return null
+  try {
+    const parsed = JSON.parse(raw) as unknown
+    return parsed !== null && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
+  } catch {
+    return null
+  }
+}
+
+/** 点击本地通知：带着会话 id 时直接打开对应会话，失败则回到会话列表。 */
+function registerNotificationClick(): void {
+  const runtime = (globalThis as {
+    plus?: { push?: { addEventListener?: (event: string, handler: (msg: { payload?: unknown }) => void) => void } }
+  }).plus
+  const handler = (message: { payload?: unknown }): void => {
+    const payload = parsePushPayload(message?.payload)
+    const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : ''
+    if (sessionId === '') return
+    uni.navigateTo({
+      url: `/pages/session/index?id=${encodeURIComponent(sessionId)}`,
+      fail: () => uni.reLaunch({ url: '/pages/shell/index?tab=sessions' }),
+    })
+  }
+  try {
+    runtime?.push?.addEventListener?.('click', handler)
+  } catch {
+    // 没有推送运行时时忽略。
+  }
+}
 
 // 提问/审批归属按 App 前后台切换：前台始终由手机接管并轮询所有会话，
 // 退后台才交还桌面；不再随单个会话页面的 onShow/onHide 反复切模式。
@@ -34,11 +69,13 @@ onShow(() => {
     if (elapsed >= LOCK_AFTER_BACKGROUND_MS && useSession().signedIn && isAppLockEnabled()) lockApp()
   }
   startAttentionCenter()
+  if (useSession().signedIn) startTaskWatcher()
 })
 
 onHide(() => {
   hiddenAt = Date.now()
   stopAttentionCenter()
+  stopTaskWatcher()
 })
 </script>
 
