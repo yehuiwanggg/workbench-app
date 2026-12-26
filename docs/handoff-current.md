@@ -4,6 +4,12 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 发布前状态：控制面已部署、App 资源构建通过
+
+- 控制面已于 2026-12-26 部署到 ECS（含任务流、推送、团队、项目与工作项路由及 0004–0006 迁移），`/health` 200，OpenAPI 已含新接口；详见 workbench-server 交接。ECS 未配置 `CP_PUSH_ENDPOINT`，系统推送暂时静默跳过。
+- App 当前版本 1.0.2（versionCode 142），`npm run build:app` 资源构建通过；`npm run check` 通过（51 个测试文件 235 项 + H5 构建）。
+- **尚未完成**：桌面端重启（加载新桥/网关插件与任务上报器）、HBuilderX 打包新 APK（含 `wb-secure-store`、拍照与 `Fingerprint` 原生改动）、WGT 发布、真机验收。
+
 ## 2026-12-26 团队工作项分配与评审（未发布）
 
 - 新增 `api/work-items.ts`、`utils/work-item.ts`（状态标签与可用操作判断，3 项测试）和 `pages/work-items/index.vue`；团队项目详情新增「查看 / 分配」入口。
