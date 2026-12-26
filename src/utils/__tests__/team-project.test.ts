@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { canEditProject, canManageProject, projectRoleLabel } from '@/utils/team-project'
+import { buildProjectEditPayload, canEditProject, canManageProject, projectRoleLabel } from '@/utils/team-project'
 
 describe('team-project helpers', () => {
   it('角色标签', () => {
@@ -20,5 +20,12 @@ describe('team-project helpers', () => {
     expect(canEditProject('member', 'org')).toBe(true)
     expect(canEditProject('editor', 'share')).toBe(true)
     expect(canEditProject('viewer', 'share')).toBe(false)
+  })
+
+  it('编辑项目时清空 Git 地址提交 null，默认分支留空不提交', () => {
+    expect(buildProjectEditPayload({ name: ' 新项目 ', gitUrl: ' https://a.git ', defaultBranch: ' dev ' }))
+      .toEqual({ name: '新项目', gitUrl: 'https://a.git', defaultBranch: 'dev' })
+    expect(buildProjectEditPayload({ name: '项目', gitUrl: '   ', defaultBranch: '' }))
+      .toEqual({ name: '项目', gitUrl: null })
   })
 })

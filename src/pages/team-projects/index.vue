@@ -9,12 +9,13 @@ import {
   listTeamProjects,
   removeTeamProjectShare,
   shareTeamProject,
+  updateTeamProject,
   type TeamProject,
   type TeamProjectDetail,
 } from '@/api/projects'
 import { useAppearance } from '@/services/appearance'
 import { errorText } from '@/services/workbench-connection'
-import { canManageProject, projectRoleLabel } from '@/utils/team-project'
+import { buildProjectEditPayload, projectRoleLabel } from '@/utils/team-project'
 
 const { themeClass, fontClass } = useAppearance()
 
@@ -31,6 +32,10 @@ const detail = ref<TeamProjectDetail | null>(null)
 const detailLoading = ref(false)
 const shareUsername = ref('')
 const shareRole = ref<'viewer' | 'editor'>('viewer')
+const editingId = ref('')
+const editName = ref('')
+const editGitUrl = ref('')
+const editBranch = ref('')
 
 function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
@@ -101,6 +106,42 @@ function openWorkItems(project: TeamProject): void {
   uni.navigateTo({
     url: `/pages/work-items/index?projectId=${encodeURIComponent(project.id)}&name=${encodeURIComponent(project.name)}`,
   })
+}
+
+function startEditProject(project: TeamProject): void {
+  editingId.value = project.id
+  editName.value = project.name
+  editGitUrl.value = project.gitUrl ?? ''
+  editBranch.value = project.defaultBranch ?? ''
+}
+
+function cancelEditProject(): void {
+  editingId.value = ''
+}
+
+async function saveProjectEdit(project: TeamProject): Promise<void> {
+  if (busy.value) return
+  const payload = buildProjectEditPayload({
+    name: editName.value,
+    gitUrl: editGitUrl.value,
+    defaultBranch: editBranch.value,
+  })
+  if (!payload.name) {
+    toast('项目名称不能为空')
+    return
+  }
+  busy.value = true
+  try {
+    await updateTeamProject(project.id, payload)
+    editingId.value = ''
+    toast('已保存')
+    await load()
+    await reloadDetail()
+  } catch (cause) {
+    toast(errorText(cause, '保存失败'))
+  } finally {
+    busy.value = false
+  }
 }
 
 async function reloadDetail(): Promise<void> {
@@ -239,6 +280,21 @@ function confirmArchive(project: TeamProject): void {
               <text class="projects-value">
                 {{ projectRoleLabel(detail.access.role) }}（{{ detail.access.source === 'org' ? '组织成员' : '分享' }}）
               </text>
+            </view>
+            <view v-if="detail.access.canEdit" class="projects-detail-row">
+              <text class="projects-label">项目信息</text>
+              <view class="projects-action" role="button" @tap="startEditProject(project)">编辑项目</view>
+            </view>
+            <view v-if="editingId === project.id" class="projects-edit-form">
+              <input v-model="editName" class="projects-input" type="text" placeholder="项目名称" />
+              <input v-model="editGitUrl" class="projects-input" type="text" placeholder="Git 地址（留空清除）" />
+              <input v-model="editBranch" class="projects-input" type="text" placeholder="默认分支（留空保持）" />
+              <view class="projects-edit-actions">
+                <view class="pw-btn is-primary projects-share-btn" :class="{ 'is-disabled': busy }" role="button" @tap="saveProjectEdit(project)">
+                  保存
+                </view>
+                <view class="pw-btn is-ghost projects-share-btn" role="button" @tap="cancelEditProject">取消</view>
+              </view>
             </view>
             <view class="projects-detail-row">
               <text class="projects-label">工作项</text>
@@ -519,6 +575,25 @@ function confirmArchive(project: TeamProject): void {
 .projects-share-btn {
   min-height: 68rpx;
   font-size: var(--text-sm);
+}
+
+.projects-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 12rpx;
+  padding: 16rpx;
+  border-radius: 20rpx;
+  background: var(--surface-2);
+}
+
+.projects-edit-actions {
+  display: flex;
+  gap: 12rpx;
+}
+
+.projects-edit-actions .projects-share-btn {
+  flex: 1;
 }
 
 .projects-shares {
