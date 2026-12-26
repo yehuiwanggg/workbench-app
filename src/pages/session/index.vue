@@ -19,6 +19,8 @@ import { useSessionFollow } from './useSessionFollow'
 import { useSessionQueue } from './useSessionQueue'
 import { useSessionMenus } from './useSessionMenus'
 import { useSessionCatalogs } from './useSessionCatalogs'
+import { useSessionImages } from './useSessionImages'
+import { useSessionChanges } from './useSessionChanges'
 import { toChatItems } from '@/components/chat/timeline-items'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import { earliestSeqOf, fetchInitialHistory } from './initial-history'
@@ -33,8 +35,6 @@ import {
   createGatewaySession,
   executeGatewayCommand,
   GatewayError,
-  getGatewayChanges,
-  getGatewayImage,
   getGatewaySessionState,
   listGatewaySessions,
   promptGatewaySession,
@@ -46,8 +46,6 @@ import {
   setGatewaySessionPermission,
   uploadGatewayAttachment,
   type GatewayPromptAttachment,
-  type GatewayImageRef,
-  type GatewayChangesSummary,
   type GatewayTimelineItem,
 } from '@/api/gateway'
 import {
@@ -62,7 +60,6 @@ import type { QueueRow } from '@/components/chat/queue-types'
 import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
-import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
 import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
@@ -101,16 +98,13 @@ const currentCwd = ref('')
 const title = ref('会话')
 const subtitle = ref('本机工作台')
 const messages = ref<ChatItem[]>([])
-// 图片按 attachmentId 缓存成 data URL，重复进会话不重复下载。
-// 会话内图片 data URI 缓存：长会话/多图不能无限涨内存，超过上限按最久未使用淘汰。
-const IMAGE_CACHE_LIMIT = 60
-const imageCache = ref<BoundedCache<string>>(emptyBoundedCache())
-const imageData = computed(() => imageCache.value.values)
-const imageLoading = new Set<string>()
-// 每轮文件改动摘要按事件 seq 缓存。
-const changesSummary = ref<Record<number, GatewayChangesSummary>>({})
-const changesLoading = new Set<number>()
-const previewSrc = ref('')
+// 图片缓存与每轮改动摘要拆到独立 composable，页面只负责时间线和发送。
+const { imageData, previewSrc, hydrateImages, previewImage, registerLocalImages, resetImages } = useSessionImages(sessionId)
+const { hydrateChanges, changesForRun } = useSessionChanges({
+  sessionId,
+  messages,
+  panelChangesSeqAt: (index) => runPanelOf(index)?.changesSeq,
+})
 // 能否操作这台工作台：头部在线点、输入框和两个 chip 都看这一个状态。
 const online = ref(true)
 // 草稿会话：还没落库，第一条消息发出时才创建。
@@ -405,7 +399,7 @@ onUnload(() => {
   hasHidden = true
   setAttentionFocus('')
   // 离开会话后图片 data URI 没有复用价值，主动释放。
-  imageCache.value = emptyBoundedCache()
+  resetImages()
   stopPolling()
   stopFollowing()
   stopTodoPolling()
@@ -478,42 +472,6 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: 
   return { total: result.total, shown: result.shown, hasEarlier: result.hasEarlier }
 }
 
-/** 拉取时间线里还没缓存的图片；失败不影响文字阅读。 */
-async function hydrateImages(items: GatewayTimelineItem[]): Promise<void> {
-  const refs = items.flatMap((item) => item.imageRefs ?? [])
-  for (const ref of refs) {
-    const id = ref.attachmentId
-    if (imageData.value[id] || imageLoading.has(id)) continue
-    imageLoading.add(id)
-    try {
-      const result = await getGatewayImage(sessionId.value, id)
-      if (result.data) {
-        imageCache.value = putBounded(
-          imageCache.value,
-          id,
-          `data:${result.mediaType || ref.mediaType};base64,${result.data}`,
-          IMAGE_CACHE_LIMIT,
-        )
-      }
-    } catch {
-      // 单张图片失败不影响消息正文。
-    } finally {
-      imageLoading.delete(id)
-    }
-  }
-}
-
-function previewImage(ref: GatewayImageRef): void {
-  const src = imageData.value[ref.attachmentId]
-  if (!src) return
-  // 系统看图器支持双指缩放、保存到相册；不可用时退回页内大图。
-  if (typeof uni.previewImage === 'function') {
-    uni.previewImage({ urls: [src], current: src, indicator: 'none' })
-    return
-  }
-  previewSrc.value = src
-}
-
 /** 消息长按：复制、引用回复、重新发送（仅用户消息）。 */
 function handleMessageAction(role: 'user' | 'assistant', item: ChatItem): void {
   const text = role === 'user' ? userMessageText(item.text) : item.text
@@ -565,51 +523,6 @@ function handleReviewReject(feedback: string): void {
   const text = feedback.trim()
   if (text === '') return
   void send(`退回修改：\n${text}`)
-}
-
-/** 拉取时间线里出现的每轮改动摘要。 */
-async function hydrateChanges(items: GatewayTimelineItem[]): Promise<void> {
-  const seqs: number[] = []
-  for (const item of items) {
-    if (item.kind !== 'changes' || typeof item.seq !== 'number') continue
-    const seq = item.seq
-    if (changesSummary.value[seq] || changesLoading.has(seq)) continue
-    changesLoading.add(seq)
-    seqs.push(seq)
-  }
-  // 一次最多并发 3 个，长会话里多轮改动摘要不用排长队串行等。
-  let index = 0
-  const worker = async (): Promise<void> => {
-    while (index < seqs.length) {
-      const seq = seqs[index]
-      index += 1
-      if (seq === undefined) continue
-      try {
-        const summary = await getGatewayChanges(sessionId.value, seq)
-        changesSummary.value = { ...changesSummary.value, [seq]: summary }
-      } catch {
-        // 单轮改动拉不到不影响聊天。
-      } finally {
-        changesLoading.delete(seq)
-      }
-    }
-  }
-  await Promise.all(Array.from({ length: Math.min(3, seqs.length) }, () => worker()))
-}
-
-/** 某条消息前的执行摘要对应的文件改动；没有改动时返回 null。 */
-function changesForRun(index: number): GatewayChangesSummary | null {
-  // 改动清单挂在轮次开头的执行面板上，但展示在回复末尾（时间戳上面）；
-  // 从当前消息往前找本轮面板，找到用户消息就说明这条不属于任何一轮内容。
-  for (let cursor = index; cursor >= 0; cursor -= 1) {
-    const panel = runPanelOf(cursor)
-    if (panel !== null) {
-      if (panel.changesSeq === undefined) return null
-      return changesSummary.value[panel.changesSeq] ?? null
-    }
-    if (messages.value[cursor]?.role === 'user') return null
-  }
-  return null
 }
 
 /** 子智能体会话的 durable 地址参数；普通会话返回空对象。 */
@@ -1018,27 +931,6 @@ async function loadHistory(): Promise<void> {
   } finally {
     loadingHistory.value = false
   }
-}
-
-/** 把本地选中的图片登记成可渲染的缩略图：App 用本地文件路径，H5 用 object URL。 */
-function registerLocalImages(files: PickedAttachment[]): GatewayImageRef[] {
-  const refs: GatewayImageRef[] = []
-  files.forEach((file, index) => {
-    const key = `local-img-${Date.now()}-${index}`
-    let src = ''
-    try {
-      src =
-        file.file && typeof URL !== 'undefined' && typeof URL.createObjectURL === 'function'
-          ? URL.createObjectURL(file.file)
-          : file.path
-    } catch {
-      src = file.path
-    }
-    if (src === '') return
-    imageCache.value = putBounded(imageCache.value, key, src, IMAGE_CACHE_LIMIT)
-    refs.push({ attachmentId: key, mediaType: file.mediaType ?? 'image/jpeg', name: file.name })
-  })
-  return refs
 }
 
 async function send(text: string, attachments: PickedAttachment[] = []): Promise<boolean> {
