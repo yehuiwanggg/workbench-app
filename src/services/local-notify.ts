@@ -8,6 +8,10 @@ export interface NotifySettings {
   completed: boolean
   /** 锁屏/通知栏隐藏会话标题和内容。 */
   hideContent: boolean
+  /** 免打扰时段（本地通知在时段内静默）。 */
+  quietEnabled: boolean
+  quietStart: string
+  quietEnd: string
 }
 
 export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
@@ -15,6 +19,14 @@ export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   pending: true,
   completed: true,
   hideContent: false,
+  quietEnabled: false,
+  quietStart: '22:00',
+  quietEnd: '08:00',
+}
+
+function normalizeTime(raw: unknown, fallback: string): string {
+  if (typeof raw !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) return fallback
+  return raw
 }
 
 export function normalizeNotifySettings(raw: unknown): NotifySettings {
@@ -25,7 +37,22 @@ export function normalizeNotifySettings(raw: unknown): NotifySettings {
     pending: typeof value.pending === 'boolean' ? value.pending : DEFAULT_NOTIFY_SETTINGS.pending,
     completed: typeof value.completed === 'boolean' ? value.completed : DEFAULT_NOTIFY_SETTINGS.completed,
     hideContent: typeof value.hideContent === 'boolean' ? value.hideContent : DEFAULT_NOTIFY_SETTINGS.hideContent,
+    quietEnabled: typeof value.quietEnabled === 'boolean' ? value.quietEnabled : DEFAULT_NOTIFY_SETTINGS.quietEnabled,
+    quietStart: normalizeTime(value.quietStart, DEFAULT_NOTIFY_SETTINGS.quietStart),
+    quietEnd: normalizeTime(value.quietEnd, DEFAULT_NOTIFY_SETTINGS.quietEnd),
   }
+}
+
+/** 当前是否处于免打扰时段；开始与结束相同视为未设置。 */
+export function isQuietTime(settings: NotifySettings, now = new Date()): boolean {
+  if (!settings.quietEnabled) return false
+  const [startHour, startMinute] = settings.quietStart.split(':').map(Number)
+  const [endHour, endMinute] = settings.quietEnd.split(':').map(Number)
+  const start = startHour * 60 + startMinute
+  const end = endHour * 60 + endMinute
+  if (!Number.isFinite(start) || !Number.isFinite(end) || start === end) return false
+  const current = now.getHours() * 60 + now.getMinutes()
+  return start < end ? current >= start && current < end : current >= start || current < end
 }
 
 export function loadNotifySettings(): NotifySettings {
@@ -72,6 +99,7 @@ export function notifyLocal(input: LocalNotifyInput): boolean {
   if (typeof uni === 'undefined') return false
   const settings = loadNotifySettings()
   if (!settings.enabled) return false
+  if (isQuietTime(settings)) return false
   const title = settings.hideContent ? 'Workbench' : input.title
   const content = settings.hideContent ? '有新事项需要处理' : input.content
   const api = uni as unknown as UniWithPush
