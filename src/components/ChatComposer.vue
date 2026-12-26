@@ -11,7 +11,16 @@ import {
   quoteDraft,
   saveQuickPhrases,
 } from '@/services/quick-phrases'
-import type { GatewayCommand } from '@/api/gateway'
+import { transcribeGatewaySpeech, type GatewayCommand } from '@/api/gateway'
+import { errorText } from '@/services/workbench-connection'
+import {
+  VOICE_AUDIO_FORMAT,
+  cancelVoiceRecording,
+  readRecordedAudioBase64,
+  startVoiceRecording,
+  stopVoiceRecording,
+  voiceInputAvailable,
+} from '@/services/voice-input'
 
 const props = defineProps<{
   running?: boolean
@@ -110,10 +119,62 @@ function applyCommand(command: GatewayCommand): void {
   })
 }
 
+/* ---------------- 语音输入（App 端） ---------------- */
+
+const voiceAvailable = voiceInputAvailable()
+const recording = ref(false)
+const transcribing = ref(false)
+
 const placeholderText = computed(
-  () => props.sending ? '正在发送…' : attaching.value ? '正在导入附件…'
+  () => props.sending ? '正在发送…' : recording.value ? '正在录音，再点一次麦克风结束'
+    : transcribing.value ? '正在识别语音…' : attaching.value ? '正在导入附件…'
     : props.offline ? '工作台离线，暂时不能发送' : props.placeholder || '给工作台发消息…',
 )
+
+async function toggleVoice(): Promise<void> {
+  if (props.offline || props.sending || transcribing.value) {
+    if (props.offline) toast('工作台离线，暂时不能使用语音')
+    return
+  }
+  if (!voiceAvailable) {
+    toast('请在手机 App 内使用语音输入')
+    return
+  }
+  if (!recording.value) {
+    if (!startVoiceRecording()) {
+      toast('无法开始录音')
+      return
+    }
+    recording.value = true
+    return
+  }
+  recording.value = false
+  transcribing.value = true
+  try {
+    const { tempFilePath, duration } = await stopVoiceRecording()
+    if (duration > 0 && duration < 500) {
+      toast('说话时间太短')
+      return
+    }
+    const audio = await readRecordedAudioBase64(tempFilePath)
+    const result = await transcribeGatewaySpeech({
+      audio,
+      format: VOICE_AUDIO_FORMAT,
+      language: 'zh',
+    })
+    const text = (result.text ?? '').trim()
+    if (text === '') {
+      toast('没有识别到语音内容')
+      return
+    }
+    insertText(text)
+    toast('已转写')
+  } catch (cause) {
+    toast(errorText(cause, '语音输入失败'))
+  } finally {
+    transcribing.value = false
+  }
+}
 
 /* ---------------- 草稿按会话缓存 ---------------- */
 
@@ -252,6 +313,7 @@ onMounted(() => {
 let disposed = false
 onBeforeUnmount(() => {
   disposed = true
+  if (recording.value) cancelVoiceRecording()
   flushDraft()
 })
 
@@ -408,6 +470,10 @@ function send(): void {
   if (props.offline) {
     toast('工作台离线，暂时不能发送')
     return
+  }
+  if (recording.value) {
+    cancelVoiceRecording()
+    recording.value = false
   }
   // 面板还开着说明用户还没选完命令：先补全，不把半截 "/go" 当成命令发出去。
   if (isSlashOpen.value && slashItems.value.length > 0) {
@@ -577,6 +643,17 @@ defineExpose({ restoreInput, insertQuote })
         </view>
       </view>
       <view v-if="!simple" class="cw-toolbar">
+        <view
+          v-if="voiceAvailable"
+          class="cw-add"
+          :class="{ 'is-disabled': offline || sending || transcribing, 'is-open': recording }"
+          role="button"
+          :aria-label="recording ? '结束录音' : '语音输入'"
+          @tap="toggleVoice"
+        >
+          <text v-if="transcribing" class="cw-add-loading">…</text>
+          <AppIcon v-else name="microphone" :size="16" :stroke-width="2" :tone="recording ? 'primary' : 'muted'" />
+        </view>
         <view class="cw-add-wrap">
           <view
             class="cw-add"

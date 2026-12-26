@@ -832,3 +832,17 @@ export function updateGatewaySchedule(
 export function deleteGatewaySchedule(id: string): Promise<{ ok: boolean; deleted: boolean }> {
   return request({ path: `/schedules/${encodeURIComponent(id)}`, method: 'DELETE', timeoutMs: 20_000 })
 }
+
+/** 语音转写：把录音 base64 交给桌面桥，由 DSH speechToText 返回文字。 */
+export function transcribeGatewaySpeech(input: {
+  audio: string
+  format: string
+  language?: string
+}): Promise<{ ok: boolean; text: string; audioSeconds?: number; inferenceSeconds?: number }> {
+  return request({
+    path: '/speech/transcribe',
+    method: 'POST',
+    body: input,
+    timeoutMs: 130_000,
+  })
+}

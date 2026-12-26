@@ -4,6 +4,14 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 语音输入（未发布）
+
+- 桌面桥新增 `POST /speech/transcribe`（网关代理）：接收 base64 录音（aac/mp3/wav，≤8 MB）；非 wav 用 FFmpeg（`PERSON_WORKBENCH_FFMPEG` 或 PATH）转 16k 单声道 WAV，再交给 DSH `speechToText.resolve/transcribe`；未启用语音识别返回 503 `speech_unavailable`，缺 FFmpeg 返回 503 `ffmpeg_unavailable`。
+- App 新增 `services/voice-input.ts`：`uni.getRecorderManager` 录音（aac / 16k / 单声道 / 最长 60 秒），`plus.io.FileReader` 读 base64；H5/无录音能力时隐藏语音按钮。
+- 输入框工具栏新增麦克风按钮（非 `simple` 模式）：点一下开始录音、再点一次结束并转写，识别结果填入输入框；离线、发送中、识别中禁用；离开页面或发送时取消录音。
+- **限制**：桌面端 DSH 必须启用 `speechToText` 并配置可用识别 provider；非 wav 需要本机 FFmpeg；当前语言提示固定 `zh`；未做真机验证。
+- **验证**：App `npm run check` 通过（48 个测试文件 226 项 + H5 构建）；桌面端 bridge 路由 12 项、gateway 路由 19 项通过。未发布。
+
 ## 2026-12-26 团队成员管理（未发布）
 
 - 新增 `api/team.ts`：读取组织成员、按用户名添加成员、修改角色、移除/退出。

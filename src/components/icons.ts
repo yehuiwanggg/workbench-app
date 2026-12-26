@@ -62,6 +62,8 @@ const ICONS: Record<string, string> = {
     '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="m4.8 17.2 4.5-4.5 3.9 3.9 2.2-2.2 4 4"/>',
   camera:
     '<path d="M4 8.5h3l1.4-2h7.2L17 8.5h3v10H4z"/><circle cx="12" cy="13.5" r="3.2"/>',
+  microphone:
+    '<rect x="9" y="3.5" width="6" height="10.5" rx="3"/><path d="M5.5 11.5a6.5 6.5 0 0 0 13 0M12 18v2.5M9 20.5h6"/>',
   user:
     '<circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.5 3.1-5.6 7-5.6s7 2.1 7 5.6"/>',
   team:
