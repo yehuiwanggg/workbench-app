@@ -4,6 +4,14 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 团队成员管理（未发布）
+
+- 新增 `api/team.ts`：读取组织成员、按用户名添加成员、修改角色、移除/退出。
+- 「我的」新增「团队成员」入口（`pages/team/index.vue`）：展示组织名、我的角色与成员列表；所有者/管理员可添加成员（成员/管理员）并调整角色或移除，管理员不能操作其他管理员与所有者；普通成员只能查看或退出组织。
+- `api/http.ts` 的 `RequestMethod` 增加 `PATCH`（uni 类型声明缺 PATCH，调用处做了类型收窄）。
+- 依赖控制面部署 `/cp/v1/orgs/:id/members` 系列接口；当前只做成员管理，项目共享、任务分配与组织数据隔离待后续。
+- **验证**：App `npm run check` 通过（47 个测试文件 224 项 + H5 构建）；控制面 `test/team.test.ts` 2 项、共 36 项测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 拍照直发（未发布）
 
 - `wb-attachments` 插件新增 Android `capturePhoto`：调系统相机（`ACTION_IMAGE_CAPTURE` 缩略图方式，不申请 CAMERA 权限、不向相机暴露 file://），结果写入私有缓存 `wb-import-camera-*.jpg`；鸿蒙端返回「暂不支持应用内拍照」。

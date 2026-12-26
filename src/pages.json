@@ -37,6 +37,12 @@
       "style": {
         "navigationBarTitleText": "定时任务"
       }
+    },
+    {
+      "path": "pages/team/index",
+      "style": {
+        "navigationBarTitleText": "团队成员"
+      }
     }
   ],
   "globalStyle": {

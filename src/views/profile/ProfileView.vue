@@ -73,6 +73,10 @@ function checkUpdate(): void {
   void checkForUpdate({ manual: true })
 }
 
+function openTeam(): void {
+  uni.navigateTo({ url: '/pages/team/index' })
+}
+
 async function showAbout(): Promise<void> {
   const current = appVersion.versionName
   try {
@@ -199,6 +203,11 @@ defineExpose({ refresh })
         <view class="pw-row-icon"><AppIcon name="monitor" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">工作台</text></view>
         <text class="pw-row-value">{{ workbenchValue }}</text>
+        <AppIcon name="chevron-right" :size="15" tone="faint" />
+      </view>
+      <view class="pw-row" role="button" @tap="openTeam">
+        <view class="pw-row-icon"><AppIcon name="team" :size="20" tone="primary" /></view>
+        <view class="pw-row-main"><text class="pw-row-title">团队成员</text></view>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
       <AppLockSettings />

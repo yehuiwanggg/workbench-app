@@ -20,7 +20,7 @@ const NON_RETRYABLE_AUTH_PATHS = [
   '/cp/v1/auth/logout',
 ]
 
-export type RequestMethod = 'GET' | 'POST' | 'PUT' | 'DELETE'
+export type RequestMethod = 'GET' | 'POST' | 'PUT' | 'PATCH' | 'DELETE'
 
 /** 重试判定只依赖路径、方法和显式标记，单测可以直接构造。 */
 export interface RetryRequestOptions {
@@ -117,7 +117,8 @@ function rawRequest<T>(options: RequestOptions, token: string): Promise<T> {
   return new Promise<T>((resolve, reject) => {
     uni.request({
       url: `${serverUrl}${options.path}`,
-      method: options.method ?? 'GET',
+      // uni 的类型声明没有 PATCH（运行时支持），这里显式收窄给类型检查。
+      method: (options.method ?? 'GET') as 'GET' | 'POST' | 'PUT' | 'DELETE' | 'OPTIONS' | 'HEAD' | 'TRACE' | 'CONNECT',
       data: options.body,
       timeout: REQUEST_TIMEOUT_MS,
       header: {
