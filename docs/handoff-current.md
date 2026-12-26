@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 1.0.5 WGT 已发布（首页标题缩小）
+
+- 首页标题不再使用 `--text-lg`（大字号模式下为 20px），改为正文令牌 `--text-base`（默认 14px / 小字号 13px / 大字号 16px），并补齐 `theme.scss` 中 `--text-2xs`、`--text-md` 在小/大字号下的覆盖。
+- 已制作并发布 `__UNI__99DA4AF__20261226__v145.wgt`（1.0.5 / versionCode 145，大小 1,198,475 字节，sha256 `ae6100b4ec8c44143ccb06be1f578c232c2ecaa7719f5e5b1e23f8b39e78a715`），`latest.json` 的 `wgt` 已更新，旧清单备份为 `latest-1.0.4-<时间>.json`。
+- 已校验 WGT 包内 `pages/shell/index.css` 包含 `.pw-page-title.home-title{font-size:var(--text-base)}`，控制面接口返回 `wgt=1.0.5/145`，下载地址 HEAD 200。
+- **验证**：App `npm run check` 通过（57 个测试文件 272 项 + H5 构建）。
+
 ## 2026-12-26 1.0.4 WGT 已发布
 
 - 通过 HBuilderX CLI 制作 `__UNI__99DA4AF__20261226__v144.wgt`（versionCode 144 / versionName 1.0.4，大小 1,198,451 字节，sha256 `079f16b0852f5beff3e6561a0d4cb93d8d06a8f5b5a131d727bcca8d3d1e56fb`）。

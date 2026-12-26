@@ -250,7 +250,7 @@ defineExpose({ refresh: load })
     <view class="pw-page-head">
       <view>
         <text class="pw-eyebrow">个人空间</text>
-        <text class="pw-page-title is-small">首页</text>
+        <text class="pw-page-title home-title">首页</text>
       </view>
       <view
         class="pw-icon-btn is-surface"
@@ -443,6 +443,13 @@ defineExpose({ refresh: load })
 </template>
 
 <style scoped lang="scss">
+.pw-page-title.home-title {
+  font-size: var(--text-base);
+  font-weight: 650;
+  line-height: 1.2;
+  letter-spacing: 0;
+}
+
 .pw-icon-btn.is-spinning :deep(.app-icon) {
   animation: home-spin 800ms linear infinite;
 }
