@@ -15,6 +15,7 @@ import { useSession } from '@/stores/session'
 import { isTabKey, type TabKey } from '@/types/navigation'
 import { useAppearance } from '@/services/appearance'
 import { syncAppLockState } from '@/services/app-lock'
+import { registerPushDevice } from '@/services/push'
 
 const session = useSession()
 const { themeClass, fontClass } = useAppearance()
@@ -48,6 +49,7 @@ onShow(() => {
   }
   if (!shownOnce) {
     shownOnce = true
+    void registerPushDevice()
     return
   }
   if (!hasHidden) return

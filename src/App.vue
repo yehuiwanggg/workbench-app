@@ -7,6 +7,10 @@ import { startAttentionCenter, stopAttentionCenter } from '@/stores/attentions'
 import { isAppLockEnabled, LOCK_AFTER_BACKGROUND_MS, lockApp } from '@/services/app-lock'
 import { resetTaskWatcher, startTaskWatcher, stopTaskWatcher } from '@/stores/task-watcher'
 import { startTaskFeed, stopTaskFeed } from '@/stores/task-feed'
+import { listenPushClicks, registerPushDevice } from '@/services/push'
+import { currentBinding, listBindings, setCurrentBinding } from '@/services/bindings'
+import { resetConnectionCache } from '@/services/connection-status'
+import { pushSessionId, pushWorkbenchId } from '@/utils/push'
 
 let hiddenAt = 0
 
@@ -24,8 +28,28 @@ onLaunch(() => {
   // 应用锁开启时，冷启动先进入锁定态，解锁前不能看到会话内容。
   if (useSession().signedIn && isAppLockEnabled()) lockApp()
   registerNotificationClick()
+  registerSystemPushClick()
+  if (useSession().signedIn) void registerPushDevice()
   scheduleUpdateCheck()
 })
+
+/** 点击系统推送：切到对应工作台并打开会话；没有工作台信息时只打开会话。 */
+function registerSystemPushClick(): void {
+  listenPushClicks((payload) => {
+    const sessionId = pushSessionId(payload)
+    if (sessionId === '') return
+    const workbenchId = pushWorkbenchId(payload)
+    if (workbenchId !== '' && currentBinding()?.id !== workbenchId
+      && listBindings().some((binding) => binding.id === workbenchId)) {
+      setCurrentBinding(workbenchId)
+      resetConnectionCache()
+    }
+    uni.navigateTo({
+      url: `/pages/session/index?id=${encodeURIComponent(sessionId)}`,
+      fail: () => uni.reLaunch({ url: '/pages/shell/index?tab=sessions' }),
+    })
+  })
+}
 
 function parsePushPayload(raw: unknown): Record<string, unknown> | null {
   if (raw === null || raw === undefined) return null
@@ -73,6 +97,7 @@ onShow(() => {
   if (useSession().signedIn) {
     startTaskWatcher()
     startTaskFeed()
+    void registerPushDevice()
   }
 })
 

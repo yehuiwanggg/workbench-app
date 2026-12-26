@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 系统推送接入（未发布）
+
+- 新增 `services/push.ts` 与 `utils/push.ts`：App 启动/回到前台且已登录时，若运行时有 `uni.getPushClientId` 则取 cid 并登记到控制面 `POST /cp/v1/push/devices`；监听 `uni.onPushMessage` 的 click，按 payload 里的 `workbenchId` 切换绑定并打开对应会话。
+- 解析点击 payload 时兼容对象/JSON 字符串与 `data.payload` 嵌套（`utils/push.ts` 3 项测试）；本地通知设置说明更新为“锁屏推送需在打包时启用 UniPush，并在控制面配置 CP_PUSH_ENDPOINT”。
+- **限制**：仓库未改 `manifest.json` 的推送模块，打包 APK 前需在 HBuilderX 启用 UniPush 2.0；控制面需部署 `0005_push_devices` 并配置 `CP_PUSH_ENDPOINT`/`CP_PUSH_TOKEN`，由部署方接好 UniPush 云函数或自建推送代理。未启用时 App 自动跳过，继续使用本地通知。
+- **验证**：App `npm run check` 通过（50 个测试文件 232 项 + H5 构建）；控制面 `test/push.test.ts` 2 项、共 39 项测试通过。未做真机推送验收，未发布。
+
 ## 2026-12-26 团队项目与分享（未发布）
 
 - 新增 `api/projects.ts` 与「我的 → 团队项目」页面（`pages/team-projects/index.vue`）：列出组织项目与分享给我的项目，创建项目（名称/Git 地址/默认分支），展开查看权限与分享列表；组织所有者/管理员可按账号分享为「只读/可编辑」、取消分享、归档项目。

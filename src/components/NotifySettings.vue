@@ -34,7 +34,9 @@ function toggle(key: keyof NotifySettings, event: Event): void {
         @change="toggle(row.key, $event)"
       />
     </view>
-    <text class="notify-note">应用被系统清理后无法自行提醒；锁屏推送需要接入系统推送通道。</text>
+    <text class="notify-note">
+      应用被系统清理后无法自行提醒；锁屏推送需在打包时启用 UniPush，并在控制面配置 CP_PUSH_ENDPOINT。
+    </text>
   </view>
 </template>
 
