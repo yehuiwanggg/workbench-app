@@ -19,6 +19,16 @@ export interface WorkItem {
   reviewNote: string
 }
 
+export interface MyWorkItem extends WorkItem {
+  projectName: string
+  orgName: string
+}
+
+export async function listMyWorkItems(): Promise<MyWorkItem[]> {
+  const result = await request<{ items: MyWorkItem[] }>({ path: '/cp/v1/work-items/mine' })
+  return Array.isArray(result.items) ? result.items : []
+}
+
 export async function listWorkItems(projectId: string): Promise<WorkItem[]> {
   const result = await request<{ items: WorkItem[] }>({
     path: `/cp/v1/projects/${encodeURIComponent(projectId)}/work-items`,

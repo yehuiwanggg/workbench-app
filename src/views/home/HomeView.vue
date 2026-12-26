@@ -16,6 +16,9 @@ import { isActiveState, isFinishedState, isWaitingState, taskStateLabel } from '
 import type { RemoteTask } from '@/api/tasks'
 import { loadSessionListCache, saveSessionListCache } from '@/services/offline-cache'
 import type { TabKey } from '@/types/navigation'
+import { listMyWorkItems, type MyWorkItem } from '@/api/work-items'
+import { workItemStatusLabel } from '@/utils/work-item'
+import { useSession } from '@/stores/session'
 
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{
@@ -36,6 +39,8 @@ const currentId = ref(currentBinding()?.id ?? '')
 const offlineAt = ref(0)
 const { pending } = useAttentionCenter()
 const { tasks: remoteTasks, loaded: remoteLoaded, refresh: refreshRemoteTasks } = useTaskFeed()
+const session = useSession()
+const myWorkItems = ref<MyWorkItem[]>([])
 
 let loadToken = 0
 let deviceToken = 0
@@ -147,6 +152,7 @@ async function load(): Promise<void> {
   else refreshing.value = true
   error.value = ''
   void refreshRemoteTasks()
+  void loadMyWorkItems()
   try {
     const [connection, list] = await Promise.all([
       probeWorkbenchConnection(),
@@ -179,6 +185,26 @@ async function load(): Promise<void> {
       refreshing.value = false
     }
   }
+}
+
+async function loadMyWorkItems(): Promise<void> {
+  if (!session.signedIn) {
+    myWorkItems.value = []
+    return
+  }
+  try {
+    const items = await listMyWorkItems()
+    // 首页只展示还没完成的任务，最多 5 条。
+    myWorkItems.value = items.filter((item) => item.status !== 'done').slice(0, 5)
+  } catch {
+    // 控制面未升级或离线时不影响首页其他区块。
+  }
+}
+
+function openWorkItems(item: MyWorkItem): void {
+  uni.navigateTo({
+    url: `/pages/work-items/index?projectId=${encodeURIComponent(item.projectId)}&name=${encodeURIComponent(item.projectName || '项目')}`,
+  })
 }
 
 async function loadDevices(): Promise<void> {
@@ -379,6 +405,34 @@ defineExpose({ refresh: load })
             <view class="pw-row-main">
               <text class="pw-row-title">{{ item.title }}</text>
               <text class="pw-row-sub">{{ item.project }} · {{ stampText(item.stamp) }}</text>
+            </view>
+            <AppIcon name="chevron-right" :size="15" tone="faint" />
+          </view>
+        </view>
+      </view>
+
+      <view v-if="myWorkItems.length > 0" class="home-section">
+        <view class="pw-section-head">
+          <text class="pw-section-title">我的团队任务</text>
+          <text class="pw-section-count">{{ myWorkItems.length }}</text>
+        </view>
+        <view class="home-card-list">
+          <view
+            v-for="item in myWorkItems"
+            :key="item.id"
+            class="pw-row home-task-row"
+            role="button"
+            @tap="openWorkItems(item)"
+          >
+            <view class="home-work-mark">
+              <AppIcon name="check" :size="15" :tone="item.status === 'review' ? 'primary' : 'muted'" />
+            </view>
+            <view class="pw-row-main">
+              <text class="pw-row-title">{{ item.title }}</text>
+              <text class="pw-row-sub">
+                {{ item.projectName || '项目' }} · {{ workItemStatusLabel(item.status) }}
+                {{ item.assigneeUserId ? '' : ' · 未分配' }}
+              </text>
             </view>
             <AppIcon name="chevron-right" :size="15" tone="faint" />
           </view>
@@ -594,6 +648,17 @@ defineExpose({ refresh: load })
   justify-content: center;
   border-radius: 16rpx;
   background: var(--success-soft);
+}
+
+.home-work-mark {
+  flex: none;
+  width: 48rpx;
+  height: 48rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 16rpx;
+  background: var(--surface-2);
 }
 
 .home-offline-tip {
