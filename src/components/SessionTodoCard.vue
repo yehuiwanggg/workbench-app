@@ -76,7 +76,7 @@ function toggle(): void {
   padding: 12rpx 20rpx;
   border-radius: 18rpx;
   border: 1rpx solid rgba(11, 99, 240, 0.12);
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cw-todo-head {

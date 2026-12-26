@@ -27,7 +27,7 @@ const boxStyle = computed(() => ({
 </script>
 
 <template>
-  <view class="app-icon" aria-hidden="true" :style="boxStyle" />
+  <view class="app-icon" :class="`tone-${tone ?? 'ink'}`" aria-hidden="true" :style="boxStyle" />
 </template>
 
 <style scoped>

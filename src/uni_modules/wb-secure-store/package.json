@@ -1,0 +1,14 @@
+{
+  "id": "wb-secure-store",
+  "displayName": "工作台安全存储",
+  "version": "1.0.0",
+  "description": "Android Keystore 加密存储登录令牌与设备私钥",
+  "license": "MIT",
+  "dcloudext": {
+    "type": "uts"
+  },
+  "uni_modules": {
+    "dependencies": [],
+    "encrypt": []
+  }
+}

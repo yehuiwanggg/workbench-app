@@ -4,6 +4,29 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 外观、消息操作、常用语与安全加固（未发布）
+
+**外观**
+
+- 新增 `styles/theme.scss`：浅色/深色/跟随系统；Shell、会话页、登录页根节点挂 `.theme-dark` / `.theme-light` 与 `.font-small|normal|large`。半透明白底、暖色提示等改为 `--surface-translucent` / `--surface-glass` / `--surface-ghost` / `--warm-*` 变量，深色下图标按 tone 反白或提亮。
+- 「我的」新增主题（跟随系统/浅色/深色）与字体大小（小/标准/大）；App 端各页面独立 webview，页面 `onShow` 会重读本机偏好。
+
+**会话**
+
+- 消息气泡长按：复制文字、引用回复（最多 6 行引用前缀）、用户消息可重新发送（确认后走发送链路）。
+- 图片预览改用 `uni.previewImage`（双指缩放、保存到相册），不可用时回退页内大图。
+- 输入框“+”菜单新增常用语与粘贴：常用语可点选填入、把当前输入存为常用语（最多 12 条、单条 120 字）、长按删除；粘贴读取剪贴板追加到输入框。
+
+**安全**
+
+- 新增 `src/uni_modules/wb-secure-store` UTS 插件：Android Keystore AES-GCM 加密后把密文放 SharedPreferences；HarmonyOS 暂回退普通存储。登录态与设备私钥迁移到安全存储，旧明文对象自动迁移并清理；旧基座/H5 自动退回普通存储。
+- 应用锁：4-6 位数字 PIN（只存加盐 SHA-256），可选指纹解锁；冷启动与后台超过 30 秒自动锁定；锁定页支持退出登录；「我的」里设置/关闭/切换指纹。`manifest.json` 增加 `Fingerprint` 模块。
+- 退出/切换账号清理当前账号的本地草稿。
+- **发布注意**：新增原生插件与 `Fingerprint` 模块，下一次发布必须重新打包 APK（WGT 不能带新原生插件）。
+- 新增测试：`appearance`（2）、`app-lock`（2）、`quick-phrases`（2）、`secure-storage`（3）。
+
+**验证**：`npm run check` 通过（`vue-tsc`、39 个测试文件 199 项、H5 构建）。未做真机验收，未打 WGT/APK。
+
 ## 2026-12-26 会话页可靠性修复 + 会话列表搜索/置顶/多选归档（未发布）
 
 **会话页（对应审计 H-1/H-2/H-3、M-1/M-2/M-3、L-1/L-2/L-3）**

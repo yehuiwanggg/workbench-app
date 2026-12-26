@@ -32,6 +32,7 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'load-history'): void
   (event: 'preview-image', ref: GatewayImageRef): void
+  (event: 'message-action', role: 'user' | 'assistant', item: ChatTimelineItem): void
 }>()
 
 // 补历史时不用 scroll-into-view 跳回去（会先闪一下再跳），改成量出新增内容高度后
@@ -371,7 +372,11 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
               <text class="cw-user-file-name">{{ name }}</text>
             </view>
           </view>
-          <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
+          <view
+            v-if="displayUserText(item)"
+            class="cw-user-bubble"
+            @longpress="emit('message-action', 'user', item)"
+          >{{ displayUserText(item) }}</view>
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
         <view
@@ -379,7 +384,11 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
           :id="messageElementId(item.key)"
           class="cw-assistant"
         >
-          <view v-if="item.text" class="cw-assistant-bubble">
+          <view
+            v-if="item.text"
+            class="cw-assistant-bubble"
+            @longpress="emit('message-action', 'assistant', item)"
+          >
             <ChatMarkdown :text="item.text" />
           </view>
           <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">
@@ -584,7 +593,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
   height: 68rpx;
   border: 1rpx solid var(--line);
   border-radius: 50%;
-  background: rgba(255, 255, 255, 0.96);
+  background: var(--surface-translucent);
   box-shadow: 0 8rpx 24rpx rgba(15, 23, 42, 0.14);
 }
 

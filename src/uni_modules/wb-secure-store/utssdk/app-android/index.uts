@@ -1,0 +1,19 @@
+import { UTSAndroid } from 'io.dcloud.uts'
+import SecureStore from 'uts.sdk.modules.wbSecureStore.SecureStore'
+
+export function secureSet(key: string, value: string): boolean {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) return false
+  return SecureStore.put(context, key, value)
+}
+
+export function secureGet(key: string): string | null {
+  const context = UTSAndroid.getAppContext()
+  if (context == null) return null
+  return SecureStore.get(context, key)
+}
+
+export function secureRemove(key: string): void {
+  const context = UTSAndroid.getAppContext()
+  if (context != null) SecureStore.remove(context, key)
+}

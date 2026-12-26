@@ -171,3 +171,16 @@ export function clearDraft(sessionId: string): void {
   if (id === '') return
   deleteDraft(id)
 }
+
+/** 退出/切换账号时清掉当前账号所有会话的本地草稿（可能包含未发出的聊天内容）。 */
+export function clearAccountDrafts(): void {
+  try {
+    const info = uni.getStorageInfoSync() as { keys?: string[] }
+    const prefix = `${accountStorageKey(STORAGE_PREFIX)}:`
+    for (const key of info.keys ?? []) {
+      if (typeof key === 'string' && key.startsWith(prefix)) uni.removeStorageSync(key)
+    }
+  } catch {
+    // 清理失败不影响退出登录。
+  }
+}

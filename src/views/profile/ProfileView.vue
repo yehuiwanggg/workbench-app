@@ -1,16 +1,19 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockSettings from '@/components/AppLockSettings.vue'
 import { checkForUpdate, getAppVersion } from '@/services/app-update'
 import { currentBinding, listBindings } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { signOut, useSession } from '@/stores/session'
+import { useAppearanceState, type FontScale, type ThemePreference } from '@/services/appearance'
 import type { TabKey } from '@/types/navigation'
 
 const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ navigate: [tab: TabKey] }>()
 
 const session = useSession()
+const { appearance, setTheme, setFontScale } = useAppearanceState()
 const busy = ref(false)
 const boundCount = ref(listBindings().length)
 const boundName = ref('')
@@ -29,6 +32,27 @@ const displayName = computed(
 const initial = computed(() => displayName.value.slice(0, 1).toUpperCase())
 const workbenchValue = computed(() => `${boundCount.value} 台`)
 const workbenchName = computed(() => boundName.value || '未配对')
+
+const themeOptions: Array<{ id: ThemePreference; label: string }> = [
+  { id: 'system', label: '跟随系统' },
+  { id: 'light', label: '浅色' },
+  { id: 'dark', label: '深色' },
+]
+const fontOptions: Array<{ id: FontScale; label: string }> = [
+  { id: 'small', label: '小' },
+  { id: 'normal', label: '标准' },
+  { id: 'large', label: '大' },
+]
+
+function chooseTheme(theme: ThemePreference): void {
+  if (appearance.value.theme === theme) return
+  setTheme(theme)
+}
+
+function chooseFontScale(fontScale: FontScale): void {
+  if (appearance.value.fontScale === fontScale) return
+  setFontScale(fontScale)
+}
 
 function refresh(): void {
   boundCount.value = listBindings().length
@@ -106,12 +130,43 @@ defineExpose({ refresh })
     </view>
 
     <view class="pw-settings-card profile-settings">
+      <view class="appearance-row">
+        <view class="pw-row-main"><text class="pw-row-title">主题</text></view>
+        <view class="segmented">
+          <view
+            v-for="item in themeOptions"
+            :key="item.id"
+            class="segmented-item"
+            :class="{ 'is-active': appearance.theme === item.id }"
+            role="button"
+            @tap="chooseTheme(item.id)"
+          >
+            {{ item.label }}
+          </view>
+        </view>
+      </view>
+      <view class="appearance-row">
+        <view class="pw-row-main"><text class="pw-row-title">字体大小</text></view>
+        <view class="segmented">
+          <view
+            v-for="item in fontOptions"
+            :key="item.id"
+            class="segmented-item"
+            :class="{ 'is-active': appearance.fontScale === item.id }"
+            role="button"
+            @tap="chooseFontScale(item.id)"
+          >
+            {{ item.label }}
+          </view>
+        </view>
+      </view>
       <view class="pw-row" role="button" @tap="emit('navigate', 'workbenches')">
         <view class="pw-row-icon"><AppIcon name="monitor" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">工作台</text></view>
         <text class="pw-row-value">{{ workbenchValue }}</text>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
+      <AppLockSettings />
       <view class="pw-row" role="button" @tap="toast(`Workbench ${appVersion.versionName}`)">
         <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">关于 Workbench</text></view>
@@ -178,5 +233,38 @@ defineExpose({ refresh })
   color: var(--faint);
   font-size: var(--text-xs);
   text-align: center;
+}
+
+.appearance-row {
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 24rpx;
+  border-bottom: 1rpx solid var(--line);
+}
+
+.segmented {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 6rpx;
+  padding: 6rpx;
+  border-radius: 20rpx;
+  background: var(--surface-2);
+}
+
+.segmented-item {
+  padding: 10rpx 18rpx;
+  border-radius: 16rpx;
+  color: var(--muted);
+  font-size: var(--text-xs);
+  line-height: 1.3;
+}
+
+.segmented-item.is-active {
+  background: var(--surface);
+  color: var(--primary);
+  font-weight: 600;
+  box-shadow: var(--shadow-1);
 }
 </style>

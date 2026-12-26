@@ -3,6 +3,7 @@ import { p256 } from '@noble/curves/p256'
 import { numberToBytesBE } from '@noble/curves/utils'
 import type { DevicePublicKey } from '@/types/control-plane'
 import { secureRandomBytes } from '@/services/secure-random'
+import { secureStorageGet, secureStorageSet } from '@/services/secure-storage'
 
 const IDENTITY_KEY = 'workbench.device-identity.v1'
 
@@ -29,8 +30,9 @@ function toBase64Url(bytes: Uint8Array): string {
 }
 
 export function loadOrCreateDeviceIdentity(): DeviceIdentity {
-  const cached = uni.getStorageSync(accountStorageKey(IDENTITY_KEY)) as DeviceIdentity | ''
-  if (cached && cached.publicKey && cached.privateKey) return cached
+  const storageKey = accountStorageKey(IDENTITY_KEY)
+  const cached = readIdentity(storageKey)
+  if (cached) return cached
 
   // 不能用 p256.utils.randomPrivateKey()：uni-app App 运行时没有 Web Crypto 会直接抛错。
   // 先取 32 字节安全随机数交给 noble 归一到曲线阶内，再转回标准 32 字节私钥。
@@ -46,8 +48,32 @@ export function loadOrCreateDeviceIdentity(): DeviceIdentity {
       y: toBase64Url(uncompressed.slice(33, 65)),
     },
   }
-  uni.setStorageSync(accountStorageKey(IDENTITY_KEY), identity)
+  secureStorageSet(storageKey, JSON.stringify(identity))
   return identity
+}
+
+function readIdentity(storageKey: string): DeviceIdentity | null {
+  const raw = secureStorageGet(storageKey)
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<DeviceIdentity> | null
+      if (parsed && parsed.publicKey && typeof parsed.privateKey === 'string' && parsed.privateKey !== '') {
+        return parsed as DeviceIdentity
+      }
+    } catch {
+      // 密文损坏时继续尝试旧版明文对象。
+    }
+  }
+  try {
+    const legacy = uni.getStorageSync(storageKey) as DeviceIdentity | '' | null
+    if (legacy && typeof legacy === 'object' && legacy.publicKey && typeof legacy.privateKey === 'string') {
+      secureStorageSet(storageKey, JSON.stringify(legacy))
+      return legacy
+    }
+  } catch {
+    // 没有旧数据
+  }
+  return null
 }
 
 export function detectDeviceName(): string {
@@ -61,4 +87,3 @@ export function detectDeviceName(): string {
     return '我的手机'
   }
 }
-

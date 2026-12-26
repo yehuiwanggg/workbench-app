@@ -69,8 +69,8 @@ const menuStyle = computed(() => ({
   flex-direction: column;
   padding: 4rpx 0;
   border-radius: 20rpx;
-  border: 1rpx solid #e3e9f4;
-  background: #ffffff;
+  border: 1rpx solid var(--line-strong);
+  background: var(--surface);
   box-shadow: 0 18rpx 48rpx rgba(15, 23, 42, 0.18);
   overflow: hidden;
 }
@@ -93,11 +93,11 @@ const menuStyle = computed(() => ({
 }
 
 .cw-more-item + .cw-more-item {
-  border-top: 1rpx solid #eef2f9;
+  border-top: 1rpx solid var(--line);
 }
 
 .cw-more-item:active {
-  background: #f5f8ff;
+  background: var(--surface-2);
 }
 
 .cw-more-item text {

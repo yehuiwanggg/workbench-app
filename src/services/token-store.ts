@@ -1,5 +1,6 @@
 import type { Account } from '@/types/control-plane'
 import { parseHttpUrl } from '@/utils/http-url'
+import { secureStorageGet, secureStorageRemove, secureStorageSet } from '@/services/secure-storage'
 
 const SESSION_KEY = 'workbench.session.v1'
 const SERVER_KEY = 'workbench.server.v1'
@@ -44,7 +45,32 @@ function read<T>(key: string): T | null {
   }
 }
 
-const storedSession = read<StoredSession>(SESSION_KEY)
+function saveStoredSession(value: StoredSession): void {
+  secureStorageSet(SESSION_KEY, JSON.stringify(value))
+}
+
+/** 读登录态：新版本在安全存储里；旧版本明文对象读出来后迁移到安全存储并清掉旧键。 */
+function readStoredSession(): StoredSession | null {
+  const raw = secureStorageGet(SESSION_KEY)
+  if (raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<StoredSession> | null
+      if (parsed && typeof parsed === 'object' && typeof parsed.accessToken === 'string') {
+        return parsed as StoredSession
+      }
+    } catch {
+      // 密文损坏或旧格式：按未登录处理，下面再尝试旧明文对象。
+    }
+  }
+  const legacy = read<StoredSession>(SESSION_KEY)
+  if (legacy && typeof legacy === 'object' && typeof legacy.accessToken === 'string') {
+    saveStoredSession(legacy)
+    return legacy
+  }
+  return null
+}
+
+const storedSession = readStoredSession()
 let session: StoredSession = storedSession
   ? { ...storedSession, serverUrl: normalizeServerUrl(storedSession.serverUrl) }
   : {
@@ -93,13 +119,18 @@ export function saveAuth(payload: {
 }): void {
   if (payload.account.id !== session.account?.id) generation++
   session = { ...session, ...payload }
-  uni.setStorageSync(SESSION_KEY, session)
+  saveStoredSession(session)
 }
 
 export function clearAuth(): void {
   generation++
   session = { ...session, account: null, accessToken: '', refreshToken: '' }
-  uni.removeStorageSync(SESSION_KEY)
+  secureStorageRemove(SESSION_KEY)
+  try {
+    uni.removeStorageSync(SESSION_KEY)
+  } catch {
+    // 旧版本留下的明文键一并清掉。
+  }
 }
 
 export function isSignedIn(): boolean {

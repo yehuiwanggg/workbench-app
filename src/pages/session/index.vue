@@ -4,6 +4,7 @@ import { onHide, onLoad, onShow, onUnload } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker, { type PickerOption } from '@/components/ChatPicker.vue'
@@ -64,9 +65,11 @@ import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
+import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import { setAttentionFocus } from '@/stores/attentions'
+import { useAppearance } from '@/services/appearance'
 import { useSessionExecution } from './useSessionExecution'
 import { projectName } from '@/utils/project-name'
 import {
@@ -97,6 +100,7 @@ const PERMISSION_DESCRIPTIONS: Record<string, string> = {
 }
 
 const session = useSession()
+const { themeClass, fontClass } = useAppearance()
 const sessionId = ref('')
 // 子智能体只读模式：URL 带 parent 说明这是子会话，不能输入/排队。
 const subagentParent = ref('')
@@ -535,7 +539,58 @@ async function hydrateImages(items: GatewayTimelineItem[]): Promise<void> {
 
 function previewImage(ref: GatewayImageRef): void {
   const src = imageData.value[ref.attachmentId]
-  if (src) previewSrc.value = src
+  if (!src) return
+  // 系统看图器支持双指缩放、保存到相册；不可用时退回页内大图。
+  if (typeof uni.previewImage === 'function') {
+    uni.previewImage({ urls: [src], current: src, indicator: 'none' })
+    return
+  }
+  previewSrc.value = src
+}
+
+/** 消息长按：复制、引用回复、重新发送（仅用户消息）。 */
+function handleMessageAction(role: 'user' | 'assistant', item: ChatItem): void {
+  const text = role === 'user' ? userMessageText(item.text) : item.text
+  const actions: Array<{ label: string; run: () => void }> = []
+  if (text.trim() !== '') {
+    actions.push({ label: '复制文字', run: () => copyText(text) })
+    actions.push({ label: '引用回复', run: () => quoteText(text) })
+  }
+  if (role === 'user' && text.trim() !== '') {
+    actions.push({ label: '重新发送', run: () => confirmResend(text) })
+  }
+  if (actions.length === 0) return
+  uni.showActionSheet({
+    itemList: actions.map((action) => action.label),
+    success: (result) => {
+      actions[result.tapIndex]?.run()
+    },
+  })
+}
+
+function copyText(text: string): void {
+  uni.setClipboardData({
+    data: text,
+    success: () => toast('已复制'),
+  })
+}
+
+function quoteText(text: string): void {
+  if (readOnly.value || sessionMissing.value) return
+  composerRef.value?.insertQuote(text)
+  toast('已引用到输入框')
+}
+
+function confirmResend(text: string): void {
+  if (readOnly.value || sessionMissing.value) return
+  uni.showModal({
+    title: '重新发送',
+    content: '把这条消息再发送一次？',
+    confirmText: '发送',
+    success: (result) => {
+      if (result.confirm) void send(text)
+    },
+  })
 }
 
 /** 拉取时间线里出现的每轮改动摘要。 */
@@ -1360,7 +1415,7 @@ async function stop(): Promise<void> {
 </script>
 
 <template>
-  <view class="pw-screen cw-chat-screen">
+  <view class="pw-screen cw-chat-screen" :class="[themeClass, fontClass]">
     <AppStatusBar />
     <ChatHeader
       :title="title"
@@ -1442,6 +1497,7 @@ async function stop(): Promise<void> {
       :ready="historyReady"
       @load-history="loadHistory"
       @preview-image="previewImage"
+      @message-action="handleMessageAction"
     />
 
     <SessionGoalCard v-if="goal && !readOnly && !sessionMissing" :goal="goal" />
@@ -1491,6 +1547,7 @@ async function stop(): Promise<void> {
       <image class="cw-image-full" :src="previewSrc" mode="widthFix" />
     </view>
     <GlobalAttentionLayer :current-session-id="sessionId" />
+    <AppLockOverlay />
   </view>
 </template>
 
@@ -1548,10 +1605,10 @@ async function stop(): Promise<void> {
   align-items: center;
   justify-content: center;
   padding: 10rpx 24rpx;
-  background: #fff4e5;
-  color: #9a5b00;
+  background: var(--warm-soft);
+  color: var(--warm-ink);
   font-size: 24rpx;
-  border-bottom: 1rpx solid #ffd8a8;
+  border-bottom: 1rpx solid var(--warm-line);
 }
 
 .cw-missing-bar {

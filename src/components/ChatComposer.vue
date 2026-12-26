@@ -5,6 +5,12 @@ import SlashCommandPanel from './SlashCommandPanel.vue'
 import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, releaseAttachment, type PickedAttachment } from '@/services/attachment-picker'
 import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
 import { commandDraft, FALLBACK_SLASH_COMMANDS, filterSlashCommands, slashQuery } from '@/utils/slash-commands'
+import {
+  MAX_QUICK_PHRASE_LENGTH,
+  loadQuickPhrases,
+  quoteDraft,
+  saveQuickPhrases,
+} from '@/services/quick-phrases'
 import type { GatewayCommand } from '@/api/gateway'
 
 const props = defineProps<{
@@ -79,7 +85,10 @@ const slashItems = computed(() => {
 const isSlashOpen = computed(() => slashState.value !== null && !slashDismissed.value)
 
 watch(isSlashOpen, (open) => {
-  if (open) emit('commandsOpen')
+  if (open) {
+    showQuickPhrases.value = false
+    emit('commandsOpen')
+  }
 })
 
 watch(draft, () => {
@@ -244,9 +253,93 @@ onBeforeUnmount(() => {
 
 /** 附件菜单：点“+”在按钮上方弹出气泡，选图片还是文件。 */
 const attachMenu = ref(false)
+// 常用语与粘贴：和附件一样从“+”菜单进入，不额外占输入区工具栏。
+const quickPhrases = ref<string[]>(loadQuickPhrases())
+const showQuickPhrases = ref(false)
+
+function focusInput(): void {
+  inputFocused.value = false
+  void nextTick(() => {
+    inputFocused.value = true
+  })
+}
+
+function insertText(text: string): void {
+  if (text === '') return
+  const next = draft.value.trim() === '' ? text : `${draft.value}\n${text}`
+  draft.value = next.slice(0, 8000)
+  slashDismissed.value = true
+  focusInput()
+}
+
+/** 把一条消息引用到输入框（最多 6 行），用户接着写自己的回复。 */
+function insertQuote(text: string): void {
+  const quote = quoteDraft(text)
+  if (quote === '') return
+  const next = draft.value.trim() === '' ? `${quote}\n\n` : `${quote}\n\n${draft.value}`
+  draft.value = next.slice(0, 8000)
+  slashDismissed.value = true
+  focusInput()
+}
+
+function toggleQuickPhrases(): void {
+  attachMenu.value = false
+  if (props.offline || props.sending) return
+  showQuickPhrases.value = !showQuickPhrases.value
+}
+
+function pickQuickPhrase(text: string): void {
+  showQuickPhrases.value = false
+  insertText(text)
+}
+
+function saveDraftAsPhrase(): void {
+  const text = draft.value.trim().slice(0, MAX_QUICK_PHRASE_LENGTH)
+  if (text === '') {
+    toast('先输入要保存的内容')
+    return
+  }
+  if (quickPhrases.value.includes(text)) {
+    toast('已在常用语里')
+    return
+  }
+  quickPhrases.value = saveQuickPhrases([text, ...quickPhrases.value])
+  toast('已存为常用语')
+}
+
+function removeQuickPhrase(text: string): void {
+  uni.showModal({
+    title: '删除常用语',
+    content: `删除「${text}」？`,
+    confirmText: '删除',
+    confirmColor: '#d93025',
+    success: (result) => {
+      if (!result.confirm) return
+      quickPhrases.value = saveQuickPhrases(quickPhrases.value.filter((item) => item !== text))
+      toast('已删除')
+    },
+  })
+}
+
+function pasteFromClipboard(): void {
+  attachMenu.value = false
+  uni.getClipboardData({
+    success: (result) => {
+      const text = String(result.data ?? '').trim()
+      if (text === '') {
+        toast('剪贴板为空')
+        return
+      }
+      insertText(text)
+      toast('已粘贴')
+    },
+    fail: () => toast('读取剪贴板失败'),
+  })
+}
 
 function toggleAttachMenu(): void {
   if (props.offline || props.sending || attaching.value || !canAddMore.value) return
+  showQuickPhrases.value = false
   attachMenu.value = !attachMenu.value
 }
 
@@ -372,7 +465,7 @@ function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
 }
 
-defineExpose({ restoreInput })
+defineExpose({ restoreInput, insertQuote })
 </script>
 
 <template>
@@ -384,6 +477,39 @@ defineExpose({ restoreInput })
         :active-index="slashActiveIndex"
         @pick="applyCommand"
       />
+    </view>
+    <view v-if="showQuickPhrases && !isSlashOpen" class="cw-slash-layer">
+      <view class="cw-quick-panel">
+        <view class="cw-quick-head">
+          <text class="cw-quick-title">常用语</text>
+          <view
+            class="cw-quick-save"
+            :class="{ 'is-disabled': draft.trim() === '' }"
+            role="button"
+            @tap="saveDraftAsPhrase"
+          >
+            存为常用语
+          </view>
+          <view class="cw-quick-close" role="button" aria-label="关闭常用语" @tap="showQuickPhrases = false">
+            <AppIcon name="x" :size="13" tone="muted" />
+          </view>
+        </view>
+        <scroll-view class="cw-quick-list" scroll-x :show-scrollbar="false">
+          <view class="cw-quick-track">
+            <view
+              v-for="phrase in quickPhrases"
+              :key="phrase"
+              class="cw-quick-chip"
+              role="button"
+              @tap="pickQuickPhrase(phrase)"
+              @longpress="removeQuickPhrase(phrase)"
+            >
+              {{ phrase }}
+            </view>
+          </view>
+        </scroll-view>
+        <text class="cw-quick-hint">点一下填入输入框，长按删除</text>
+      </view>
     </view>
     <view class="cw-input-card" :class="{ 'is-offline': offline }">
       <scroll-view v-if="attachments.length" class="cw-attachment-list" scroll-x :show-scrollbar="false">
@@ -456,6 +582,14 @@ defineExpose({ restoreInput })
           </view>
           <view v-if="attachMenu" class="cw-add-mask" @tap="attachMenu = false" />
           <view v-if="attachMenu" class="cw-add-menu">
+            <view class="cw-add-item" role="button" @tap="toggleQuickPhrases">
+              <AppIcon name="sparkle" :size="15" :stroke-width="1.9" tone="muted" />
+              <text>常用语</text>
+            </view>
+            <view class="cw-add-item" role="button" @tap="pasteFromClipboard">
+              <AppIcon name="copy" :size="15" :stroke-width="1.9" tone="muted" />
+              <text>粘贴</text>
+            </view>
             <view class="cw-add-item" role="button" @tap="attach('image')">
               <AppIcon name="image" :size="15" :stroke-width="1.9" tone="muted" />
               <text>图片</text>
@@ -513,6 +647,79 @@ defineExpose({ restoreInput })
   bottom: 100%;
   z-index: 60;
   padding: 0 24rpx 10rpx;
+}
+
+.cw-quick-panel {
+  display: flex;
+  flex-direction: column;
+  gap: 10rpx;
+  padding: 16rpx 18rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 20rpx;
+  background: var(--surface);
+  box-shadow: 0 16rpx 40rpx rgba(15, 23, 42, 0.16);
+}
+
+.cw-quick-head {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+}
+
+.cw-quick-title {
+  font-size: 22rpx;
+  font-weight: 600;
+  color: var(--muted);
+}
+
+.cw-quick-save {
+  margin-left: auto;
+  padding: 4rpx 10rpx;
+  font-size: 22rpx;
+  color: var(--primary);
+}
+
+.cw-quick-save.is-disabled {
+  opacity: 0.4;
+}
+
+.cw-quick-close {
+  width: 40rpx;
+  height: 40rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.cw-quick-list {
+  width: 100%;
+  white-space: nowrap;
+}
+
+.cw-quick-track {
+  display: inline-flex;
+  align-items: center;
+  gap: 10rpx;
+  padding: 4rpx 2rpx;
+}
+
+.cw-quick-chip {
+  display: inline-flex;
+  align-items: center;
+  height: 60rpx;
+  padding: 0 20rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 999rpx;
+  background: var(--surface-2);
+  color: var(--ink);
+  font-size: 24rpx;
+}
+
+.cw-quick-hint {
+  font-size: 20rpx;
+  color: var(--faint);
 }
 
 .cw-input-card {

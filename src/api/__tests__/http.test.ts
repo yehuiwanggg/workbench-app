@@ -43,6 +43,12 @@ function json(statusCode: number, data: unknown) {
   return { statusCode, data }
 }
 
+/** 登录态现在以 JSON 字符串存；兼容断言里读取旧对象形态。 */
+function storedSession(): Record<string, unknown> {
+  const raw = storage.get('workbench.session.v1')
+  return typeof raw === 'string' ? JSON.parse(raw) as Record<string, unknown> : raw as Record<string, unknown>
+}
+
 describe('控制面请求', () => {
   it('401 时用刷新令牌换新令牌并重放请求', async () => {
     responder = (call, index) => {
@@ -80,7 +86,7 @@ describe('控制面请求', () => {
 
     expect(result.workbenches).toEqual([])
     expect(calls).toHaveLength(3)
-    expect((storage.get('workbench.session.v1') as { accessToken: string }).accessToken).toBe('access-new')
+    expect(storedSession().accessToken).toBe('access-new')
   })
 
   it('参数校验错误优先展示字段级提示', async () => {
@@ -128,7 +134,7 @@ it('刷新遇到 503 保留登录，下一次请求可以恢复', async () => {
   responder = (call, index) => call.success(json(index === 0 ? 401 : 503, {}))
   const { request } = await import('../http')
   await expect(request({ path: '/cp/v1/me' })).rejects.toMatchObject({ statusCode: 503 })
-  expect(storage.get('workbench.session.v1')).toMatchObject({ refreshToken: 'refresh-old' })
+  expect(storedSession()).toMatchObject({ refreshToken: 'refresh-old' })
 })
 
 it('旧账号的刷新响应不能覆盖新账号', async () => {

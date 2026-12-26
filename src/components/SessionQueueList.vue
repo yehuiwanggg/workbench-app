@@ -110,7 +110,7 @@ function saveEdit(item: QueueRow): void {
   padding: 8rpx 8rpx 8rpx 20rpx;
   border-radius: 14rpx;
   border: 1rpx solid #dde6f4;
-  background: #eef3fb;
+  background: var(--surface-3);
 }
 
 .cw-queue-text {
@@ -158,7 +158,7 @@ function saveEdit(item: QueueRow): void {
   max-width: 640rpx;
   padding: 24rpx;
   border-radius: 20rpx;
-  background: #ffffff;
+  background: var(--surface);
 }
 
 .cw-queue-input {
@@ -169,7 +169,7 @@ function saveEdit(item: QueueRow): void {
   box-sizing: border-box;
   border-radius: 12rpx;
   border: 1rpx solid #dbe4f2;
-  background: #f8faff;
+  background: var(--surface-2);
   font-size: 26rpx;
   color: #1f2a44;
 }

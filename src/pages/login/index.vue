@@ -8,8 +8,10 @@ import { detectDeviceName } from '@/services/device-identity'
 import { getAppVersion } from '@/services/app-update'
 import { signIn, signUp, useSession } from '@/stores/session'
 import { currentBinding } from '@/services/bindings'
+import { useAppearance } from '@/services/appearance'
 
 const session = useSession()
+const { themeClass, fontClass } = useAppearance()
 const appVersion = getAppVersion()
 const mode = ref<'login' | 'register'>('login')
 const username = ref('')
@@ -132,7 +134,7 @@ async function submit(): Promise<void> {
 </script>
 
 <template>
-  <view class="pw-screen login-screen">
+  <view class="pw-screen login-screen" :class="[themeClass, fontClass]">
     <AppStatusBar />
     <view class="login-scroll">
       <view class="brand">

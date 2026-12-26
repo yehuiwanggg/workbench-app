@@ -5,14 +5,17 @@ import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppTabbar from '@/components/AppTabbar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
 import GlobalAttentionLayer from '@/components/GlobalAttentionLayer.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
 import SessionsView from '@/views/sessions/SessionsView.vue'
 import ProjectsView from '@/views/projects/ProjectsView.vue'
 import WorkbenchesView from '@/views/workbenches/WorkbenchesView.vue'
 import ProfileView from '@/views/profile/ProfileView.vue'
 import { useSession } from '@/stores/session'
 import { isTabKey, type TabKey } from '@/types/navigation'
+import { useAppearance } from '@/services/appearance'
 
 const session = useSession()
+const { themeClass, fontClass } = useAppearance()
 const activeTab = ref<TabKey>('sessions')
 const projectFilter = ref('')
 // 首次 onShow 与子组件自己的 onMounted 会同时触发；只让子组件负责首屏加载，避免重复请求。
@@ -109,7 +112,7 @@ function openDevice(): void {
 </script>
 
 <template>
-  <view class="pw-screen app-shell">
+  <view class="pw-screen app-shell" :class="[themeClass, fontClass]">
     <AppStatusBar />
     <view class="shell-body">
       <SessionsView
@@ -142,6 +145,7 @@ function openDevice(): void {
     <AppTabbar :active="activeTab" @change="switchTab" />
     <AppUpdateProgress />
     <GlobalAttentionLayer />
+    <AppLockOverlay />
   </view>
 </template>
 

@@ -25,6 +25,15 @@ page {
   --orange-soft: #fef3e7;
   --red: #dc2626;
   --red-soft: #feeceb;
+  /* 半透明表面与暖色提示：浅色/深色主题分别覆盖，组件里不再直接写死白底。 */
+  --surface-translucent: rgba(255, 255, 255, 0.94);
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --surface-ghost: rgba(255, 255, 255, 0.86);
+  --warm-soft: #fff8ed;
+  --warm-soft-2: #fff8e6;
+  --warm-line: #f3d9a6;
+  --warm-border: rgba(180, 83, 9, 0.16);
+  --warm-ink: #8a4b0f;
   --r-28: 56rpx;
   --r-24: 48rpx;
   --r-20: 40rpx;

@@ -56,13 +56,13 @@ const roundsLabel = computed(() => {
   padding: 12rpx 20rpx;
   border-radius: 18rpx;
   border: 1rpx solid rgba(11, 99, 240, 0.12);
-  background: #f5f8ff;
+  background: var(--primary-soft);
 }
 
 /* 受阻时用暖色边框，和任务卡片区分开。 */
 .cw-goal-card.is-blocked {
   border-color: rgba(240, 68, 56, 0.24);
-  background: #fff6f5;
+  background: var(--red-soft);
 }
 
 .cw-goal-head {

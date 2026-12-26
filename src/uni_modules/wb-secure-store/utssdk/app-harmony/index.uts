@@ -1,0 +1,12 @@
+// 原生鸿蒙暂未接入系统密钥库：返回失败，由 JS 侧安全存储退回普通存储。
+export function secureSet(key: string, value: string): boolean {
+  return false
+}
+
+export function secureGet(key: string): string | null {
+  return null
+}
+
+export function secureRemove(key: string): void {
+  // 鸿蒙没有可用的安全存储实现，JS 侧会清理普通存储里的同名键。
+}

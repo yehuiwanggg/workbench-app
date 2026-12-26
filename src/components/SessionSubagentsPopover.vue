@@ -109,8 +109,8 @@ function durationOf(child: GatewaySubagent): string {
   flex-direction: column;
   padding: 16rpx 0 8rpx;
   border-radius: 20rpx;
-  border: 1rpx solid #e3e9f4;
-  background: #ffffff;
+  border: 1rpx solid var(--line-strong);
+  background: var(--surface);
   box-shadow: 0 18rpx 48rpx rgba(15, 23, 42, 0.16);
 }
 
@@ -144,7 +144,7 @@ function durationOf(child: GatewaySubagent): string {
 }
 
 .cw-sub-row:active {
-  background: #f5f8ff;
+  background: var(--surface-2);
 }
 
 .cw-sub-dot {

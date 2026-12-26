@@ -127,8 +127,8 @@ function manage(): void {
   display: flex;
   flex-direction: column;
   border-radius: 20rpx;
-  border: 1rpx solid #e3e9f4;
-  background: #ffffff;
+  border: 1rpx solid var(--line-strong);
+  background: var(--surface);
   box-shadow: 0 18rpx 48rpx rgba(15, 23, 42, 0.18);
   overflow: hidden;
 }
@@ -145,11 +145,11 @@ function manage(): void {
 }
 
 .wb-item + .wb-item {
-  border-top: 1rpx solid #eef2f9;
+  border-top: 1rpx solid var(--line);
 }
 
 .wb-item:active {
-  background: #f5f8ff;
+  background: var(--surface-2);
 }
 
 .wb-item-name {
@@ -167,7 +167,7 @@ function manage(): void {
   align-items: center;
   justify-content: center;
   padding: 22rpx;
-  border-top: 1rpx solid #e3e9f4;
+  border-top: 1rpx solid var(--line-strong);
 }
 
 .wb-manage text {

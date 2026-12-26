@@ -52,7 +52,7 @@ function go(tab: TabKey): void {
   height: calc(112rpx + env(safe-area-inset-bottom));
   padding: 8rpx 12rpx env(safe-area-inset-bottom);
   border-top: 1rpx solid var(--line);
-  background: rgba(255, 255, 255, 0.94);
+  background: var(--surface-translucent);
   backdrop-filter: blur(20px);
 }
 

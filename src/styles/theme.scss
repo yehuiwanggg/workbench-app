@@ -1,0 +1,93 @@
+/*
+ * 外观：浅色 / 深色 / 跟随系统 + 三档字号。
+ * 页面根节点挂 .theme-dark 或 .theme-light（变量在子树上覆盖），字号档位只改文字令牌，
+ * 布局间距仍用 rpx，不会因为字号变化把整页结构撑坏。
+ */
+
+.theme-dark {
+  color-scheme: dark;
+  --bg: #0b1220;
+  --bg-deep: #070d18;
+  --surface: #121b2e;
+  --surface-2: #17233a;
+  --surface-3: #1e2c47;
+  --ink: #e8eefc;
+  --ink-2: #c3cfe4;
+  --muted: #9aa9c3;
+  --faint: #8494b0;
+  --line: rgba(226, 232, 240, 0.08);
+  --line-strong: #2a3a57;
+  --primary: #4c8dff;
+  --primary-press: #3b7bea;
+  --primary-soft: rgba(76, 141, 255, 0.16);
+  --primary-glow: rgba(76, 141, 255, 0.24);
+  --success: #35c98a;
+  --success-soft: rgba(53, 201, 138, 0.14);
+  --orange: #f0a24b;
+  --orange-soft: rgba(240, 162, 75, 0.14);
+  --red: #ff6b6b;
+  --red-soft: rgba(255, 107, 107, 0.14);
+  --shadow-1: 0 2rpx 4rpx rgba(0, 0, 0, 0.2), 0 12rpx 30rpx rgba(0, 0, 0, 0.25);
+  --shadow-2: 0 32rpx 80rpx rgba(0, 0, 0, 0.45);
+  --shadow-float: 0 16rpx 40rpx rgba(0, 0, 0, 0.35);
+  --surface-translucent: rgba(15, 23, 42, 0.92);
+  --surface-glass: rgba(18, 27, 46, 0.88);
+  --surface-ghost: rgba(255, 255, 255, 0.04);
+  --warm-soft: rgba(240, 162, 75, 0.12);
+  --warm-soft-2: rgba(240, 162, 75, 0.12);
+  --warm-line: rgba(240, 162, 75, 0.35);
+  --warm-border: rgba(240, 162, 75, 0.25);
+  --warm-ink: #f0b26b;
+  background: var(--bg);
+  color: var(--ink);
+}
+
+.theme-light {
+  --surface-translucent: rgba(255, 255, 255, 0.94);
+  --surface-glass: rgba(255, 255, 255, 0.88);
+  --surface-ghost: rgba(255, 255, 255, 0.86);
+  --warm-soft: #fff8ed;
+  --warm-soft-2: #fff8e6;
+  --warm-line: #f3d9a6;
+  --warm-border: rgba(180, 83, 9, 0.16);
+  --warm-ink: #8a4b0f;
+}
+
+.font-small {
+  --text-xs: 11px;
+  --text-sm: 12px;
+  --text-base: 13px;
+  --text-lg: 16px;
+  --text-xl: 21px;
+}
+
+.font-large {
+  --text-xs: 13px;
+  --text-sm: 14px;
+  --text-base: 16px;
+  --text-lg: 20px;
+  --text-xl: 27px;
+}
+
+/* 深色下图标：ink/muted 系列反白，primary 提亮；white/success/red/orange 保持语义色。 */
+.theme-dark .app-icon.tone-ink,
+.theme-dark .app-icon.tone-ink2 {
+  filter: brightness(0) invert(1);
+  opacity: 0.92;
+}
+
+.theme-dark .app-icon.tone-muted,
+.theme-dark .app-icon.tone-faint {
+  filter: brightness(0) invert(1);
+  opacity: 0.62;
+}
+
+.theme-dark .app-icon.tone-primary {
+  filter: brightness(1.45) saturate(1.05);
+}
+
+/* 弹层遮罩与浮层在深色下压暗，避免半透明白蒙层。 */
+.theme-dark .cw-image-mask,
+.theme-dark .sb-image-mask {
+  background: rgba(2, 6, 23, 0.86);
+}

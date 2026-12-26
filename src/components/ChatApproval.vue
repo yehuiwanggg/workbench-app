@@ -81,8 +81,8 @@ function choose(id: string): void {
   align-items: center;
   gap: 10rpx;
   padding: 16rpx 24rpx;
-  background: #fff8ed;
-  color: #8a4b0f;
+  background: var(--warm-soft);
+  color: var(--warm-ink);
   font-size: var(--text-xs);
   font-weight: 600;
   line-height: 32rpx;
