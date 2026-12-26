@@ -97,6 +97,12 @@ async function openDetail(project: TeamProject): Promise<void> {
   }
 }
 
+function openWorkItems(project: TeamProject): void {
+  uni.navigateTo({
+    url: `/pages/work-items/index?projectId=${encodeURIComponent(project.id)}&name=${encodeURIComponent(project.name)}`,
+  })
+}
+
 async function reloadDetail(): Promise<void> {
   if (selectedId.value === '') return
   detailLoading.value = true
@@ -233,6 +239,10 @@ function confirmArchive(project: TeamProject): void {
               <text class="projects-value">
                 {{ projectRoleLabel(detail.access.role) }}（{{ detail.access.source === 'org' ? '组织成员' : '分享' }}）
               </text>
+            </view>
+            <view class="projects-detail-row">
+              <text class="projects-label">工作项</text>
+              <view class="projects-action" role="button" @tap="openWorkItems(project)">查看 / 分配</view>
             </view>
             <template v-if="detail.access.canShare">
               <view class="projects-share-box">

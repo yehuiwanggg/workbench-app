@@ -1,0 +1,27 @@
+import type { WorkItemStatus } from '@/api/work-items'
+
+export const WORK_ITEM_STATUS_LABELS: Record<WorkItemStatus, string> = {
+  todo: '待办',
+  doing: '进行中',
+  review: '待评审',
+  done: '已完成',
+}
+
+export function workItemStatusLabel(status: string): string {
+  return WORK_ITEM_STATUS_LABELS[status as WorkItemStatus] ?? status
+}
+
+/** 待办/进行中可提交评审；已完成或评审中不能再提交。 */
+export function canSubmitWorkItem(status: string): boolean {
+  return status === 'todo' || status === 'doing'
+}
+
+/** 只有待评审的工作项可以评审。 */
+export function canReviewWorkItem(status: string): boolean {
+  return status === 'review'
+}
+
+/** 进行中/待办可以互相切换；已完成和待评审不允许直接改状态。 */
+export function canToggleWorkItemStatus(status: string): boolean {
+  return status === 'todo' || status === 'doing'
+}

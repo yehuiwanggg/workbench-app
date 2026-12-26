@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 团队工作项分配与评审（未发布）
+
+- 新增 `api/work-items.ts`、`utils/work-item.ts`（状态标签与可用操作判断，3 项测试）和 `pages/work-items/index.vue`；团队项目详情新增「查看 / 分配」入口。
+- 工作项页：组织成员/编辑可创建任务（标题、描述、从组织成员里选负责人）、开始/放回待办、提交评审；组织所有者/管理员可通过或退回（退回必须填写意见）并归档；展示负责人、状态与评审意见。
+- 依赖控制面部署 `/cp/v1/projects/:projectId/work-items`、`/work-items/:id` 系列接口与 `0006` 迁移；目前尚未与桌面工作台任务/会话联动，也没有工作项评论/附件。
+- **验证**：App `npm run check` 通过（51 个测试文件 235 项 + H5 构建）；控制面 `test/work-items.test.ts` 1 项、共 40 项测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 系统推送接入（未发布）
 
 - 新增 `services/push.ts` 与 `utils/push.ts`：App 启动/回到前台且已登录时，若运行时有 `uni.getPushClientId` 则取 cid 并登记到控制面 `POST /cp/v1/push/devices`；监听 `uni.onPushMessage` 的 click，按 payload 里的 `workbenchId` 切换绑定并打开对应会话。
