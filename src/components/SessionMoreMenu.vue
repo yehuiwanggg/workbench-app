@@ -101,7 +101,7 @@ const menuStyle = computed(() => ({
 }
 
 .cw-more-item text {
-  font-size: 28rpx;
+  font-size: var(--text-base);
   line-height: 1.35;
   color: #1f2a44;
   white-space: nowrap;

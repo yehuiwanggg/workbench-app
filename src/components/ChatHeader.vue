@@ -186,7 +186,7 @@ const emit = defineEmits<{
   border-radius: 13rpx;
   background: var(--primary, #0b63f0);
   color: #ffffff;
-  font-size: 18rpx;
+  font-size: var(--text-2xs);
   line-height: 26rpx;
   text-align: center;
 }

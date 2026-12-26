@@ -119,7 +119,7 @@ function saveEdit(item: QueueRow): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: #475467;
 }
 
@@ -170,7 +170,7 @@ function saveEdit(item: QueueRow): void {
   border-radius: 12rpx;
   border: 1rpx solid #dbe4f2;
   background: var(--surface-2);
-  font-size: 26rpx;
+  font-size: var(--text-base);
   color: #1f2a44;
 }
 
@@ -184,6 +184,6 @@ function saveEdit(item: QueueRow): void {
 .cw-queue-btn {
   min-width: 120rpx;
   height: 64rpx;
-  font-size: 24rpx;
+  font-size: var(--text-sm);
 }
 </style>

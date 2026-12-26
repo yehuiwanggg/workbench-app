@@ -122,13 +122,13 @@ function durationOf(child: GatewaySubagent): string {
 }
 
 .cw-sub-title {
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   font-weight: 600;
   color: #1f2a44;
 }
 
 .cw-sub-count {
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: #94a3b8;
 }
 
@@ -211,12 +211,12 @@ function durationOf(child: GatewaySubagent): string {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   color: #1f2a44;
 }
 
 .cw-sub-meta {
-  font-size: 20rpx;
+  font-size: var(--text-xs);
   color: #94a3b8;
 }
 </style>

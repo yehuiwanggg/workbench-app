@@ -815,7 +815,7 @@ function commentTime(iso: string): string {
 .wi-comment-time {
   flex: 1;
   color: var(--faint);
-  font-size: 20rpx;
+  font-size: var(--text-xs);
 }
 
 .wi-comment-delete {

@@ -186,13 +186,13 @@ watch(
   background: var(--surface-3);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 21rpx;
+  font-size: var(--text-xs);
 }
 
 .diff-line {
   padding: 2rpx 14rpx;
   font-family: var(--mono);
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   line-height: 1.55;
 }
 

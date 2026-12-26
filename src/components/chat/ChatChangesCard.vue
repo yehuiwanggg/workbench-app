@@ -166,7 +166,7 @@ function reject(): void {
   align-items: center;
   gap: 12rpx;
   padding: 6rpx 0;
-  font-size: 20rpx;
+  font-size: var(--text-xs);
 }
 
 .cw-changes-path {

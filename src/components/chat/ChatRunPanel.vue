@@ -344,7 +344,7 @@ function toggleStep(step: RunStepView): void {
   background: rgba(15, 23, 42, 0.06);
   color: var(--ink-2);
   font-family: var(--mono, monospace);
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   line-height: 1.5;
   white-space: pre-wrap;
   word-break: break-all;

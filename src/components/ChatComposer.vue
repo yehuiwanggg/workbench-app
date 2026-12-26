@@ -782,7 +782,7 @@ defineExpose({ restoreInput })
 }
 
 .cw-quick-title {
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -790,7 +790,7 @@ defineExpose({ restoreInput })
 .cw-quick-save {
   margin-left: auto;
   padding: 4rpx 10rpx;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: var(--primary);
 }
 
@@ -829,11 +829,11 @@ defineExpose({ restoreInput })
   border-radius: 999rpx;
   background: var(--surface-2);
   color: var(--ink);
-  font-size: 24rpx;
+  font-size: var(--text-sm);
 }
 
 .cw-quick-hint {
-  font-size: 20rpx;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 
@@ -970,13 +970,13 @@ defineExpose({ restoreInput })
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 26rpx;
+  font-size: var(--text-base);
   font-weight: 500;
   color: var(--ink);
 }
 
 .cw-attachment-size {
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: var(--muted);
   font-weight: 400;
 }
@@ -1003,7 +1003,7 @@ defineExpose({ restoreInput })
   color: #fff;
   border: 3rpx solid var(--surface);
   border-radius: 50%;
-  font-size: 30rpx;
+  font-size: var(--text-md);
   line-height: 1;
 }
 
@@ -1067,7 +1067,7 @@ defineExpose({ restoreInput })
   padding: 20rpx 22rpx;
   border-radius: 12rpx;
   color: var(--ink);
-  font-size: 28rpx;
+  font-size: var(--text-base);
 }
 
 .cw-add-item:active {
@@ -1080,7 +1080,7 @@ defineExpose({ restoreInput })
 
 .cw-add-loading {
   color: var(--faint);
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   line-height: 1;
 }
 

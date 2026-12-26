@@ -4,6 +4,14 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 字体大小统一（1.0.4 / 144，未发布）
+
+- 全部 `font-size` 统一使用设计令牌，不再混用 `20rpx`–`30rpx` 等硬编码字号；令牌补齐为 `--text-2xs: 11px`、`--text-xs: 12px`、`--text-sm: 13px`、`--text-base: 14px`、`--text-md: 16px`、`--text-lg: 18px`、`--text-xl: 24px`。
+- 修复 3 处引用未定义 `--text-md` 的样式（Markdown 二级标题、输入框、会话头部标题）。
+- 字号映射：徽标 18rpx→2xs；20–22rpx→xs；23–25rpx→sm；26–28rpx→base；30rpx→md。
+- 已同步递增版本到 **1.0.4 / versionCode 144**（`manifest.json`、`package.json`、`package-lock.json`）；尚未打包发布。
+- **验证**：App `npm run check` 通过（57 个测试文件 272 项 + H5 构建）。
+
 ## 2026-12-26 1.0.3 WGT 已发布
 
 - 通过 HBuilderX CLI 制作 `__UNI__99DA4AF__20261226__v143.wgt`（versionCode 143 / versionName 1.0.3，大小 1,198,509 字节，sha256 `a2333df10c99e280bedc88d0e9db15cc381b7984b1cf52d42ec667f70044073d`）。

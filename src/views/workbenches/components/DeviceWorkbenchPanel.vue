@@ -572,7 +572,7 @@ defineExpose({ refresh: () => load() })
   background: var(--surface-2);
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
@@ -641,7 +641,7 @@ defineExpose({ refresh: () => load() })
 .device-job-meta {
   margin-left: auto;
   color: var(--muted);
-  font-size: 20rpx;
+  font-size: var(--text-xs);
 }
 
 .device-job-output,
@@ -680,7 +680,7 @@ defineExpose({ refresh: () => load() })
   display: block;
   color: var(--muted);
   font-family: var(--mono);
-  font-size: 21rpx;
+  font-size: var(--text-xs);
   line-height: 1.6;
   white-space: pre-wrap;
   overflow-wrap: anywhere;

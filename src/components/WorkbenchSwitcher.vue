@@ -158,7 +158,7 @@ function manage(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 28rpx;
+  font-size: var(--text-base);
   color: #1f2a44;
 }
 
@@ -171,7 +171,7 @@ function manage(): void {
 }
 
 .wb-manage text {
-  font-size: 26rpx;
+  font-size: var(--text-base);
   color: #0b63f0;
 }
 </style>

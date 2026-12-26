@@ -66,7 +66,7 @@ const emit = defineEmits<{
 }
 
 .cw-slash-title {
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   font-weight: 600;
   color: var(--muted);
 }
@@ -77,13 +77,13 @@ const emit = defineEmits<{
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 
 .cw-slash-empty {
   padding: 18rpx 14rpx 20rpx;
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   color: var(--faint);
 }
 
@@ -116,7 +116,7 @@ const emit = defineEmits<{
 
 .cw-slash-name {
   flex: none;
-  font-size: 26rpx;
+  font-size: var(--text-base);
   font-weight: 600;
   color: var(--primary);
 }
@@ -126,7 +126,7 @@ const emit = defineEmits<{
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 23rpx;
+  font-size: var(--text-sm);
   color: var(--muted);
 }
 
@@ -135,7 +135,7 @@ const emit = defineEmits<{
   overflow: hidden;
   white-space: nowrap;
   text-overflow: ellipsis;
-  font-size: 21rpx;
+  font-size: var(--text-xs);
   color: var(--faint);
 }
 </style>

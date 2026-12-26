@@ -1095,7 +1095,7 @@ async function loadHistory(): Promise<void> {
   padding: 10rpx 24rpx;
   background: var(--warm-soft);
   color: var(--warm-ink);
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   border-bottom: 1rpx solid var(--warm-line);
 }
 
@@ -1113,14 +1113,14 @@ async function loadHistory(): Promise<void> {
   flex: 1;
   min-width: 0;
   color: var(--muted);
-  font-size: 25rpx;
+  font-size: var(--text-sm);
   line-height: 1.5;
 }
 
 .cw-missing-btn {
   flex: none;
   padding: 12rpx 24rpx;
-  font-size: 25rpx;
+  font-size: var(--text-sm);
 }
 
 .cw-outbox-bar {

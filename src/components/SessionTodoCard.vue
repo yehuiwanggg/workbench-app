@@ -87,7 +87,7 @@ function toggle(): void {
 }
 
 .cw-todo-title {
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   color: #1f2a44;
   font-weight: 600;
 }
@@ -98,7 +98,7 @@ function toggle(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   color: #6b7a99;
 }
 
@@ -146,7 +146,7 @@ function toggle(): void {
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
 }
 
 .cw-todo-text.is-completed {

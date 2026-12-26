@@ -73,7 +73,7 @@ const roundsLabel = computed(() => {
 }
 
 .cw-goal-title {
-  font-size: 24rpx;
+  font-size: var(--text-sm);
   color: #1f2a44;
   font-weight: 600;
 }
@@ -83,7 +83,7 @@ const roundsLabel = computed(() => {
   padding: 2rpx 10rpx;
   border-radius: 999rpx;
   background: rgba(11, 99, 240, 0.1);
-  font-size: 20rpx;
+  font-size: var(--text-xs);
   color: #0b63f0;
 }
 
@@ -100,13 +100,13 @@ const roundsLabel = computed(() => {
 .cw-goal-rounds {
   margin-left: auto;
   flex: none;
-  font-size: 20rpx;
+  font-size: var(--text-xs);
   color: #94a3b8;
 }
 
 .cw-goal-objective {
   margin-top: 6rpx;
-  font-size: 22rpx;
+  font-size: var(--text-xs);
   line-height: 1.5;
   color: #1f2a44;
   /* 目标通常是一行长文本，最多两行，超出省略。 */
@@ -120,7 +120,7 @@ const roundsLabel = computed(() => {
 .cw-goal-blocked {
   display: block;
   margin-top: 4rpx;
-  font-size: 20rpx;
+  font-size: var(--text-xs);
   color: #d92d20;
 }
 </style>
