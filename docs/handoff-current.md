@@ -4,6 +4,14 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 手机短时预览（未发布）
+
+- 设备页正在运行的服务新增「手机预览」按钮：调用桌面网关 `POST /preview/open`（只允许正在运行的服务端口），弹出操作表选择「在应用内打开预览」或「复制预览地址」。
+- 新增页面 `pages/preview/index.vue`（`<web-view>`），只接受 `http(s)` 地址并校验 URL；预览地址由桌面网关签发，默认 10 分钟过期。
+- **限制**：手机需与电脑在同一局域网（或能访问电脑局域网 IP），蜂窝网络不可用；预览代理不转发 WebSocket，Vite HMR 不可用但页面可加载；过期后回到 App 重新打开。
+- 依赖桌面端 `dsh-remote-gateway` 新版本（需重启 DSH 引擎）并放行 Windows 防火墙 8793 端口。
+- **验证**：App `npm run check` 通过（44 个测试文件 214 项 + H5 构建）；桌面端 gateway 测试 20 项通过。未做真机局域网验收，未发布。
+
 ## 2026-12-26 仅断开本台电脑（按工作台撤销授权）（未发布）
 
 - `api/workbenches.ts` 新增 `revokeWorkbenchGrant(workbenchId, deviceId)`（`DELETE /cp/v1/workbenches/:workbenchId/devices/:deviceId`）。

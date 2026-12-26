@@ -762,3 +762,16 @@ export function getGatewayWorkbenchLogs(query: {
   if (query.cursor !== undefined) params.push(`cursor=${encodeURIComponent(query.cursor)}`)
   return request({ path: `/workbench/logs?${params.join('&')}`, timeoutMs: 20_000 })
 }
+
+/** 短时预览：让桌面网关为正在运行的服务签发一次性预览地址（同一局域网可用，默认 10 分钟过期）。 */
+export function openGatewayPreview(
+  port: number,
+  ttlSec?: number,
+): Promise<{ ok: boolean; token: string; expiresAt: number; ttlSec: number; urls: string[] }> {
+  return request({
+    path: '/preview/open',
+    method: 'POST',
+    body: { port, ...(ttlSec ? { ttlSec } : {}) },
+    timeoutMs: 20_000,
+  })
+}

@@ -25,6 +25,12 @@
           "softinputMode": "adjustResize"
         }
       }
+    },
+    {
+      "path": "pages/preview/index",
+      "style": {
+        "navigationBarTitleText": "预览"
+      }
     }
   ],
   "globalStyle": {

@@ -5,6 +5,7 @@ import {
   gatewayWorkbenchAction,
   getGatewayWorkbenchLogs,
   getGatewayWorkbenchState,
+  openGatewayPreview,
   type GatewayWorkbenchAction,
   type GatewayWorkbenchJob,
   type GatewayWorkbenchProject,
@@ -85,7 +86,7 @@ function isActive(id: string): boolean {
   return status === 'running' || status === 'starting' || status === 'installing'
 }
 
-function busy(id: string, action: GatewayWorkbenchAction): boolean {
+function busy(id: string, action: string): boolean {
   return busyKey.value === `${id}:${action}`
 }
 
@@ -219,6 +220,41 @@ function toggleJob(job: GatewayWorkbenchJob): void {
   openJobId.value = openJobId.value === job.id ? '' : job.id
 }
 
+async function openPreview(project: GatewayWorkbenchProject): Promise<void> {
+  const server = serverOf(project.id)
+  if (!server || server.status !== 'running' || !server.port) return
+  if (busyKey.value !== '') return
+  busyKey.value = `${project.id}:preview`
+  try {
+    const result = await openGatewayPreview(server.port)
+    const url = result.urls[0] ?? ''
+    if (url === '') {
+      uni.showToast({ title: '没有可用的局域网预览地址', icon: 'none' })
+      return
+    }
+    const minutes = Math.max(1, Math.round(result.ttlSec / 60))
+    uni.showActionSheet({
+      itemList: ['在应用内打开预览', '复制预览地址'],
+      success: (choice) => {
+        if (choice.tapIndex === 0) {
+          uni.navigateTo({
+            url: `/pages/preview/index?url=${encodeURIComponent(url)}&title=${encodeURIComponent(project.name || '项目预览')}`,
+          })
+          return
+        }
+        uni.setClipboardData({
+          data: url,
+          success: () => uni.showToast({ title: `地址已复制（${minutes} 分钟内有效）`, icon: 'none' }),
+        })
+      },
+    })
+  } catch (cause) {
+    uni.showToast({ title: errorText(cause, '打开预览失败'), icon: 'none' })
+  } finally {
+    busyKey.value = ''
+  }
+}
+
 function startPolling(): void {
   if (timer !== null) return
   timer = setInterval(() => {
@@ -345,6 +381,15 @@ defineExpose({ refresh: () => load() })
           </view>
           <view class="device-action is-ghost" role="button" @tap="toggleLogs(project.id)">
             {{ logsOpenId === project.id ? '收起日志' : '日志' }}
+          </view>
+          <view
+            v-if="serverOf(project.id)?.status === 'running' && serverOf(project.id)?.port"
+            class="device-action is-preview"
+            :class="{ 'is-disabled': anyBusy(project.id) }"
+            role="button"
+            @tap="openPreview(project)"
+          >
+            {{ busy(project.id, 'preview') ? '打开中…' : '手机预览' }}
           </view>
         </view>
 
@@ -559,6 +604,12 @@ defineExpose({ refresh: () => load() })
 
 .device-action.is-ghost {
   background: transparent;
+}
+
+.device-action.is-preview {
+  border-color: rgba(76, 141, 255, 0.4);
+  background: var(--primary-soft);
+  color: var(--primary);
 }
 
 .device-action.is-disabled {
