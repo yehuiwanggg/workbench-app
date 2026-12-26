@@ -11,6 +11,7 @@ import { projectName } from '@/utils/project-name'
 import { relativeTime } from '@/utils/format'
 import { buildHomeOverview } from '@/utils/home-overview'
 import { useAttentionCenter } from '@/stores/attentions'
+import { loadSessionListCache, saveSessionListCache } from '@/services/offline-cache'
 import type { TabKey } from '@/types/navigation'
 
 const props = defineProps<{ active: boolean }>()
@@ -29,6 +30,7 @@ const workbenchName = ref('本机工作台')
 const bindings = ref<WorkbenchBinding[]>([])
 const devices = ref<BoundWorkbenchRow[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
+const offlineAt = ref(0)
 const { pending } = useAttentionCenter()
 
 let loadToken = 0
@@ -75,13 +77,23 @@ async function load(): Promise<void> {
     connected.value = connection.online
     workbenchName.value = workbenchLabel(connection.id, connection.name, bindingId)
     sessions.value = list
+    offlineAt.value = 0
+    saveSessionListCache(bindingId, list)
     loadedOnce.value = true
     void loadDevices()
   } catch (cause) {
     if (token !== loadToken) return
     connected.value = false
-    error.value = describeConnectionError(cause)
-    if (!loadedOnce.value) loading.value = false
+    const cached = sessions.value.length === 0 ? loadSessionListCache(bindingId) : null
+    if (cached) {
+      sessions.value = cached.items
+      offlineAt.value = cached.savedAt
+      loadedOnce.value = true
+      error.value = ''
+    } else {
+      error.value = describeConnectionError(cause)
+      if (!loadedOnce.value) loading.value = false
+    }
   } finally {
     if (token === loadToken) {
       loading.value = false
@@ -190,6 +202,9 @@ defineExpose({ refresh: load })
     <template v-else>
       <view v-if="error" class="home-offline-tip">
         <text>{{ error }}</text>
+      </view>
+      <view v-if="offlineAt > 0" class="home-offline-tip">
+        <text>离线：显示 {{ relativeTime(new Date(offlineAt).toISOString()) }} 的缓存</text>
       </view>
 
       <view class="home-section">

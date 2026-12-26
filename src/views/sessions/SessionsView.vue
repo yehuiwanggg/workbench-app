@@ -9,6 +9,7 @@ import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding 
 import { resetConnectionCache, probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
 import { isSessionUnread } from '@/services/session-preferences'
+import { loadSessionListCache, saveSessionListCache } from '@/services/offline-cache'
 import { countByFilter, filterSessions, sessionStamp, type SessionFilter } from '@/utils/session-filter'
 import { useSessionListActions } from './useSessionListActions'
 import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
@@ -47,6 +48,8 @@ const connected = ref(false)
 const activeProject = ref('')
 const query = ref('')
 const filter = ref<SessionFilter>('all')
+// 离线时展示的缓存时间（0 表示当前是实时数据）。
+const offlineAt = ref(0)
 // 顶部工作台切换：列出所有绑定，选中后按新绑定重新加载。
 const bindings = ref<WorkbenchBinding[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
@@ -176,6 +179,7 @@ async function load(): Promise<void> {
     loadedOnce.value = false
     sessions.value = []
     activeProject.value = ''
+    offlineAt.value = 0
   }
   if (!loadedOnce.value) loading.value = true
   else refreshing.value = true
@@ -196,6 +200,8 @@ async function load(): Promise<void> {
       currentBinding()?.id ?? '',
     )
     sessions.value = list
+    offlineAt.value = 0
+    saveSessionListCache(bindingId, list)
     loadPrefs(bindingId)
     syncBaseline()
     // 项目已不在列表里时清掉筛选，避免停在一个空结果上。
@@ -209,7 +215,18 @@ async function load(): Promise<void> {
     const fallback = await probeWorkbenchConnection({ force: true })
     if (token !== loadToken) return
     connected.value = fallback.online
-    error.value = describeConnectionError(cause)
+    const cached = sessions.value.length === 0 ? loadSessionListCache(bindingId) : null
+    if (cached) {
+      // 离线时用最近一次缓存展示只读列表，恢复连接后下拉刷新即可。
+      sessions.value = cached.items
+      loadedOnce.value = true
+      offlineAt.value = cached.savedAt
+      error.value = ''
+      loadPrefs(bindingId)
+      syncBaseline()
+    } else {
+      error.value = describeConnectionError(cause)
+    }
   } finally {
     if (token === loadToken) {
       loading.value = false
@@ -324,6 +341,11 @@ defineExpose({ refresh: load, setProject })
       @change="switchWorkbench"
       @manage="emit('openDevice')"
     />
+
+    <view v-if="offlineAt > 0" class="session-offline-banner">
+      <text>离线：显示 {{ relativeTime(new Date(offlineAt).toISOString()) }} 的缓存</text>
+      <view class="pw-section-action" role="button" @tap="load">重试</view>
+    </view>
 
     <view class="session-tools">
       <view class="session-search">
@@ -692,6 +714,19 @@ defineExpose({ refresh: load, setProject })
   flex-direction: column;
   gap: 12rpx;
   margin-bottom: 8rpx;
+}
+
+.session-offline-banner {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 16rpx;
+  margin-bottom: 12rpx;
+  padding: 14rpx 22rpx;
+  border-radius: 20rpx;
+  background: var(--warm-soft);
+  color: var(--warm-ink);
+  font-size: var(--text-xs);
 }
 
 .session-search {
