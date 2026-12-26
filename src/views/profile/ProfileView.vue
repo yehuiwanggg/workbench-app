@@ -77,6 +77,10 @@ function openTeam(): void {
   uni.navigateTo({ url: '/pages/team/index' })
 }
 
+function openTeamProjects(): void {
+  uni.navigateTo({ url: '/pages/team-projects/index' })
+}
+
 async function showAbout(): Promise<void> {
   const current = appVersion.versionName
   try {
@@ -208,6 +212,11 @@ defineExpose({ refresh })
       <view class="pw-row" role="button" @tap="openTeam">
         <view class="pw-row-icon"><AppIcon name="team" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">团队成员</text></view>
+        <AppIcon name="chevron-right" :size="15" tone="faint" />
+      </view>
+      <view class="pw-row" role="button" @tap="openTeamProjects">
+        <view class="pw-row-icon"><AppIcon name="folder" :size="20" tone="primary" /></view>
+        <view class="pw-row-main"><text class="pw-row-title">团队项目</text></view>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
       <AppLockSettings />

@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 团队项目与分享（未发布）
+
+- 新增 `api/projects.ts` 与「我的 → 团队项目」页面（`pages/team-projects/index.vue`）：列出组织项目与分享给我的项目，创建项目（名称/Git 地址/默认分支），展开查看权限与分享列表；组织所有者/管理员可按账号分享为「只读/可编辑」、取消分享、归档项目。
+- 新增 `utils/team-project.ts`（角色标签、管理/编辑权限判断）与 3 项测试。
+- 依赖控制面部署 `/cp/v1/projects` 系列接口；目前项目只是控制面协作条目，尚未和桌面工作台本地项目同步，也没有任务分配与评审流程。
+- **验证**：App `npm run check` 通过（49 个测试文件 229 项 + H5 构建）；控制面 `test/projects.test.ts` 1 项、共 37 项测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 语音输入（未发布）
 
 - 桌面桥新增 `POST /speech/transcribe`（网关代理）：接收 base64 录音（aac/mp3/wav，≤8 MB）；非 wav 用 FFmpeg（`PERSON_WORKBENCH_FFMPEG` 或 PATH）转 16k 单声道 WAV，再交给 DSH `speechToText.resolve/transcribe`；未启用语音识别返回 503 `speech_unavailable`，缺 FFmpeg 返回 503 `ffmpeg_unavailable`。

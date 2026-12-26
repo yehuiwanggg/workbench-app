@@ -43,6 +43,12 @@
       "style": {
         "navigationBarTitleText": "团队成员"
       }
+    },
+    {
+      "path": "pages/team-projects/index",
+      "style": {
+        "navigationBarTitleText": "团队项目"
+      }
     }
   ],
   "globalStyle": {
