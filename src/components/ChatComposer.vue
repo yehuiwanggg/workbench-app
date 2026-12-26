@@ -25,6 +25,9 @@ const props = defineProps<{
   sessionId?: string
   /** 当前会话可用的斜杠命令；接口不可用时回退到内置的 plan/goal/compact。 */
   commands?: GatewayCommand[]
+  /** 子智能体续聊：只保留输入框和发送/停止，不显示附件、模型/权限和斜杠命令。 */
+  simple?: boolean
+  disableCommands?: boolean
 }>()
 
 const emit = defineEmits<{
@@ -71,6 +74,7 @@ const inputFocused = ref(false)
 
 const slashState = computed(() => {
   if (props.offline || props.sending || attaching.value) return null
+  if (props.disableCommands) return null
   // 带附件时按普通消息处理，和发送逻辑保持一致。
   if (attachments.value.length > 0) return null
   return slashQuery(draft.value)
@@ -568,7 +572,7 @@ defineExpose({ restoreInput, insertQuote })
           <AppIcon name="arrow-up" :size="18" :stroke-width="2.4" :tone="canSend ? 'white' : 'faint'" />
         </view>
       </view>
-      <view class="cw-toolbar">
+      <view v-if="!simple" class="cw-toolbar">
         <view class="cw-add-wrap">
           <view
             class="cw-add"

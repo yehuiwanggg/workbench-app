@@ -84,4 +84,5 @@ onHide(() => {
 @use './styles/mobile.scss';
 @use './styles/chat.scss';
 @use './styles/theme.scss';
+@use './styles/responsive.scss';
 </style>

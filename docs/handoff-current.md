@@ -4,6 +4,15 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 子智能体续聊、宽屏适配与长会话离屏渲染（未发布）
+
+- 子智能体页：`continuable` 子智能体不再整页只读，输入框只保留文本发送与停止；发送走桥 `POST /sessions/:parent/subagents/:child/prompt`，停止走 `.../interrupt`；`one-shot` / `unknown` 仍只读。子智能体页隐藏附件、模型/权限 chip 与斜杠命令（`ChatComposer` 新增 `simple` / `disableCommands`）。
+- 桥/网关新增上述两条路由：校验子智能体属于父会话、只允许 `continuable` 继续对话，错误映射 `not_resumable`。
+- 桥路由错误处理保留 DSH 领域错误的 409 与原始 code（例如 `session/steer-unavailable`），手机端可准确提示“当前轮已不接受插队”。
+- 新增 `styles/responsive.scss`：≥768px 内容居中限宽，底栏/会话区/输入区收窄、弹层限宽；≥1200px 进一步放宽。
+- 时间线消息增加 `content-visibility: auto`，长会话离屏消息跳过布局与绘制。
+- **验证**：App `npm run check` 通过（`vue-tsc`、43 个测试文件 210 项、H5 构建）；桌面端 `node --check`、bridge `router.test.mjs`（10 项）与 gateway `router.test.mjs`（16 项）通过。未做真机验收，未发布。
+
 ## 2026-12-26 离线只读缓存、弱网待发送与目录拆分（未发布）
 
 - 离线缓存 `services/offline-cache.ts`：会话列表按工作台缓存（最多 80 条，运行中不缓存），时间线按会话缓存最近 40 条（text/reasoning/result/arguments 截断 2000 字）。会话列表、首页、会话页在请求失败且无数据时退回本机缓存并显示缓存时间；会话页连接恢复后自动重新拉取；`markRefreshSuccess` 清掉离线标记。

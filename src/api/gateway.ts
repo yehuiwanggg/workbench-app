@@ -326,6 +326,33 @@ export async function listGatewaySubagents(sessionId: string, timeoutMs?: number
   })
   return Array.isArray(result.children) ? result.children : []
 }
+
+/** 给 continuable 子智能体继续发消息；桥会校验它确实属于这个父会话。 */
+export function promptGatewaySubagent(
+  parentSessionId: string,
+  childSessionId: string,
+  text: string,
+  delivery: 'queue' | 'steer' = 'queue',
+): Promise<{ ok: boolean; accepted: boolean; messageId?: string | null }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(childSessionId)}/prompt`,
+    method: 'POST',
+    body: { text, delivery },
+    timeoutMs: 60_000,
+  })
+}
+
+/** 中断子智能体，不取消父会话。 */
+export function interruptGatewaySubagent(
+  parentSessionId: string,
+  childSessionId: string,
+): Promise<{ ok: boolean; accepted: boolean }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(parentSessionId)}/subagents/${encodeURIComponent(childSessionId)}/interrupt`,
+    method: 'POST',
+    timeoutMs: 20_000,
+  })
+}
 export type GatewayQueueAction = 'edit' | 'remove' | 'steer'
 
 /** 编辑/删除/插队一条排队消息。 */

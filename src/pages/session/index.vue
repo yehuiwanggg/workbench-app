@@ -38,6 +38,8 @@ import {
   getGatewaySessionState,
   listGatewaySessions,
   promptGatewaySession,
+  promptGatewaySubagent,
+  interruptGatewaySubagent,
   readGatewayTimeline,
   stopGatewaySession,
   selectGatewaySessionModel,
@@ -92,7 +94,9 @@ const sessionId = ref('')
 const subagentParent = ref('')
 const subagentMode = ref<'one-shot' | 'continuable' | 'unknown'>('unknown')
 const subagentTitle = ref('')
-const readOnly = computed(() => subagentParent.value !== '')
+const isSubagent = computed(() => subagentParent.value !== '')
+// 子智能体只有 continuable 模式可以继续对话；one-shot/unknown 仍按只读处理。
+const readOnly = computed(() => isSubagent.value && subagentMode.value !== 'continuable')
 const currentCwd = ref('')
 const title = ref('会话')
 const subtitle = ref('本机工作台')
@@ -173,7 +177,7 @@ const {
   selectMore,
 } = useSessionMenus({
   sessionId,
-  readOnly,
+  readOnly: isSubagent,
   draftMode,
   title,
   currentCwd,
@@ -659,9 +663,9 @@ async function load(): Promise<void> {
   sessionMissing.value = false
   try {
     const [state, timeline, summaries] = await Promise.all([
-      readOnly.value ? Promise.resolve(null) : getGatewaySessionState(sessionId.value),
+      isSubagent.value ? Promise.resolve(null) : getGatewaySessionState(sessionId.value),
       readInitialTimeline(),
-      readOnly.value ? Promise.resolve(null) : listGatewaySessions().catch(() => null),
+      isSubagent.value ? Promise.resolve(null) : listGatewaySessions().catch(() => null),
     ])
     const applied = applyTimeline(timeline.items, INITIAL_HISTORY_TURNS)
     saveTimelineCache(cacheScope(), sessionId.value, timeline.items)
@@ -682,9 +686,9 @@ async function load(): Promise<void> {
       currentCwd.value = (summary?.cwd ?? '').trim()
       subtitle.value = `${workbenchLabel(binding?.id || '', binding?.name || '', binding?.id || '')} · ${projectName(summary?.cwd || '')}`
       syncSessionSelection(summary?.model, summary?.permission)
-    } else if (readOnly.value && subagentTitle.value !== '') {
+    } else if (isSubagent.value && subagentTitle.value !== '') {
       title.value = subagentTitle.value
-      subtitle.value = '子智能体 · 只读'
+      subtitle.value = `子智能体 · ${readOnly.value ? '只读' : '可继续'}`
     }
     loaded = true
     loading.value = false
@@ -700,7 +704,7 @@ async function load(): Promise<void> {
     // 只有正在生成时才轮询；空闲会话打开后不再每秒请求 Gateway。
     if (running.value) startPolling()
     startFollowing()
-    if (!readOnly.value) {
+    if (!isSubagent.value) {
       void refreshSubagents()
       startTodoPolling()
     }
@@ -743,7 +747,7 @@ async function refresh(force = false): Promise<boolean> {
   polling = true
   try {
     // 子智能体会话只读：state/prompt 不适用，只补时间线增量。
-    if (readOnly.value) {
+    if (isSubagent.value) {
       const before = cursor.value
       const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000, ...addressOptions() })
       applyTimeline(timeline.items)
@@ -1048,6 +1052,33 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     toast('工作台离线，暂时不能发送')
     return false
   }
+  // 子智能体续聊走独立接口（prompt 到子会话），不经过父会话的 prompt。
+  if (isSubagent.value) {
+    if (readOnly.value) {
+      toast('这个子智能体只读，不能继续对话')
+      return false
+    }
+    if (attachments.length > 0) {
+      toast('子智能体暂不支持附件')
+      return false
+    }
+    const subagentText = text.trim()
+    if (subagentText === '') return false
+    sending.value = true
+    try {
+      await promptGatewaySubagent(subagentParent.value, sessionId.value, subagentText)
+      running.value = true
+      setTimeout(() => void refresh(true), 250)
+      return true
+    } catch (cause) {
+      composerRef.value?.restoreInput(subagentText, [])
+      if (isSessionMissingError(cause)) markSessionMissing()
+      toast(errorText(cause, '发送失败'))
+      return false
+    } finally {
+      sending.value = false
+    }
+  }
   // 斜杠命令（/plan、/goal ...）交给 DSH 自己解析，不发给模型。
   // 带附件时按普通消息处理，避免命令和附件混在一起。
   const commandLine = text.trim()
@@ -1275,6 +1306,18 @@ function openOutbox(): void {
 }
 
 async function stop(): Promise<void> {
+  if (isSubagent.value) {
+    if (readOnly.value) return
+    try {
+      await interruptGatewaySubagent(subagentParent.value, sessionId.value)
+      running.value = false
+      await refresh(true)
+    } catch (cause) {
+      if (isSessionMissingError(cause)) markSessionMissing()
+      uni.showToast({ title: errorText(cause, '停止失败'), icon: 'none' })
+    }
+    return
+  }
   try {
     await stopGatewaySession(sessionId.value)
     running.value = false
@@ -1370,17 +1413,17 @@ async function stop(): Promise<void> {
       :loading-history="loadingHistory"
       :ready="historyReady"
       :session-id="sessionId"
-      :reviewable="!readOnly && !sessionMissing"
+      :reviewable="!isSubagent && !sessionMissing"
       @load-history="loadHistory"
       @preview-image="previewImage"
       @message-action="handleMessageAction"
       @review-reject="handleReviewReject"
     />
 
-    <SessionGoalCard v-if="goal && !readOnly && !sessionMissing" :goal="goal" />
-    <SessionTodoCard v-if="todos.length > 0 && !readOnly && !sessionMissing" :todos="todos" />
+    <SessionGoalCard v-if="goal && !isSubagent && !sessionMissing" :goal="goal" />
+    <SessionTodoCard v-if="todos.length > 0 && !isSubagent && !sessionMissing" :todos="todos" />
     <SessionQueueList
-      v-if="queue.length > 0 && !readOnly && !sessionMissing"
+      v-if="queue.length > 0 && !isSubagent && !sessionMissing"
       :items="queue"
       :running="running || sending"
       :busy-ids="queueBusy"
@@ -1389,7 +1432,7 @@ async function stop(): Promise<void> {
       @steer="steerQueueItem"
     />
 
-    <view v-if="sessionOutbox.length > 0 && !readOnly && !sessionMissing" class="cw-outbox-bar">
+    <view v-if="sessionOutbox.length > 0 && !isSubagent && !sessionMissing" class="cw-outbox-bar">
       <text class="cw-outbox-text">有 {{ sessionOutbox.length }} 条消息未发送</text>
       <view class="cw-outbox-action" role="button" @tap="openOutbox">处理</view>
     </view>
@@ -1402,6 +1445,8 @@ async function stop(): Promise<void> {
       :offline="!online"
       :session-id="sessionId"
       :commands="slashCommands"
+      :simple="isSubagent"
+      :disable-commands="isSubagent"
       :model="modelLabel"
       :permission="permissionLabel"
       @send="send"
@@ -1411,7 +1456,7 @@ async function stop(): Promise<void> {
       @commands-open="loadSlashCommands()"
     />
 
-    <view v-if="sessionMissing && !readOnly" class="cw-missing-bar">
+    <view v-if="sessionMissing && !isSubagent" class="cw-missing-bar">
       <text class="cw-missing-text">会话已在桌面端归档或删除，不能再继续对话</text>
       <view class="pw-btn is-ghost cw-missing-btn" role="button" @tap="back">返回列表</view>
     </view>

@@ -477,6 +477,15 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
   box-sizing: border-box;
 }
 
+/* 长会话：离屏消息跳过布局与绘制（Chromium WebView 支持 content-visibility），
+   滚动到附近时再渲染；不能虚拟列表时至少不让几百条消息一起参与排版。 */
+.cw-user-row,
+.cw-assistant,
+.cw-turn-error {
+  content-visibility: auto;
+  contain-intrinsic-size: auto 120rpx;
+}
+
 /* 本轮失败/中止提示：时间线里的持久行，和桌面端 turn-error 对齐。 */
 .cw-turn-error {
   display: flex;

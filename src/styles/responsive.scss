@@ -1,0 +1,72 @@
+/*
+ * 平板 / 横屏 / 折叠屏展开态：内容居中并限制最大宽度，避免手机版布局被拉成很宽的一行。
+ * 手机竖屏（< 768px）不命中，保持原有全宽布局。
+ */
+
+@media (min-width: 768px) {
+  .pw-page {
+    width: 100%;
+    max-width: 920px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  /* 底栏五个 tab 居中排布，不跟着内容宽度无限拉长。 */
+  .pw-tabbar {
+    justify-content: center;
+    gap: 12rpx;
+    padding-left: max(12rpx, calc((100vw - 920px) / 2));
+    padding-right: max(12rpx, calc((100vw - 920px) / 2));
+  }
+
+  .pw-tabbar .pw-tab {
+    flex: 0 1 180rpx;
+  }
+
+  /* 会话页：头部、时间线、卡片与输入区统一收在 980px 内。 */
+  .cw-head,
+  .cw-chat-body,
+  .cw-goal-card,
+  .cw-todo-card,
+  .cw-queue-list,
+  .cw-conn-banner,
+  .cw-outbox-bar,
+  .cw-missing-bar,
+  .cw-input-card,
+  .cw-quick-panel {
+    width: 100%;
+    max-width: 980px;
+    margin-left: auto;
+    margin-right: auto;
+  }
+
+  .cw-slash-layer {
+    padding-left: 24rpx;
+    padding-right: 24rpx;
+  }
+
+  /* 弹层在宽屏下保持可读宽度，不被拉成整屏。 */
+  .cw-add-menu,
+  .cw-more-menu,
+  .cw-project-menu {
+    max-width: 520rpx;
+  }
+
+  /* 首页与列表卡片在宽屏下使用更宽松的内边距。 */
+  .home-page .home-pending-card,
+  .home-page .home-task-row {
+    padding-left: 30rpx;
+    padding-right: 30rpx;
+  }
+}
+
+@media (min-width: 1200px) {
+  .pw-page {
+    max-width: 1080px;
+  }
+
+  .pw-tabbar {
+    padding-left: max(12rpx, calc((100vw - 1080px) / 2));
+    padding-right: max(12rpx, calc((100vw - 1080px) / 2));
+  }
+}
