@@ -1,8 +1,8 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest'
-import { chooseAttachments, chooseImages, MAX_ATTACHMENT_BYTES, readAttachmentBase64, releaseAttachment } from '../attachment-picker'
+import { chooseAttachments, chooseCameraPhoto, chooseImages, MAX_ATTACHMENT_BYTES, readAttachmentBase64, releaseAttachment } from '../attachment-picker'
 
 const bridge = vi.hoisted(() => ({
-  pickFiles: vi.fn(), readPart: vi.fn(), removeFile: vi.fn(),
+  pickFiles: vi.fn(), readPart: vi.fn(), removeFile: vi.fn(), capturePhoto: vi.fn(),
 }))
 vi.mock('@/uni_modules/wb-attachments', () => bridge)
 
@@ -17,6 +17,15 @@ beforeEach(() => {
 })
 
 describe('原生附件导入', () => {
+  it('拍照返回的私有缓存图片按图片附件处理', async () => {
+    bridge.capturePhoto.mockImplementation((done) => done(JSON.stringify([
+      { name: 'camera-1.jpg', size: 3, path: 'file:///private/cache/wb-import-camera-1.jpg', mediaType: 'image/jpeg' },
+    ]), ''))
+    const [item] = await chooseCameraPhoto()
+    expect(item).toMatchObject({ name: 'camera-1.jpg', kind: 'image', mediaType: 'image/jpeg' })
+    expect(bridge.capturePhoto).toHaveBeenCalledTimes(1)
+  })
+
   it('普通文档不当作图片，只在移除时清理私有副本', async () => {
     const [item] = await chooseAttachments(2)
     expect(bridge.pickFiles).toHaveBeenCalledWith(false, 2, expect.any(Function))

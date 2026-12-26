@@ -102,3 +102,7 @@ export function readPart(path: string, offset: number, length: number, done: (va
 export function removeFile(path: string) {
   try { fs.unlinkSync(cached(path)) } catch (_) {}
 }
+
+export function capturePhoto(done: (value: string, error: string) => void) {
+  done('', '鸿蒙端暂不支持应用内拍照')
+}

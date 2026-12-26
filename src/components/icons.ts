@@ -60,6 +60,8 @@ const ICONS: Record<string, string> = {
   file: '<path d="M6 3.5h7.5L18 8v12.5H6z"/><path d="M13.5 3.5V8H18"/>',
   image:
     '<rect x="3.5" y="5" width="17" height="14" rx="2.5"/><circle cx="9" cy="10" r="1.4"/><path d="m4.8 17.2 4.5-4.5 3.9 3.9 2.2-2.2 4 4"/>',
+  camera:
+    '<path d="M4 8.5h3l1.4-2h7.2L17 8.5h3v10H4z"/><circle cx="12" cy="13.5" r="3.2"/>',
   user:
     '<circle cx="12" cy="8" r="3.4"/><path d="M5 20c0-3.5 3.1-5.6 7-5.6s7 2.1 7 5.6"/>',
   team:

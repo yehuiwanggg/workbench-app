@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 拍照直发（未发布）
+
+- `wb-attachments` 插件新增 Android `capturePhoto`：调系统相机（`ACTION_IMAGE_CAPTURE` 缩略图方式，不申请 CAMERA 权限、不向相机暴露 file://），结果写入私有缓存 `wb-import-camera-*.jpg`；鸿蒙端返回「暂不支持应用内拍照」。
+- `attachment-picker` 新增 `chooseCameraPhoto()`（H5 退回普通选图）；`ChatComposer` 的「+」菜单新增「拍照」，沿用图片上传/预览/发送链路；`icons.ts` 增加 camera 图标。
+- 限制：缩略图方式画质较低；原生改动需要重新打 APK 才生效；未做真机验证。
+- **验证**：App `npm run check` 通过（46 个测试文件 220 项 + H5 构建）；附件测试新增拍照用例。
+
 ## 2026-12-26 会话页图片/改动摘要拆分（未发布）
 
 - 图片缓存、缩略图登记、系统看图器预览移到 `useSessionImages.ts`；每轮文件改动摘要的拉取/缓存/挂载位置移到 `useSessionChanges.ts`（并发 3、按 seq 去重）。

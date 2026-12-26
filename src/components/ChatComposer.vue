@@ -2,7 +2,7 @@
 import { computed, nextTick, onBeforeUnmount, onMounted, ref, watch } from 'vue'
 import AppIcon from './AppIcon.vue'
 import SlashCommandPanel from './SlashCommandPanel.vue'
-import { chooseAttachments, chooseImages, MAX_ATTACHMENTS, releaseAttachment, type PickedAttachment } from '@/services/attachment-picker'
+import { chooseAttachments, chooseCameraPhoto, chooseImages, MAX_ATTACHMENTS, releaseAttachment, type PickedAttachment } from '@/services/attachment-picker'
 import { clearDraft, readDraft, saveDraft, type ComposerDraft, type DraftAttachment } from '@/utils/draft-cache'
 import { commandDraft, FALLBACK_SLASH_COMMANDS, filterSlashCommands, slashQuery } from '@/utils/slash-commands'
 import {
@@ -347,14 +347,18 @@ function toggleAttachMenu(): void {
   attachMenu.value = !attachMenu.value
 }
 
-async function attach(source: 'image' | 'file'): Promise<void> {
+async function attach(source: 'image' | 'file' | 'camera'): Promise<void> {
   attachMenu.value = false
   if (props.offline || props.sending || attaching.value || !canAddMore.value) return
   const destination = draftKey()
   attaching.value = true
   try {
     const remaining = MAX_ATTACHMENTS - attachments.value.length
-    const picked = source === 'image' ? await chooseImages(remaining) : await chooseAttachments(remaining)
+    const picked = source === 'camera'
+      ? await chooseCameraPhoto()
+      : source === 'image'
+        ? await chooseImages(remaining)
+        : await chooseAttachments(remaining)
     if (disposed || destination !== draftKey()) {
       picked.forEach(releaseAttachment)
       return
@@ -597,6 +601,10 @@ defineExpose({ restoreInput, insertQuote })
             <view class="cw-add-item" role="button" @tap="attach('image')">
               <AppIcon name="image" :size="15" :stroke-width="1.9" tone="muted" />
               <text>图片</text>
+            </view>
+            <view class="cw-add-item" role="button" @tap="attach('camera')">
+              <AppIcon name="camera" :size="15" :stroke-width="1.9" tone="muted" />
+              <text>拍照</text>
             </view>
             <view class="cw-add-item" role="button" @tap="attach('file')">
               <AppIcon name="file" :size="15" :stroke-width="1.9" tone="muted" />

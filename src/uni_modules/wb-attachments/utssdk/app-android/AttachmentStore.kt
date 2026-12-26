@@ -2,6 +2,7 @@ package uts.sdk.modules.wbAttachments
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.Bitmap
 import android.net.Uri
 import android.os.Handler
 import android.os.Looper
@@ -101,6 +102,37 @@ object AttachmentStore {
                 files.forEach { it.delete() }
                 throw e
             }
+        }
+    }
+
+    /** 系统相机返回的缩略图写入私有缓存，作为普通图片附件继续上传。 */
+    fun capturePhoto(context: Context, result: Intent, done: (String, String) -> Unit) {
+        val app = context.applicationContext
+        run(done) {
+            @Suppress("DEPRECATION")
+            val bitmap = result.extras?.get("data") as? Bitmap ?: throw ImportError("没有拍到照片")
+            val file = File.createTempFile("wb-import-camera-", ".jpg", app.cacheDir)
+            try {
+                file.outputStream().use { output ->
+                    if (!bitmap.compress(Bitmap.CompressFormat.JPEG, 88, output)) {
+                        throw ImportError("照片保存失败")
+                    }
+                }
+            } catch (e: Exception) {
+                file.delete()
+                throw e
+            }
+            val size = file.length()
+            if (size <= 0 || size > MAX) {
+                file.delete()
+                throw ImportError("照片为空或过大")
+            }
+            val item = JSONObject()
+                .put("path", Uri.fromFile(file).toString())
+                .put("size", size)
+                .put("name", "camera-" + System.currentTimeMillis() + ".jpg")
+                .put("mediaType", "image/jpeg")
+            JSONArray().put(item).toString()
         }
     }
 

@@ -4,7 +4,9 @@ import { UTSAndroid } from 'io.dcloud.uts'
 import AttachmentStore from 'uts.sdk.modules.wbAttachments.AttachmentStore'
 
 const requestId: Int = 0x5742
+const photoRequestId: Int = 0x5743
 let selecting = false
+let capturing = false
 
 export function pickFiles(images: boolean, limit: number, done: (value: string, error: string) => void) {
   const activity = UTSAndroid.getUniActivity()
@@ -51,4 +53,34 @@ export function readPart(path: string, offset: number, length: number, done: (va
 export function removeFile(path: string) {
   const context = UTSAndroid.getAppContext()
   if (context != null) AttachmentStore.remove(context, path)
+}
+
+// 系统相机拍照：只取缩略图结果写入私有缓存，不申请相机权限也不暴露 file:// 给相机。
+export function capturePhoto(done: (value: string, error: string) => void) {
+  const activity = UTSAndroid.getUniActivity()
+  if (activity == null || capturing) {
+    done('', '暂时无法打开相机')
+    return
+  }
+  capturing = true
+  let listener: ((code: Int, result: Int, data: Intent | null) => void) | null = null
+  listener = (code: Int, result: Int, data: Intent | null) => {
+    if (code != photoRequestId) return
+    UTSAndroid.offAppActivityResult(listener!)
+    capturing = false
+    if (result != Activity.RESULT_OK || data == null) {
+      done('', '已取消拍照')
+      return
+    }
+    AttachmentStore.capturePhoto(activity, data, done)
+  }
+  UTSAndroid.onAppActivityResult(listener!)
+  try {
+    const intent = new Intent('android.media.action.IMAGE_CAPTURE')
+    activity.startActivityForResult(intent, photoRequestId)
+  } catch (e) {
+    UTSAndroid.offAppActivityResult(listener!)
+    capturing = false
+    done('', '无法打开相机')
+  }
 }

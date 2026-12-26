@@ -23,7 +23,7 @@ function imageMediaTypeOf(path: string): string {
 }
 
 // #ifdef APP
-import { pickFiles, readPart, removeFile } from '@/uni_modules/wb-attachments'
+import { capturePhoto, pickFiles, readPart, removeFile } from '@/uni_modules/wb-attachments'
 // #endif
 // #ifdef H5
 import { pickBrowser, readBrowser } from './attachment-browser'
@@ -92,6 +92,19 @@ export function chooseAttachments(count = MAX_ATTACHMENTS) {
 
 export function chooseImages(count: number) {
   return choose(true, count)
+}
+
+/** 调系统相机拍一张照片作为图片附件；H5 退回普通选图。 */
+export async function chooseCameraPhoto(): Promise<PickedAttachment[]> {
+  // #ifdef APP
+  const raw = await nativeCall(done => capturePhoto(done))
+  const items = JSON.parse(raw)
+  if (!Array.isArray(items)) throw new Error('拍照结果异常')
+  return normalize(items, true, 1)
+  // #endif
+  // #ifdef H5
+  return choose(true, 1)
+  // #endif
 }
 
 export function releaseAttachment(item: PickedAttachment) {
