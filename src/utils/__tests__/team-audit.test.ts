@@ -7,6 +7,8 @@ describe('team-audit helpers', () => {
     expect(auditActionLabel('project.share')).toBe('分享项目')
     expect(auditActionLabel('work_item.reject')).toBe('退回修改')
     expect(auditActionLabel('queued_task.done')).toBe('离线任务完成')
+    expect(auditActionLabel('auth.register')).toBe('注册账号')
+    expect(auditActionLabel('workbench.register')).toBe('注册工作台')
   })
 
   it('未知动作原样返回，操作人优先显示名称', () => {

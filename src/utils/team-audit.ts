@@ -21,6 +21,14 @@ const AUDIT_ACTION_LABELS: Record<string, string> = {
   'queued_task.cancel': '取消离线任务',
   'queued_task.done': '离线任务完成',
   'queued_task.failed': '离线任务失败',
+  'auth.register': '注册账号',
+  'auth.login': '登录',
+  'device.bind': '绑定设备',
+  'device.revoke': '移除设备',
+  'device.revoke_grant': '撤销设备授权',
+  'pairing.confirm': '确认配对',
+  'workbench.register': '注册工作台',
+  'workbench.remove': '移除工作台',
 }
 
 export function auditActionLabel(action: string): string {
