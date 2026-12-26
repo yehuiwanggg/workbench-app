@@ -68,12 +68,14 @@ function notifyTransitions(previous: RemoteTask[], next: RemoteTask[]): void {
         title: task.state === 'waiting_input' ? '需要回答' : '需要授权',
         content: `${task.title || '任务'} · ${task.summary || taskStateLabel(task.state)}`,
         sessionId: task.sessionId,
+        workbenchId: task.workbenchId,
       })
     } else if (isFinished && settings.completed && from !== task.state) {
       notifyLocal({
         title: task.state === 'failed' ? '任务执行失败' : '任务已完成',
         content: task.title || '未命名任务',
         sessionId: task.sessionId,
+        workbenchId: task.workbenchId,
       })
     }
   }

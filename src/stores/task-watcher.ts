@@ -1,5 +1,6 @@
 import { listGatewaySessions } from '@/api/gateway'
 import { loadNotifySettings, notifyLocal } from '@/services/local-notify'
+import { currentBinding } from '@/services/bindings'
 
 const POLL_MS = 8_000
 
@@ -38,6 +39,7 @@ async function refresh(): Promise<void> {
             title: '会话已完成',
             content: session.title || '未命名会话',
             sessionId: session.id,
+            workbenchId: currentBinding()?.id,
           })
         }
       }

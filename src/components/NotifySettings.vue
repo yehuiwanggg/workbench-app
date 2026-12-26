@@ -1,9 +1,12 @@
 <script setup lang="ts">
-import { ref } from 'vue'
+import { computed, ref } from 'vue'
 import { loadNotifySettings, saveNotifySettings, type NotifySettings } from '@/services/local-notify'
+import { listBindings } from '@/services/bindings'
+import { workbenchLabel } from '@/services/workbench-alias'
 
 /** 「我的」里的本地通知设置：总开关、待处理提醒、完成提醒、隐藏通知内容、免打扰时段。 */
 const settings = ref<NotifySettings>(loadNotifySettings())
+const bindings = computed(() => listBindings())
 
 type SwitchKey = 'enabled' | 'pending' | 'completed' | 'hideContent' | 'quietEnabled'
 const rows: Array<{ key: SwitchKey; title: string; sub: string }> = [
@@ -24,6 +27,18 @@ function setQuietTime(field: 'quietStart' | 'quietEnd', event: Event): void {
   const value = (event as unknown as { detail?: { value?: string } }).detail?.value
   if (typeof value !== 'string') return
   settings.value = saveNotifySettings({ ...settings.value, [field]: value })
+}
+
+function isWorkbenchMuted(id: string): boolean {
+  return settings.value.mutedWorkbenchIds.includes(id)
+}
+
+function toggleWorkbench(id: string, event: Event): void {
+  const detail = (event as unknown as { detail?: { value?: boolean } }).detail
+  const notify = detail?.value === true
+  const muted = settings.value.mutedWorkbenchIds.filter((item) => item !== id)
+  if (!notify) muted.push(id)
+  settings.value = saveNotifySettings({ ...settings.value, mutedWorkbenchIds: muted })
 }
 </script>
 
@@ -54,6 +69,22 @@ function setQuietTime(field: 'quietStart' | 'quietEnd', event: Event): void {
         <picker mode="time" :value="settings.quietEnd" @change="setQuietTime('quietEnd', $event)">
           <view class="notify-time">{{ settings.quietEnd }}</view>
         </picker>
+      </view>
+    </view>
+    <view v-if="bindings.length > 0" class="notify-workbenches">
+      <text class="notify-sub notify-workbenches-title">按工作台提醒</text>
+      <view v-for="binding in bindings" :key="binding.id" class="notify-row">
+        <view class="pw-row-main">
+          <text class="pw-row-title">{{ workbenchLabel(binding.id, binding.name) }}</text>
+          <text class="notify-sub">关闭后这台电脑的任务不再提醒</text>
+        </view>
+        <switch
+          class="notify-switch"
+          :checked="!isWorkbenchMuted(binding.id)"
+          :disabled="!settings.enabled"
+          color="#0b63f0"
+          @change="toggleWorkbench(binding.id, $event)"
+        />
       </view>
     </view>
     <text class="notify-note">
@@ -87,6 +118,11 @@ function setQuietTime(field: 'quietStart' | 'quietEnd', event: Event): void {
 .notify-quiet {
   padding: 10rpx 24rpx 14rpx;
   border-bottom: 1rpx solid var(--line);
+}
+
+.notify-workbenches-title {
+  padding: 14rpx 24rpx 6rpx;
+  margin: 0;
 }
 
 .notify-quiet-row {

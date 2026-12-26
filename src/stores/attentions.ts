@@ -73,6 +73,7 @@ function notifyNewPending(items: GatewayAttention[]): void {
         title: item.kind === 'question' ? '需要回答' : '需要授权',
         content: `${label} · ${item.title || '有新的待处理事项'}`,
         sessionId: item.sessionId,
+        workbenchId: currentBinding()?.id,
       })
     }
   }

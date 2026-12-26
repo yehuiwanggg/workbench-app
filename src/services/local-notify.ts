@@ -12,6 +12,8 @@ export interface NotifySettings {
   quietEnabled: boolean
   quietStart: string
   quietEnd: string
+  /** 不接收提醒的工作台 id（按设备订阅）。 */
+  mutedWorkbenchIds: string[]
 }
 
 export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
@@ -22,11 +24,25 @@ export const DEFAULT_NOTIFY_SETTINGS: NotifySettings = {
   quietEnabled: false,
   quietStart: '22:00',
   quietEnd: '08:00',
+  mutedWorkbenchIds: [],
 }
 
 function normalizeTime(raw: unknown, fallback: string): string {
   if (typeof raw !== 'string' || !/^([01]\d|2[0-3]):[0-5]\d$/.test(raw)) return fallback
   return raw
+}
+
+function normalizeWorkbenchIds(raw: unknown): string[] {
+  if (!Array.isArray(raw)) return []
+  const ids: string[] = []
+  for (const item of raw) {
+    if (typeof item !== 'string') continue
+    const value = item.trim()
+    if (value === '' || ids.includes(value)) continue
+    ids.push(value)
+    if (ids.length >= 50) break
+  }
+  return ids
 }
 
 export function normalizeNotifySettings(raw: unknown): NotifySettings {
@@ -40,7 +56,13 @@ export function normalizeNotifySettings(raw: unknown): NotifySettings {
     quietEnabled: typeof value.quietEnabled === 'boolean' ? value.quietEnabled : DEFAULT_NOTIFY_SETTINGS.quietEnabled,
     quietStart: normalizeTime(value.quietStart, DEFAULT_NOTIFY_SETTINGS.quietStart),
     quietEnd: normalizeTime(value.quietEnd, DEFAULT_NOTIFY_SETTINGS.quietEnd),
+    mutedWorkbenchIds: normalizeWorkbenchIds(value.mutedWorkbenchIds),
   }
+}
+
+export function isWorkbenchMuted(settings: NotifySettings, workbenchId: string | undefined): boolean {
+  if (typeof workbenchId !== 'string' || workbenchId === '') return false
+  return settings.mutedWorkbenchIds.includes(workbenchId)
 }
 
 /** 当前是否处于免打扰时段；开始与结束相同视为未设置。 */
@@ -89,6 +111,7 @@ export interface LocalNotifyInput {
   title: string
   content: string
   sessionId?: string
+  workbenchId?: string
 }
 
 /**
@@ -100,6 +123,7 @@ export function notifyLocal(input: LocalNotifyInput): boolean {
   const settings = loadNotifySettings()
   if (!settings.enabled) return false
   if (isQuietTime(settings)) return false
+  if (isWorkbenchMuted(settings, input.workbenchId)) return false
   const title = settings.hideContent ? 'Workbench' : input.title
   const content = settings.hideContent ? '有新事项需要处理' : input.content
   const api = uni as unknown as UniWithPush
