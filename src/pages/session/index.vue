@@ -74,6 +74,7 @@ import {
   saveOutbox,
   type OutboxItem,
 } from '@/services/outbox'
+import { createQueuedTask } from '@/api/queued-tasks'
 import { useSessionExecution } from './useSessionExecution'
 import { projectName } from '@/utils/project-name'
 import {
@@ -1135,9 +1136,28 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       && files.length === 0
       && !createdInSend
     if (queued) {
-      // 只存纯文本：附件缓存可能被系统回收，不能保证下次还能读到。
-      outbox.value = enqueueOutbox(sessionId.value, text)
-      toast('网络不可用，消息已存为待发送，可在输入框上方重试')
+      const bindingId = currentBinding()?.id ?? ''
+      let queuedOnServer = false
+      if (bindingId !== '') {
+        try {
+          // 电脑离线但控制面可达：排到服务端离线队列，电脑上线后按顺序执行一次。
+          await createQueuedTask({
+            workbenchId: bindingId,
+            sessionId: sessionId.value,
+            prompt: text.trim(),
+          })
+          queuedOnServer = true
+        } catch {
+          // 控制面也连不上时退回本机发件箱，不自动重放。
+        }
+      }
+      if (queuedOnServer) {
+        toast('电脑离线，已加入离线队列，上线后执行一次')
+      } else {
+        // 只存纯文本：附件缓存可能被系统回收，不能保证下次还能读到。
+        outbox.value = enqueueOutbox(sessionId.value, text)
+        toast('网络不可用，消息已存为待发送，可在输入框上方重试')
+      }
     } else {
       // 失败时把内容还回输入区：草稿在发送时已经清掉，不恢复就真丢了。
       composerRef.value?.restoreInput(text, files)
