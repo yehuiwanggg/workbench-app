@@ -637,6 +637,10 @@ defineExpose({ refresh: load })
   box-shadow: var(--shadow-1);
 }
 
+.home-task-row .pw-row-title {
+  font-size: var(--text-base);
+}
+
 .home-running-dot {
   flex: none;
   width: 16rpx;

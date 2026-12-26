@@ -96,3 +96,11 @@ export function markSessionRead(prefs: SessionPrefs, session: GatewaySession): S
   if (stamp <= 0 || (prefs.lastRead[session.id] ?? 0) >= stamp) return prefs
   return { ...prefs, lastRead: { ...prefs.lastRead, [session.id]: stamp } }
 }
+
+/** 离开会话页时把已读时间推进到当前时刻：在会话内看到的新回复回到列表后不再算未读。 */
+export function markSessionSeen(scope: string, sessionId: string, now = Date.now()): void {
+  if (sessionId === '') return
+  const prefs = loadSessionPrefs(scope)
+  if ((prefs.lastRead[sessionId] ?? 0) >= now) return
+  saveSessionPrefs(scope, { ...prefs, lastRead: { ...prefs.lastRead, [sessionId]: now } })
+}

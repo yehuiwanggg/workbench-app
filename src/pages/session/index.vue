@@ -51,6 +51,7 @@ import { setAttentionFocus } from '@/stores/attentions'
 import { useAppearance } from '@/services/appearance'
 import { syncAppLockState } from '@/services/app-lock'
 import { loadTimelineCache, saveTimelineCache } from '@/services/offline-cache'
+import { markSessionSeen } from '@/services/session-preferences'
 import { useSessionExecution } from './useSessionExecution'
 import { projectName } from '@/utils/project-name'
 import {
@@ -405,6 +406,7 @@ onShow(() => {
 onHide(() => {
   hasHidden = true
   setAttentionFocus('')
+  markViewedSessionRead()
   stopPolling()
   stopFollowing()
   stopTodoPolling()
@@ -414,6 +416,7 @@ onHide(() => {
 onUnload(() => {
   hasHidden = true
   setAttentionFocus('')
+  markViewedSessionRead()
   // 离开会话后图片 data URI 没有复用价值，主动释放。
   resetImages()
   stopPolling()
@@ -427,6 +430,11 @@ onUnload(() => {
     keyboardHandler = null
   }
 })
+
+function markViewedSessionRead(): void {
+  if (sessionId.value === '' || draftMode.value) return
+  markSessionSeen(currentBinding()?.id ?? '', sessionId.value)
+}
 
 /**
  * 历史时间线同样带 turn/start 和 turn/end。打开一个已完成的会话时，

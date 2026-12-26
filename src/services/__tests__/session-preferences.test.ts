@@ -1,8 +1,10 @@
-import { describe, expect, it } from 'vitest'
+import { describe, expect, it, vi } from 'vitest'
 import type { GatewaySession } from '@/api/gateway'
 import {
   isSessionUnread,
+  loadSessionPrefs,
   markSessionRead,
+  markSessionSeen,
   normalizeSessionPrefs,
   toggleId,
   withReadBaseline,
@@ -55,5 +57,24 @@ describe('session-preferences', () => {
 
   it('没有时间戳的会话不产生未读', () => {
     expect(isSessionUnread(session({ id: 'a', updatedAt: 0 }), {})).toBe(false)
+  })
+
+  it('离开会话页时把已读时间推进到当前时刻', () => {
+    const storage = new Map<string, unknown>()
+    vi.stubGlobal('uni', {
+      getStorageSync: (key: string) => storage.get(key) ?? '',
+      setStorageSync: (key: string, value: unknown) => storage.set(key, value),
+    })
+    try {
+      markSessionSeen('wb1', 'a', 9000)
+      const prefs = loadSessionPrefs('wb1')
+      expect(prefs.lastRead.a).toBe(9000)
+      expect(isSessionUnread(session({ id: 'a', lastReplyAt: 8500 }), prefs.lastRead)).toBe(false)
+      expect(isSessionUnread(session({ id: 'a', lastReplyAt: 9500 }), prefs.lastRead)).toBe(true)
+      markSessionSeen('wb1', 'a', 8000)
+      expect(loadSessionPrefs('wb1').lastRead.a).toBe(9000)
+    } finally {
+      vi.unstubAllGlobals()
+    }
   })
 })
