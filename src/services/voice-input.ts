@@ -5,6 +5,7 @@
 
 export const VOICE_AUDIO_FORMAT = 'aac'
 const MAX_RECORD_MS = 60_000
+const STOP_TIMEOUT_MS = 3_000
 
 interface RecorderStopResult {
   tempFilePath?: string
@@ -32,6 +33,14 @@ let recorder: RecorderManagerLike | null = null
 let started = false
 let activeStop: ((result: RecorderStopResult) => void) | null = null
 let activeError: ((error: RecorderError) => void) | null = null
+let stopTimer: ReturnType<typeof setTimeout> | null = null
+
+function clearStopTimer(): void {
+  if (stopTimer !== null) {
+    clearTimeout(stopTimer)
+    stopTimer = null
+  }
+}
 
 export function voiceInputAvailable(): boolean {
   // #ifdef APP-PLUS
@@ -89,26 +98,38 @@ export function stopVoiceRecording(): Promise<{ tempFilePath: string; duration: 
   const manager = ensureRecorder()
   if (manager === null) return Promise.reject(new Error('当前环境不支持录音'))
   return new Promise((resolve, reject) => {
-    activeStop = (result) => {
-      const path = typeof result.tempFilePath === 'string' ? result.tempFilePath : ''
-      if (path === '') {
-        reject(new Error('没有拿到录音文件'))
-        return
-      }
-      resolve({ tempFilePath: path, duration: Number(result.duration) || 0 })
+    clearStopTimer()
+    let settled = false
+    const finish = (action: () => void) => {
+      if (settled) return
+      settled = true
+      clearStopTimer()
+      activeStop = null
+      activeError = null
+      action()
     }
-    activeError = (error) => reject(new Error(error.errMsg || '录音失败'))
+    activeStop = (result) => {
+      finish(() => {
+        const path = typeof result.tempFilePath === 'string' ? result.tempFilePath : ''
+        if (path === '') {
+          reject(new Error('没有拿到录音文件'))
+          return
+        }
+        resolve({ tempFilePath: path, duration: Number(result.duration) || 0 })
+      })
+    }
+    activeError = (error) => finish(() => reject(new Error(error.errMsg || '录音失败')))
+    stopTimer = setTimeout(() => finish(() => reject(new Error('录音结束超时，请重试'))), STOP_TIMEOUT_MS)
     try {
       manager.stop()
     } catch {
-      activeStop = null
-      activeError = null
-      reject(new Error('停止录音失败'))
+      finish(() => reject(new Error('停止录音失败')))
     }
   })
 }
 
 export function cancelVoiceRecording(): void {
+  clearStopTimer()
   activeStop = null
   activeError = null
   started = false

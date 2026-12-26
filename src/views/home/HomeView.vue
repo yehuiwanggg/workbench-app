@@ -250,7 +250,7 @@ defineExpose({ refresh: load })
     <view class="pw-page-head">
       <view>
         <text class="pw-eyebrow">个人空间</text>
-        <text class="pw-page-title">首页</text>
+        <text class="pw-page-title is-small">首页</text>
       </view>
       <view
         class="pw-icon-btn is-surface"

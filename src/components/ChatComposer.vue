@@ -124,6 +124,7 @@ function applyCommand(command: GatewayCommand): void {
 const voiceAvailable = voiceInputAvailable()
 const recording = ref(false)
 const transcribing = ref(false)
+let voiceStartedAt = 0
 
 const placeholderText = computed(
   () => props.sending ? '正在发送…' : recording.value ? '正在录音，再点一次麦克风结束'
@@ -145,10 +146,17 @@ async function toggleVoice(): Promise<void> {
       toast('无法开始录音')
       return
     }
+    voiceStartedAt = Date.now()
     recording.value = true
     return
   }
   recording.value = false
+  // 刚点开始就立刻点结束：录不到有效内容，直接取消，避免一直停在“正在识别”。
+  if (Date.now() - voiceStartedAt < 500) {
+    cancelVoiceRecording()
+    toast('说话时间太短')
+    return
+  }
   transcribing.value = true
   try {
     const { tempFilePath, duration } = await stopVoiceRecording()

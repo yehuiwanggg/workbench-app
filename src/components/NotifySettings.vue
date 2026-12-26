@@ -87,9 +87,6 @@ function toggleWorkbench(id: string, event: Event): void {
         />
       </view>
     </view>
-    <text class="notify-note">
-      应用被系统清理后无法自行提醒；锁屏推送需在打包时启用 UniPush，并在控制面配置 CP_PUSH_ENDPOINT。
-    </text>
   </view>
 </template>
 
@@ -151,11 +148,4 @@ function toggleWorkbench(id: string, event: Event): void {
   font-weight: 600;
 }
 
-.notify-note {
-  display: block;
-  padding: 16rpx 24rpx 20rpx;
-  color: var(--faint);
-  font-size: var(--text-xs);
-  line-height: 1.6;
-}
 </style>

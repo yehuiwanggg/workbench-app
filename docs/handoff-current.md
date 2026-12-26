@@ -4,6 +4,16 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 真机反馈修复（1.0.3 / 143，未发布）
+
+- 「我的」页通知设置移到二级页「通知设置」（`pages/settings/notify/index.vue`），我的页新增入口，退出登录下方不再直接铺开通知开关。
+- 工作台页只展示识别出项目类型的条目，过滤 `kind` 为空和 `other` 的夹具/未识别条目（`utils/workbench-project.ts`，2 项测试）。
+- 首页标题改用小号标题样式（18px），不再使用 24px。
+- 修复安装打开弹出「打包时未添加 push 模块」：仅在原生 `plus.push` 存在时才调用 `getPushClientId` / `onPushMessage` / `createPushMessage`；没有推送模块时本地通知退化为页内提示（`utils/push.ts` 补测试）。
+- 修复点击语音后立即停止一直显示「正在识别语音」：开始后 500ms 内停止直接取消并提示「说话时间太短」；停止录音增加 3 秒超时与清理，避免卡在识别中（`voice-input` 补超时测试）。
+- 已同步递增版本到 **1.0.3 / versionCode 143**（`manifest.json`、`package.json`、`package-lock.json`）；下次云打包发布使用该版本。
+- **验证**：App `npm run check` 通过（57 个测试文件 270 项 + H5 构建）；本地 H5 预览验证「通知设置」二级页可进入、我的页入口正确、首页标题为 18px。
+
 ## 2026-12-26 1.0.2 已云打包并发布
 
 - 通过 HBuilderX CLI `cli pack`（Android 云端证书，包名 `com.workbench.remote`）云打包成功：`__UNI__99DA4AF__1.0.2.apk`，大小 15,866,855 字节，sha256 `fa29a6a077ea496eaeeb0d6bd7c058c67d60a8dd3c7cad78699724bbb3c7c02d`。

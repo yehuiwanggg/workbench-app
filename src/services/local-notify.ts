@@ -1,3 +1,5 @@
+import { hasNativePushModule } from '@/utils/push'
+
 const STORAGE_KEY = 'workbench.notify.v1'
 
 export interface NotifySettings {
@@ -128,7 +130,7 @@ export function notifyLocal(input: LocalNotifyInput): boolean {
   const content = settings.hideContent ? '有新事项需要处理' : input.content
   const api = uni as unknown as UniWithPush
   try {
-    if (typeof api.createPushMessage === 'function') {
+    if (typeof api.createPushMessage === 'function' && hasNativePushModule()) {
       api.createPushMessage({
         title,
         content,

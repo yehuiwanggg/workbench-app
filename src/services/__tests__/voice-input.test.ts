@@ -41,4 +41,19 @@ describe('voice-input', () => {
     const voice = await import('@/services/voice-input')
     await expect(voice.readRecordedAudioBase64('/tmp/voice.aac')).rejects.toThrow('无法读取录音文件')
   })
+
+  it('停止录音收不到回调时超时报错，不会一直停在识别中', async () => {
+    vi.useFakeTimers()
+    try {
+      manager!.stop.mockImplementation(() => {})
+      const voice = await import('@/services/voice-input')
+      expect(voice.startVoiceRecording()).toBe(true)
+      const promise = voice.stopVoiceRecording()
+      const assertion = expect(promise).rejects.toThrow('录音结束超时，请重试')
+      await vi.advanceTimersByTimeAsync(3000)
+      await assertion
+    } finally {
+      vi.useRealTimers()
+    }
+  })
 })

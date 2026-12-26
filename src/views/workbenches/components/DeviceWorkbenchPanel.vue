@@ -15,6 +15,7 @@ import { currentBinding } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { projectName } from '@/utils/project-name'
+import { filterWorkbenchProjects } from '@/utils/workbench-project'
 
 const props = defineProps<{ active: boolean }>()
 
@@ -60,7 +61,8 @@ const workbenchName = computed(() => {
   return binding ? workbenchLabel(binding.id, binding.name) : '本机工作台'
 })
 
-const projects = computed<GatewayWorkbenchProject[]>(() => state.value?.projects ?? [])
+const projects = computed<GatewayWorkbenchProject[]>(() =>
+  filterWorkbenchProjects(state.value?.projects ?? []))
 const servers = computed(() => new Map((state.value?.servers ?? []).map((server) => [server.id, server])))
 const jobs = computed<GatewayWorkbenchJob[]>(() => state.value?.jobs ?? [])
 

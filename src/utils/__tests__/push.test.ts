@@ -1,7 +1,14 @@
-import { describe, expect, it } from 'vitest'
-import { parsePushPayload, pushSessionId, pushWorkbenchId } from '@/utils/push'
+import { describe, expect, it, vi } from 'vitest'
+import { hasNativePushModule, parsePushPayload, pushSessionId, pushWorkbenchId } from '@/utils/push'
 
 describe('push payload parsing', () => {
+  it('没有原生 push 模块时不认为支持推送', () => {
+    expect(hasNativePushModule()).toBe(false)
+    vi.stubGlobal('plus', { push: {} })
+    expect(hasNativePushModule()).toBe(true)
+    vi.unstubAllGlobals()
+  })
+
   it('兼容对象、JSON 字符串与 data.payload 嵌套', () => {
     expect(parsePushPayload({ sessionId: 's1', workbenchId: 'wb1' })).toEqual({ sessionId: 's1', workbenchId: 'wb1' })
     expect(parsePushPayload('{"sessionId":"s2"}')).toEqual({ sessionId: 's2' })

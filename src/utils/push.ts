@@ -1,4 +1,13 @@
 /** 解析系统推送点击回调里的 payload（兼容字符串/对象与 data.payload 嵌套）。 */
+export function hasNativePushModule(): boolean {
+  try {
+    const plusApi = (globalThis as { plus?: { push?: unknown } }).plus
+    return Boolean(plusApi && plusApi.push)
+  } catch {
+    return false
+  }
+}
+
 export function parsePushPayload(raw: unknown): Record<string, unknown> | null {
   if (raw === null || raw === undefined) return null
   let value: unknown = raw

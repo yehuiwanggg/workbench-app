@@ -2,7 +2,6 @@
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppLockSettings from '@/components/AppLockSettings.vue'
-import NotifySettings from '@/components/NotifySettings.vue'
 import { checkForUpdate, getAppVersion, loadReleaseNotes } from '@/services/app-update'
 import { currentBinding, listBindings } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -83,6 +82,10 @@ function openTeamProjects(): void {
 
 function openQueuedTasks(): void {
   uni.navigateTo({ url: '/pages/queued-tasks/index' })
+}
+
+function openNotifySettings(): void {
+  uni.navigateTo({ url: '/pages/settings/notify/index' })
 }
 
 async function showAbout(): Promise<void> {
@@ -228,6 +231,11 @@ defineExpose({ refresh })
         <view class="pw-row-main"><text class="pw-row-title">离线任务队列</text></view>
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
+      <view class="pw-row" role="button" @tap="openNotifySettings">
+        <view class="pw-row-icon"><AppIcon name="bell" :size="20" tone="primary" /></view>
+        <view class="pw-row-main"><text class="pw-row-title">通知设置</text></view>
+        <AppIcon name="chevron-right" :size="15" tone="faint" />
+      </view>
       <AppLockSettings />
       <view class="pw-row" role="button" @tap="showAbout">
         <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="primary" /></view>
@@ -252,10 +260,6 @@ defineExpose({ refresh })
       <view class="pw-row pw-danger-row" role="button" @tap="confirmLogout">
         <text class="pw-row-title">退出登录</text>
       </view>
-    </view>
-
-    <view class="pw-settings-card profile-settings">
-      <NotifySettings />
     </view>
 
     <text class="version-note">Workbench for Mobile · {{ appVersion.versionName }}</text>

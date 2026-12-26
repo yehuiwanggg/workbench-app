@@ -1,6 +1,6 @@
 import { request } from '@/api/http'
 import { useSession } from '@/stores/session'
-import { parsePushPayload } from '@/utils/push'
+import { hasNativePushModule, parsePushPayload } from '@/utils/push'
 
 const CLIENT_KEY = 'workbench.push.client.v1'
 let registering = false
@@ -17,7 +17,9 @@ function pushApi(): PushApi {
 
 export function pushSupported(): boolean {
   try {
-    return typeof uni !== 'undefined' && typeof pushApi().getPushClientId === 'function'
+    return hasNativePushModule()
+      && typeof uni !== 'undefined'
+      && typeof pushApi().getPushClientId === 'function'
   } catch {
     return false
   }
@@ -29,6 +31,7 @@ export function pushSupported(): boolean {
  */
 export async function registerPushDevice(): Promise<boolean> {
   if (registering || !useSession().signedIn) return false
+  if (!pushSupported()) return false
   const api = pushApi()
   if (typeof api.getPushClientId !== 'function') return false
   registering = true
@@ -71,6 +74,7 @@ export async function registerPushDevice(): Promise<boolean> {
 
 /** 监听系统推送点击：只处理 click，payload 解析失败直接忽略。 */
 export function listenPushClicks(handler: (payload: Record<string, unknown>) => void): void {
+  if (!pushSupported()) return
   const api = pushApi()
   if (typeof api.onPushMessage !== 'function') return
   try {

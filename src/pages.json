@@ -51,6 +51,12 @@
       }
     },
     {
+      "path": "pages/settings/notify/index",
+      "style": {
+        "navigationBarTitleText": "通知设置"
+      }
+    },
+    {
       "path": "pages/team-projects/index",
       "style": {
         "navigationBarTitleText": "团队项目"
