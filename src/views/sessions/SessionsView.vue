@@ -501,8 +501,8 @@ defineExpose({ refresh: load, setProject })
         <view class="pw-row-main">
           <view class="session-title-line">
             <view v-if="item.pinned" class="session-pin"><AppIcon name="pin" :size="13" tone="primary" /></view>
-            <text class="pw-row-title">{{ item.title }}</text>
             <view v-if="item.unread" class="session-unread-dot" aria-label="未读" />
+            <text class="pw-row-title">{{ item.title }}</text>
           </view>
           <text class="pw-row-sub">{{ item.project }} · {{ item.time }}</text>
         </view>
