@@ -2,15 +2,17 @@
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import {
-  archiveGatewaySession,
   listGatewaySessions,
   type GatewaySession,
 } from '@/api/gateway'
 import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
 import { resetConnectionCache, probeWorkbenchConnection } from '@/services/connection-status'
 import { groupSessionsByProject, projectName } from '@/services/session-projects'
+import { isSessionUnread } from '@/services/session-preferences'
+import { countByFilter, filterSessions, sessionStamp, type SessionFilter } from '@/utils/session-filter'
+import { useSessionListActions } from './useSessionListActions'
 import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
-import { describeConnectionError, errorText } from '@/services/workbench-connection'
+import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { relativeTime } from '@/utils/format'
 import type { TabKey } from '@/types/navigation'
@@ -22,6 +24,9 @@ interface RecentSession {
   cwd: string
   time: string
   running?: boolean
+  unread?: boolean
+  pinned?: boolean
+  favorite?: boolean
 }
 
 const props = defineProps<{ active: boolean }>()
@@ -40,10 +45,33 @@ const error = ref('')
 const workbenchName = ref('本机工作台')
 const connected = ref(false)
 const activeProject = ref('')
-const deletingId = ref('')
+const query = ref('')
+const filter = ref<SessionFilter>('all')
 // 顶部工作台切换：列出所有绑定，选中后按新绑定重新加载。
 const bindings = ref<WorkbenchBinding[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
+
+function toast(title: string): void {
+  uni.showToast({ title, icon: 'none' })
+}
+
+const {
+  deletingId,
+  selectionMode,
+  selectedIds,
+  pinned,
+  favorites,
+  lastRead,
+  loadPrefs,
+  syncBaseline,
+  markRead,
+  openActions,
+  enterSelection,
+  exitSelection,
+  toggleSelected,
+  isSelected,
+  archiveSelected,
+} = useSessionListActions({ sessions, toast })
 
 /** 网关还没连上时也要显示备注：直接用当前绑定算，别退回机器名/兜底文案。 */
 function fallbackWorkbenchName(): string {
@@ -54,12 +82,6 @@ function fallbackWorkbenchName(): string {
 let pressTimer: ReturnType<typeof setTimeout> | null = null
 let pressPoint: { x: number; y: number } | null = null
 let suppressOpen = false
-
-/** 排序与展示都用「最后一轮回复完成时间」；运行中的会话排最前，没有回复就退回提问时间。 */
-function sessionStamp(item: GatewaySession): number {
-  if (item.running) return Number.MAX_SAFE_INTEGER
-  return item.lastReplyAt ?? item.updatedAt ?? 0
-}
 
 function sessionTimeText(item: GatewaySession): string {
   if (item.running) return '进行中'
@@ -79,6 +101,9 @@ const rows = computed<RecentSession[]>(() => orderedSessions.value.map((item) =>
   cwd: item.cwd,
   time: sessionTimeText(item),
   running: item.running,
+  unread: isSessionUnread(item, lastRead.value),
+  pinned: pinned.value.includes(item.id),
+  favorite: favorites.value.includes(item.id),
 })))
 
 // 切 Tab / 下拉刷新可能同时发起多次请求；只让最后一次生效，避免旧响应把新数据覆盖回去。
@@ -86,15 +111,32 @@ let loadToken = 0
 // 记住上一次加载用的是哪台工作台：切换工作台后必须清掉旧列表，不能拿 A 的会话冒充 B。
 let loadedBindingId = ''
 
-// 选中某个项目后只显示该项目的会话历史，点同一项目再点一次恢复全部。
-const recent = computed<RecentSession[]>(() => (
-  activeProject.value === ''
-    ? rows.value
-    : rows.value.filter((item) => item.cwd === activeProject.value)
-))
-
 const projects = computed(() => groupSessionsByProject(orderedSessions.value))
 const activeName = computed(() => projects.value.find((item) => item.id === activeProject.value)?.name ?? '')
+const filterCounts = computed(() => countByFilter(sessions.value, favorites.value, lastRead.value, activeProject.value))
+const filterOptions = computed<Array<{ id: SessionFilter; label: string; count: number }>>(() => [
+  { id: 'all', label: '全部', count: filterCounts.value.all },
+  { id: 'running', label: '运行中', count: filterCounts.value.running },
+  { id: 'unread', label: '未读', count: filterCounts.value.unread },
+  { id: 'favorite', label: '收藏', count: filterCounts.value.favorite },
+])
+const filtering = computed(
+  () => query.value.trim() !== '' || filter.value !== 'all' || activeProject.value !== '',
+)
+
+// 搜索、筛选和置顶排序都在纯函数里算：项目、关键词、状态三类条件叠加。
+const recent = computed<RecentSession[]>(() => {
+  const matched = filterSessions(sessions.value, {
+    query: query.value,
+    project: activeProject.value,
+    filter: filter.value,
+    pinned: pinned.value,
+    favorites: favorites.value,
+    lastRead: lastRead.value,
+  })
+  const rowById = new Map(rows.value.map((row) => [row.id, row]))
+  return matched.map((item) => rowById.get(item.id)).filter((row): row is RecentSession => row !== undefined)
+})
 
 /** 没有绑定工作台时重试没有意义，直接给配对入口。 */
 const needPairing = computed(() => error.value.includes('配对'))
@@ -154,6 +196,8 @@ async function load(): Promise<void> {
       currentBinding()?.id ?? '',
     )
     sessions.value = list
+    loadPrefs(bindingId)
+    syncBaseline()
     // 项目已不在列表里时清掉筛选，避免停在一个空结果上。
     if (activeProject.value && !list.some((item) => item.cwd === activeProject.value)) {
       activeProject.value = ''
@@ -217,7 +261,8 @@ function startSessionPress(event: Event, item: RecentSession): void {
     pressTimer = null
     suppressOpen = true
     setTimeout(() => { suppressOpen = false }, 800)
-    requestDelete(item)
+    const session = sessions.value.find((entry) => entry.id === item.id)
+    if (session) openActions(session)
   }, 550)
 }
 
@@ -228,39 +273,14 @@ function moveSessionPress(event: Event): void {
   if (Math.abs(point.x - pressPoint.x) > 12 || Math.abs(point.y - pressPoint.y) > 12) cancelPress()
 }
 
-function requestDelete(item: RecentSession): void {
-  uni.showActionSheet({
-    itemList: ['删除聊天'],
-    success: () => {
-      uni.showModal({
-        title: '删除聊天',
-        content: `确定删除「${item.title}」？删除后聊天记录会从列表隐藏。`,
-        confirmText: '删除',
-        confirmColor: '#d93025',
-        success: (result) => {
-          if (result.confirm) void removeSession(item)
-        },
-      })
-    },
-  })
-}
-
-async function removeSession(item: RecentSession): Promise<void> {
-  if (deletingId.value !== '') return
-  deletingId.value = item.id
-  try {
-    await archiveGatewaySession(item.id)
-    sessions.value = sessions.value.filter((session) => session.id !== item.id)
-    toast('已删除聊天')
-  } catch (cause) {
-    toast(errorText(cause, '删除失败'))
-  } finally {
-    deletingId.value = ''
-  }
-}
-
 function openSession(item: RecentSession): void {
   if (suppressOpen) return
+  if (selectionMode.value) {
+    toggleSelected(item.id)
+    return
+  }
+  const session = sessions.value.find((entry) => entry.id === item.id)
+  if (session) markRead(session)
   emit('openSession', item.id)
 }
 
@@ -268,8 +288,10 @@ function selectProject(id: string): void {
   activeProject.value = activeProject.value === id ? '' : id
 }
 
-function toast(title: string): void {
-  uni.showToast({ title, icon: 'none' })
+function clearFilters(): void {
+  query.value = ''
+  filter.value = 'all'
+  activeProject.value = ''
 }
 
 defineExpose({ refresh: load, setProject })
@@ -302,6 +324,43 @@ defineExpose({ refresh: load, setProject })
       @change="switchWorkbench"
       @manage="emit('openDevice')"
     />
+
+    <view class="session-tools">
+      <view class="session-search">
+        <AppIcon name="search" :size="17" tone="faint" />
+        <input
+          v-model="query"
+          class="session-search-input"
+          type="text"
+          placeholder="搜索会话、项目或路径"
+          confirm-type="search"
+        />
+        <view
+          v-if="query !== ''"
+          class="session-search-clear"
+          role="button"
+          aria-label="清空搜索"
+          @tap="query = ''"
+        >
+          <AppIcon name="x" :size="14" tone="faint" />
+        </view>
+      </view>
+      <scroll-view class="project-strip filter-strip" scroll-x :show-scrollbar="false">
+        <view class="project-strip-inner">
+          <view
+            v-for="item in filterOptions"
+            :key="item.id"
+            class="project-chip"
+            :class="{ 'is-active': filter === item.id }"
+            role="button"
+            @tap="filter = item.id"
+          >
+            <text class="project-chip-name">{{ item.label }}</text>
+            <text class="project-chip-count">{{ item.count }}</text>
+          </view>
+        </view>
+      </scroll-view>
+    </view>
 
     <view
       class="pw-new-session"
@@ -347,8 +406,18 @@ defineExpose({ refresh: load, setProject })
 
     <view class="pw-section-head">
       <text class="pw-section-title">{{ activeName || '会话历史' }}</text>
-      <view v-if="activeProject" class="pw-section-action" role="button" @tap="selectProject(activeProject)">清除</view>
-      <text v-else class="pw-section-count">{{ recent.length }}</text>
+      <view class="session-head-actions">
+        <view v-if="activeProject" class="pw-section-action" role="button" @tap="selectProject(activeProject)">清除</view>
+        <text v-else class="pw-section-count">{{ recent.length }}</text>
+        <view
+          v-if="!loading && !error && sessions.length > 0"
+          class="pw-section-action"
+          role="button"
+          @tap="selectionMode ? exitSelection() : enterSelection()"
+        >
+          {{ selectionMode ? '完成' : '多选' }}
+        </view>
+      </view>
     </view>
 
     <view v-if="loading" class="pw-list-card">
@@ -371,6 +440,12 @@ defineExpose({ refresh: load, setProject })
         </view>
       </view>
     </view>
+    <view v-else-if="recent.length === 0 && filtering" class="state-block">
+      <view class="state-mark"><AppIcon name="search" :size="26" tone="primary" /></view>
+      <text class="state-title">没有匹配的会话</text>
+      <text class="state-text">换个关键词，或清除筛选条件后再看。</text>
+      <view class="pw-btn is-ghost state-btn" role="button" @tap="clearFilters">清除筛选</view>
+    </view>
     <view v-else-if="recent.length === 0" class="state-block">
       <view class="state-mark"><AppIcon name="message" :size="26" tone="primary" /></view>
       <text class="state-title">还没有会话</text>
@@ -382,7 +457,10 @@ defineExpose({ refresh: load, setProject })
         v-for="item in recent"
         :key="item.id"
         class="pw-row session-row"
-        :class="{ 'is-deleting': deletingId === item.id }"
+        :class="{
+          'is-deleting': deletingId === item.id,
+          'is-selected': selectionMode && isSelected(item.id),
+        }"
         role="button"
         @touchstart="startSessionPress($event, item)"
         @touchmove="moveSessionPress"
@@ -390,13 +468,34 @@ defineExpose({ refresh: load, setProject })
         @touchcancel="cancelPress"
         @tap="openSession(item)"
       >
-        <view class="session-icon"><AppIcon name="message" :size="19" tone="primary" /></view>
+        <view v-if="selectionMode" class="session-check" :class="{ 'is-checked': isSelected(item.id) }">
+          <AppIcon v-if="isSelected(item.id)" name="check" :size="15" tone="white" :stroke-width="2.4" />
+        </view>
+        <view v-else class="session-icon"><AppIcon name="message" :size="19" tone="primary" /></view>
         <view class="pw-row-main">
-          <text class="pw-row-title">{{ item.title }}</text>
+          <view class="session-title-line">
+            <view v-if="item.pinned" class="session-pin"><AppIcon name="pin" :size="13" tone="primary" /></view>
+            <text class="pw-row-title">{{ item.title }}</text>
+            <view v-if="item.unread" class="session-unread-dot" aria-label="未读" />
+          </view>
           <text class="pw-row-sub">{{ item.project }} · {{ item.time }}</text>
         </view>
+        <AppIcon v-if="item.favorite" name="star" :size="15" tone="orange" />
         <text v-if="item.running" class="pw-row-state">运行中</text>
-        <AppIcon name="chevron-right" :size="15" tone="faint" />
+        <AppIcon v-if="!selectionMode" name="chevron-right" :size="15" tone="faint" />
+      </view>
+    </view>
+
+    <view v-if="selectionMode" class="session-select-bar">
+      <text class="session-select-count">已选 {{ selectedIds.length }} 个</text>
+      <view class="pw-btn is-ghost session-select-btn" role="button" @tap="exitSelection">取消</view>
+      <view
+        class="pw-btn is-primary session-select-btn"
+        :class="{ 'is-disabled': selectedIds.length === 0 }"
+        role="button"
+        @tap="archiveSelected"
+      >
+        归档所选
       </view>
     </view>
   </view>
@@ -586,6 +685,131 @@ defineExpose({ refresh: load, setProject })
 .state-btn {
   width: 320rpx;
   margin-top: 16rpx;
+}
+
+.session-tools {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-bottom: 8rpx;
+}
+
+.session-search {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
+  height: 76rpx;
+  padding: 0 22rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--surface);
+}
+
+.session-search-input {
+  flex: 1;
+  min-width: 0;
+  font-size: var(--text-sm);
+  color: var(--ink);
+}
+
+.session-search-clear {
+  flex: none;
+  width: 44rpx;
+  height: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 50%;
+  background: var(--surface-2);
+}
+
+.filter-strip {
+  margin: 0;
+}
+
+.session-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 20rpx;
+}
+
+.session-check {
+  flex: none;
+  width: 44rpx;
+  height: 44rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border: 2rpx solid var(--line-strong);
+  border-radius: 50%;
+  background: var(--surface);
+}
+
+.session-check.is-checked {
+  border-color: var(--primary);
+  background: var(--primary);
+}
+
+.session-title-line {
+  display: flex;
+  align-items: center;
+  gap: 8rpx;
+  min-width: 0;
+}
+
+.session-title-line .pw-row-title {
+  flex: 1;
+  min-width: 0;
+}
+
+.session-pin {
+  flex: none;
+  display: flex;
+  align-items: center;
+}
+
+.session-unread-dot {
+  flex: none;
+  width: 14rpx;
+  height: 14rpx;
+  border-radius: 50%;
+  background: var(--primary);
+}
+
+.session-list .session-row.is-selected {
+  border-color: rgba(22, 119, 255, 0.4);
+  background: var(--primary-soft);
+}
+
+.session-select-bar {
+  position: fixed;
+  left: 0;
+  right: 0;
+  bottom: calc(112rpx + env(safe-area-inset-bottom));
+  z-index: 20;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 16rpx 28rpx;
+  border-top: 1rpx solid var(--line);
+  background: var(--surface);
+  box-shadow: 0 -8rpx 24rpx rgba(15, 23, 42, 0.06);
+}
+
+.session-select-count {
+  flex: 1;
+  color: var(--muted);
+  font-size: var(--text-sm);
+}
+
+.session-select-btn {
+  min-height: 72rpx;
+  padding: 0 28rpx;
+  font-size: var(--text-sm);
+}
+
+.session-select-btn.is-disabled {
+  opacity: 0.45;
 }
 
 @media (prefers-reduced-motion: reduce) {

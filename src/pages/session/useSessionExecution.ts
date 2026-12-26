@@ -13,7 +13,7 @@ export interface CompletedRun {
 interface SessionExecutionOptions {
   running: Ref<boolean>
   /** 流结束后等时间线写入最终消息，再拉一次完整时间线。 */
-  refresh: (force?: boolean) => Promise<void>
+  refresh: (force?: boolean) => Promise<unknown>
   /** 有新输出时请求时间线贴底（节流在时间线组件里做）。 */
   scheduleFollow: () => void
   /** 本轮第一条 assistant 的 seq：执行面板按它挂「已完成，用时」，和历史轮次保持同一把钥匙。 */

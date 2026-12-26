@@ -17,7 +17,7 @@ interface SessionMenusOptions {
   title: Ref<string>
   currentCwd: Ref<string>
   toast: (title: string) => void
-  refresh: (force?: boolean) => Promise<void>
+  refresh: (force?: boolean) => Promise<unknown>
 }
 
 /**

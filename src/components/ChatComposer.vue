@@ -26,6 +26,8 @@ const emit = defineEmits<{
   stop: []
   pickModel: []
   pickPermission: []
+  /** 斜杠命令面板刚打开：页面借此按需刷新命令目录。 */
+  commandsOpen: []
 }>()
 
 const draft = ref('')
@@ -75,6 +77,10 @@ const slashItems = computed(() => {
 })
 
 const isSlashOpen = computed(() => slashState.value !== null && !slashDismissed.value)
+
+watch(isSlashOpen, (open) => {
+  if (open) emit('commandsOpen')
+})
 
 watch(draft, () => {
   slashDismissed.value = false

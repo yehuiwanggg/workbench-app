@@ -1,4 +1,5 @@
 import { ref } from 'vue'
+import { nextTick } from 'vue'
 import { beforeEach, expect, it, vi } from 'vitest'
 
 vi.mock('@/api/gateway', () => {
@@ -26,11 +27,12 @@ vi.mock('@/services/workbench-connection', () => ({
   errorText: (_cause: unknown, fallback: string) => fallback,
 }))
 
-import { GatewayError, getGatewaySessionState, updateGatewayQueueItem } from '@/api/gateway'
+import { GatewayError, getGatewaySessionState, listGatewayTodos, updateGatewayQueueItem } from '@/api/gateway'
 import { useSessionQueue } from '../useSessionQueue'
 
 const readState = vi.mocked(getGatewaySessionState)
 const updateQueue = vi.mocked(updateGatewayQueueItem)
+const readTodos = vi.mocked(listGatewayTodos)
 
 function queueState(rows: Array<{ id: string; placement: string; text: string }>) {
   return {
@@ -42,25 +44,27 @@ function queueState(rows: Array<{ id: string; placement: string; text: string }>
   } as never
 }
 
-function createQueue() {
+function createQueue(running = ref(true)) {
   const onSteered = vi.fn()
   const toast = vi.fn()
   const scrollToBottom = vi.fn()
   const session = useSessionQueue({
     sessionId: ref('session-1'),
-    running: ref(true),
+    running,
     sending: ref(false),
     toast,
     refreshSubagents: vi.fn(async () => {}),
     scrollToBottom,
     onSteered,
   })
-  return { session, onSteered, toast, scrollToBottom }
+  return { session, onSteered, toast, scrollToBottom, running }
 }
 
 beforeEach(() => {
   readState.mockReset()
   updateQueue.mockReset()
+  readTodos.mockReset()
+  readTodos.mockResolvedValue([])
 })
 
 it('只展示真正的排队消息，收起已插队和上下文注入', async () => {
@@ -113,4 +117,35 @@ it('删除排队消息后列表同步移除', async () => {
   await session.removeQueueItem(session.queue.value[0]!)
   expect(updateQueue).toHaveBeenCalledWith('session-1', 'q1', { action: 'remove' })
   expect(session.queue.value).toEqual([])
+})
+
+it('空闲会话即使有已完成待办也不再常驻轮询，运行中恢复轮询、结束后停表', async () => {
+  vi.useFakeTimers()
+  try {
+    readTodos.mockResolvedValue([{ content: '已经完成的任务', status: 'completed' }])
+    const running = ref(false)
+    const { session } = createQueue(running)
+
+    session.startTodoPolling()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(readTodos).toHaveBeenCalledTimes(1)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(readTodos).toHaveBeenCalledTimes(1)
+
+    running.value = true
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(readTodos).toHaveBeenCalledTimes(2)
+    await vi.advanceTimersByTimeAsync(2_500)
+    expect(readTodos).toHaveBeenCalledTimes(3)
+
+    running.value = false
+    await nextTick()
+    await vi.advanceTimersByTimeAsync(0)
+    expect(readTodos).toHaveBeenCalledTimes(4)
+    await vi.advanceTimersByTimeAsync(10_000)
+    expect(readTodos).toHaveBeenCalledTimes(4)
+  } finally {
+    vi.useRealTimers()
+  }
 })

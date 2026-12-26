@@ -17,9 +17,11 @@ import SessionTimeline from '@/components/session/SessionTimeline.vue'
 import { useSessionFollow } from './useSessionFollow'
 import { useSessionQueue } from './useSessionQueue'
 import { useSessionMenus } from './useSessionMenus'
-import { limitToLastTurns, mergeAdjacentAssistants, toChatItems } from '@/components/chat/timeline-items'
+import { toChatItems } from '@/components/chat/timeline-items'
 import { eventTime, fallbackStartOf, openTurnOf } from '@/components/chat/turn-timing'
 import { earliestSeqOf, fetchInitialHistory } from './initial-history'
+import { mergeTimeline } from './timeline-merge'
+import { isSessionMissingError } from './session-error'
 import {
   buildRunPanels,
   type ChatTimelineItem,
@@ -62,7 +64,6 @@ import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
 import { emptyBoundedCache, putBounded, type BoundedCache } from '@/utils/bounded-cache'
-import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import { setAttentionFocus } from '@/stores/attentions'
@@ -125,6 +126,8 @@ const cursor = ref<number | null>(null)
 const running = ref(false)
 const loading = ref(true)
 const sending = ref(false)
+// 当前会话已被桌面端归档/删除：保留已看到的内容，但禁止继续发送并给出返回入口。
+const sessionMissing = ref(false)
 // 菜单/项目切换/子智能体弹层：纯 UI 状态，独立成 composable。
 const {
   subagents,
@@ -236,12 +239,17 @@ const {
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 // 斜杠命令候选：会话就绪后读 DSH 命令注册表；失败时输入框回退到内置的 plan/goal/compact。
 const slashCommands = ref<GatewayCommand[]>([])
-async function loadSlashCommands(): Promise<void> {
+// 命令面板每次打开时按需刷新，配 1 分钟缓存，避免桌面端新增命令后手机一直看不到。
+const SLASH_COMMANDS_TTL_MS = 60_000
+let slashCommandsLoadedAt = 0
+async function loadSlashCommands(force = false): Promise<void> {
   const id = sessionId.value
   if (id === '') {
     slashCommands.value = []
     return
   }
+  if (!force && Date.now() - slashCommandsLoadedAt < SLASH_COMMANDS_TTL_MS) return
+  slashCommandsLoadedAt = Date.now()
   try {
     const list = await listGatewayCommands(id, 6_000)
     if (sessionId.value === id) slashCommands.value = list
@@ -250,7 +258,10 @@ async function loadSlashCommands(): Promise<void> {
     if (sessionId.value === id) slashCommands.value = []
   }
 }
-watch(sessionId, () => { void loadSlashCommands() })
+watch(sessionId, () => {
+  slashCommandsLoadedAt = 0
+  void loadSlashCommands(true)
+})
 const error = ref('')
 const timelineRef = ref<InstanceType<typeof SessionTimeline> | null>(null)
 // 首屏只展示最近 3 轮用户消息；到顶继续下拉时再按 beforeSeq 往前补历史。
@@ -469,13 +480,6 @@ function recordCompletedRuns(items: GatewayTimelineItem[]): void {
   }
 }
 
-interface ApplyTimelineResult {
-  total: number
-  shown: number
-  /** 截断之外还有更早的对话轮次；工具、思考、提示条不算轮次。 */
-  hasEarlier: boolean
-}
-
 /**
  * 计时起点必须来自本轮 turn/start 的真实时间，不能用 Date.now()：
  * 中途进入会话时用 Date.now() 会从 0 开始，离开再进来又重置；
@@ -495,36 +499,13 @@ function adoptOpenTurn(items: GatewayTimelineItem[]): void {
   if (fallback !== null) execStartedAt.value = fallback
 }
 
-function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): ApplyTimelineResult {
+function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: number; shown: number; hasEarlier: boolean } {
   recordCompletedRuns(items)
-  const next = toChatItems(items)
-  const current = messages.value.filter((item) => !item.key.startsWith('local-'))
-  const maxSeq = current.reduce<number | undefined>((max, item) => {
-    if (item.seq === undefined) return max
-    return max === undefined ? item.seq : Math.max(max, item.seq)
-  }, undefined)
-  const byKey = new Map(current.map((item) => [item.key, item]))
-  for (const item of next) {
-    // 轮询会重复返回最近一页；已有 key 允许更新流式文本，未加载过的旧 key 不能借轮询偷偷补进列表。
-    if (item.seq !== undefined && maxSeq !== undefined && item.seq < maxSeq && !byKey.has(item.key)) continue
-    byKey.set(item.key, item)
-  }
-  const merged = mergeAdjacentAssistants(Array.from(byKey.values()))
-  const { kept: limited, hasEarlier } = limitLatest > 0
-    ? limitToLastTurns(merged, limitLatest)
-    : { kept: merged, hasEarlier: false }
-  // 服务端时间线偶尔比本地乐观消息晚一拍；在它回显前保留本地那条，避免发送后气泡闪一下消失。
-  // 服务端回显会在用户文本后面追加「[文件]」「[图片]」标记，本地乐观消息只拼了文档名，
-  // 所以两边都先裁成「用户输入的文字」再比对，否则多文件消息会留下两条气泡。
-  const pending = messages.value.filter((item) => item.key.startsWith('local-'))
-  const echoed = limited.filter((item) => item.role === 'user').map((item) => userMessageText(item.text))
-  messages.value = [
-    ...limited,
-    ...pending.filter((item) => !echoed.includes(userMessageText(item.text))),
-  ]
+  const result = mergeTimeline({ items, current: messages.value, limitLatest })
+  messages.value = result.items
   void hydrateImages(items)
   void hydrateChanges(items)
-  return { total: merged.length, shown: limited.length, hasEarlier }
+  return { total: result.total, shown: result.shown, hasEarlier: result.hasEarlier }
 }
 
 /** 拉取时间线里还没缓存的图片；失败不影响文字阅读。 */
@@ -559,20 +540,32 @@ function previewImage(ref: GatewayImageRef): void {
 
 /** 拉取时间线里出现的每轮改动摘要。 */
 async function hydrateChanges(items: GatewayTimelineItem[]): Promise<void> {
+  const seqs: number[] = []
   for (const item of items) {
     if (item.kind !== 'changes' || typeof item.seq !== 'number') continue
     const seq = item.seq
     if (changesSummary.value[seq] || changesLoading.has(seq)) continue
     changesLoading.add(seq)
-    try {
-      const summary = await getGatewayChanges(sessionId.value, seq)
-      changesSummary.value = { ...changesSummary.value, [seq]: summary }
-    } catch {
-      // 单轮改动拉不到不影响聊天。
-    } finally {
-      changesLoading.delete(seq)
+    seqs.push(seq)
+  }
+  // 一次最多并发 3 个，长会话里多轮改动摘要不用排长队串行等。
+  let index = 0
+  const worker = async (): Promise<void> => {
+    while (index < seqs.length) {
+      const seq = seqs[index]
+      index += 1
+      if (seq === undefined) continue
+      try {
+        const summary = await getGatewayChanges(sessionId.value, seq)
+        changesSummary.value = { ...changesSummary.value, [seq]: summary }
+      } catch {
+        // 单轮改动拉不到不影响聊天。
+      } finally {
+        changesLoading.delete(seq)
+      }
     }
   }
+  await Promise.all(Array.from({ length: Math.min(3, seqs.length) }, () => worker()))
 }
 
 /** 某条消息前的执行摘要对应的文件改动；没有改动时返回 null。 */
@@ -638,6 +631,7 @@ async function load(): Promise<void> {
   historyReady.value = false
   timelineOldestSeq = undefined
   error.value = ''
+  sessionMissing.value = false
   try {
     const [state, timeline, summaries] = await Promise.all([
       readOnly.value ? Promise.resolve(null) : getGatewaySessionState(sessionId.value),
@@ -686,25 +680,38 @@ async function load(): Promise<void> {
       startTodoPolling()
     }
   } catch (cause) {
-    error.value = describeConnectionError(cause)
     loading.value = false
+    if (isSessionMissingError(cause)) {
+      markSessionMissing()
+      return
+    }
+    error.value = describeConnectionError(cause)
+    markRefreshFailure()
   }
 }
 
-async function refresh(force = false): Promise<void> {
-  if (!loaded || polling) return
+/**
+ * 拉一次最新状态。返回 true 表示这次刷新让时间线/运行态发生了变化，
+ * 页面级看门狗据此判断流是否半开（拿到新数据但 SSE 一直不推事件）。
+ */
+async function refresh(force = false): Promise<boolean> {
+  if (sessionMissing.value || !loaded || polling) return false
   polling = true
   try {
     // 子智能体会话只读：state/prompt 不适用，只补时间线增量。
     if (readOnly.value) {
+      const before = cursor.value
       const timeline = await readGatewayTimeline(sessionId.value, { maxMessages: 30, timeoutMs: 12_000, ...addressOptions() })
       applyTimeline(timeline.items)
       cursor.value = timeline.cursor ?? cursor.value
+      markRefreshSuccess()
       await autoScrollToBottom()
-      return
+      return cursor.value !== before
     }
     // 中继离线时请求会挂在服务端排队（最长 25–30 秒）；轮询用短超时快速失败，
     // 不让一条状态请求长时间占住 App 到服务器的连接。
+    const previousRunning = running.value
+    const previousCursor = cursor.value
     const state = await getGatewaySessionState(sessionId.value, 8_000)
     const changed = force || state.cursor !== cursor.value
     let latestItems: GatewayTimelineItem[] | null = null
@@ -725,19 +732,52 @@ async function refresh(force = false): Promise<void> {
     }
     if (latestItems !== null) adoptOpenTurn(latestItems)
     // 状态读得到就说明网关和桥都在，绿点立刻恢复，不用等下一次健康检查。
-    if (!online.value) online.value = true
-    markWorkbenchOnline()
+    markRefreshSuccess()
     // 桌面端可能改了模型/权限；低频同步会话摘要，让手机和桌面端保持一致。
     void syncSessionMeta()
     // 正常流只在运行中低频校准状态，断线时恢复快速轮询。
     if (fallbackPolling) startPolling(running.value ? 1_000 : 2_000)
     else if (running.value) startPolling(5_000)
     else stopPolling()
-  } catch {
-    // 轮询失败保持上一帧内容，不打断阅读。
+    return latestItems !== null || state.running !== previousRunning || cursor.value !== previousCursor
+  } catch (cause) {
+    // 轮询失败保持上一帧内容，不打断阅读；连续失败才把绿点置灰并启动重探。
+    if (isSessionMissingError(cause)) {
+      markSessionMissing()
+      return false
+    }
+    markRefreshFailure()
+    return false
   } finally {
     polling = false
   }
+}
+
+// 轮询/主动刷新连续失败次数：单次网络抖动不把绿点打成灰，连续两次才判离线。
+let refreshFailures = 0
+
+function markRefreshSuccess(): void {
+  refreshFailures = 0
+  if (!online.value) online.value = true
+  stopConnectionProbe()
+  markWorkbenchOnline()
+}
+
+function markRefreshFailure(): void {
+  refreshFailures += 1
+  if (refreshFailures < 2 && online.value) return
+  online.value = false
+  scheduleConnectionProbe()
+}
+
+/** 会话被桌面端归档或删除：停掉所有轮询，保留已读内容，禁止继续操作。 */
+function markSessionMissing(): void {
+  if (sessionMissing.value) return
+  sessionMissing.value = true
+  stopPolling()
+  stopFollowing()
+  stopTodoPolling()
+  clearLiveMessage()
 }
 
 /** 离线后过几秒再探一次：网络恢复或桌面端重开时绿点能自己回来。 */
@@ -849,7 +889,8 @@ async function syncSessionMeta(force = false): Promise<void> {
 async function refreshConnection(): Promise<void> {
   const connection = await probeWorkbenchConnection()
   online.value = connection.online
-  if (!connection.online) scheduleConnectionProbe()
+  if (connection.online) refreshFailures = 0
+  else scheduleConnectionProbe()
 }
 
 /**
@@ -1129,6 +1170,10 @@ function registerLocalImages(files: PickedAttachment[]): GatewayImageRef[] {
 
 async function send(text: string, attachments: PickedAttachment[] = []): Promise<void> {
   if (sending.value) return
+  if (sessionMissing.value) {
+    toast('会话已在桌面端归档或删除，不能再发送')
+    return
+  }
   // 离线时先把话拦住，不然要等十几秒超时才知道发不出去。
   if (!online.value) {
     toast('工作台离线，暂时不能发送')
@@ -1148,9 +1193,12 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       if (!result.accepted) throw new Error('命令没有被接受')
       void refreshGoal()
       void refreshTodos()
+      // 命令可能改变目标/计划并写入时间线，刷新一次让结果立刻可见。
+      void refresh(true)
     } catch (cause) {
       // 命令没执行成功就把原文还回输入区，省得用户重打。
       composerRef.value?.restoreInput(commandLine, [])
+      if (isSessionMissingError(cause)) markSessionMissing()
       toast(errorText(cause, '命令执行失败'))
     } finally {
       sending.value = false
@@ -1187,14 +1235,34 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
         ...(images.length > 0 ? { imageRefs: registerLocalImages(images), pending: true } : {}),
       }
   if (optimistic !== null) messages.value = [...messages.value, optimistic]
+  // 草稿会话本次发送里是否新建了会话：失败时用来区分「会话已建但消息没发出」。
+  let createdInSend = false
   try {
     await pinToBottom(true)
     checkDestination()
+    // 先把附件大小校验和读取做完，再创建草稿会话：
+    // 附件读取失败时不会在列表里留下一条没有任何消息的空会话。
+    const prepared: Array<{ file: PickedAttachment; data: string }> = []
+    for (const file of files) {
+      if (file.size > MAX_ATTACHMENT_BYTES) {
+        throw new Error(`「${file.name}」超过 20 MB 上限`)
+      }
+      let data = ''
+      try {
+        data = await readAttachmentBase64(file)
+      } catch (cause) {
+        // 把失败钉到具体文件上：手机端排障时能分清是选图、读文件还是上传。
+        throw new Error(`读取「${file.name}」失败：${errorText(cause, '无法访问文件')}`)
+      }
+      checkDestination()
+      prepared.push({ file, data })
+    }
     if (draftMode.value) {
       // 草稿会话的第一条消息：先创建会话，再把消息发进去。
       const created = await createGatewaySession()
       const id = created.session?.id || created.sessionId || created.id || ''
       if (id === '') throw new Error('工作台没有返回会话 id')
+      createdInSend = true
       sessionId.value = id
       draftMode.value = false
       // 把草稿里预选的模型/权限写回新会话；失败不阻塞第一条消息。
@@ -1222,17 +1290,7 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
       startTodoPolling()
     }
     const receipts: GatewayPromptAttachment[] = []
-    for (const file of files) {
-      if (file.size > MAX_ATTACHMENT_BYTES) {
-        throw new Error(`「${file.name}」超过 20 MB 上限`)
-      }
-      let data = ''
-      try {
-        data = await readAttachmentBase64(file)
-      } catch (cause) {
-        // 把失败钉到具体文件上：手机端排障时能分清是选图、读文件还是上传。
-        throw new Error(`读取「${file.name}」失败：${errorText(cause, '无法访问文件')}`)
-      }
+    for (const { file, data } of prepared) {
       checkDestination()
       const uploaded = await uploadGatewayAttachment(sessionId.value, file.name, data, file.mediaType)
       receipts.push({ name: file.name, receiptId: uploaded.receiptId })
@@ -1266,12 +1324,22 @@ async function send(text: string, attachments: PickedAttachment[] = []): Promise
     }
     // 失败时把内容还回输入区：草稿在发送时已经清掉，不恢复就真丢了。
     composerRef.value?.restoreInput(text, files)
+    if (isSessionMissingError(cause)) {
+      markSessionMissing()
+      toast('会话已在桌面端归档或删除，不能再发送')
+      return
+    }
     // 网关连不上时同步把输入区置灰，用户不用反复点发送试；随后自动重探。
     if (cause instanceof GatewayError && cause.statusCode === 0) {
       online.value = false
       scheduleConnectionProbe()
     }
-    uni.showToast({ title: errorText(cause, '发送失败'), icon: 'none' })
+    uni.showToast({
+      title: createdInSend
+        ? `会话已创建，但发送失败：${errorText(cause, '请重试')}`
+        : errorText(cause, '发送失败'),
+      icon: 'none',
+    })
   } finally {
     sending.value = false
   }
@@ -1284,6 +1352,7 @@ async function stop(): Promise<void> {
     stopPolling()
     await refresh(true)
   } catch (cause) {
+    if (isSessionMissingError(cause)) markSessionMissing()
     uni.showToast({ title: errorText(cause, '停止失败'), icon: 'none' })
   }
 }
@@ -1304,6 +1373,9 @@ async function stop(): Promise<void> {
       @more="more"
       @subagents="toggleSubagents"
     />
+    <view v-if="!online && !sessionMissing && !loading && !error" class="cw-conn-banner" role="status">
+      <text>连接已断开，正在重试…</text>
+    </view>
     <SessionSubagentsPopover
       v-if="showSubagents"
       :items="subagents"
@@ -1372,10 +1444,10 @@ async function stop(): Promise<void> {
       @preview-image="previewImage"
     />
 
-    <SessionGoalCard v-if="goal && !readOnly" :goal="goal" />
-    <SessionTodoCard v-if="todos.length > 0 && !readOnly" :todos="todos" />
+    <SessionGoalCard v-if="goal && !readOnly && !sessionMissing" :goal="goal" />
+    <SessionTodoCard v-if="todos.length > 0 && !readOnly && !sessionMissing" :todos="todos" />
     <SessionQueueList
-      v-if="queue.length > 0 && !readOnly"
+      v-if="queue.length > 0 && !readOnly && !sessionMissing"
       :items="queue"
       :running="running || sending"
       :busy-ids="queueBusy"
@@ -1385,7 +1457,7 @@ async function stop(): Promise<void> {
     />
 
     <ChatComposer
-      v-if="!readOnly"
+      v-if="!readOnly && !sessionMissing"
       ref="composerRef"
       :running="running"
       :sending="sending"
@@ -1398,7 +1470,13 @@ async function stop(): Promise<void> {
       @stop="stop"
       @pick-model="openPicker('model')"
       @pick-permission="openPicker('permission')"
+      @commands-open="loadSlashCommands()"
     />
+
+    <view v-if="sessionMissing && !readOnly" class="cw-missing-bar">
+      <text class="cw-missing-text">会话已在桌面端归档或删除，不能再继续对话</text>
+      <view class="pw-btn is-ghost cw-missing-btn" role="button" @tap="back">返回列表</view>
+    </view>
 
     <ChatPicker
       :visible="picker !== ''"
@@ -1462,6 +1540,42 @@ async function stop(): Promise<void> {
 .cw-empty-btn {
   width: 280rpx;
   margin-top: 16rpx;
+}
+
+.cw-conn-banner {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 10rpx 24rpx;
+  background: #fff4e5;
+  color: #9a5b00;
+  font-size: 24rpx;
+  border-bottom: 1rpx solid #ffd8a8;
+}
+
+.cw-missing-bar {
+  flex: none;
+  display: flex;
+  align-items: center;
+  gap: 16rpx;
+  padding: 20rpx 24rpx;
+  background: var(--surface);
+  border-top: 1rpx solid var(--line);
+}
+
+.cw-missing-text {
+  flex: 1;
+  min-width: 0;
+  color: var(--muted);
+  font-size: 25rpx;
+  line-height: 1.5;
+}
+
+.cw-missing-btn {
+  flex: none;
+  padding: 12rpx 24rpx;
+  font-size: 25rpx;
 }
 
 </style>

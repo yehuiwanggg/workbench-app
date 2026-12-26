@@ -95,25 +95,48 @@ export function useSessionQueue(options: SessionQueueOptions) {
     }
   }
 
-  function scheduleTodoPolling(delay = 2_500): void {
+  /** 会话真的在动：运行中、发送中或还有排队消息。 */
+  function isActive(): boolean {
+    return running.value || sending.value || queue.value.length > 0
+  }
+
+  /**
+   * 已完成的任务清单会一直留在 todos 里，不能拿 `todos.length > 0` 当常驻轮询条件，
+   * 否则空闲会话也会每 2.5 秒打三个接口。
+   * 空闲但还有未完成目标时，只慢速（10 秒）对一次目标，确认桌面端是否已把它结束。
+   */
+  function shouldKeepPolling(): boolean {
+    return !todoStopped && (isActive() || goal.value !== null)
+  }
+
+  function nextPollDelay(): number {
+    return isActive() ? 2_500 : 8_000
+  }
+
+  function scheduleTodoPolling(delay = nextPollDelay()): void {
     if (todoStopped || todoTimer !== null) return
+    if (!shouldKeepPolling()) return
     todoTimer = setTimeout(async () => {
       todoTimer = null
       if (todoStopped) return
-      await Promise.all([refreshTodos(), refreshGoal(), refreshQueue()])
-      if (running.value) void options.refreshSubagents()
-      if (running.value || sending.value || todos.value.length > 0 || queue.value.length > 0 || goal.value !== null) {
-        scheduleTodoPolling()
+      if (isActive()) {
+        await Promise.all([refreshTodos(), refreshGoal(), refreshQueue()])
+      } else {
+        // 空闲时只对目标，不连带任务清单和队列两个接口一起打。
+        await refreshGoal()
       }
+      if (running.value) void options.refreshSubagents()
+      if (shouldKeepPolling()) scheduleTodoPolling(nextPollDelay())
     }, delay)
   }
 
   function startTodoPolling(): void {
     todoStopped = false
-    void refreshTodos()
-    void refreshGoal()
-    void refreshQueue()
-    scheduleTodoPolling()
+    // 先拿到第一轮结果再决定要不要继续轮询：空闲会话只有目标/队列真的存在时才排下一次。
+    void (async () => {
+      await Promise.all([refreshTodos(), refreshGoal(), refreshQueue()])
+      if (!todoStopped) scheduleTodoPolling()
+    })()
   }
 
   function stopTodoPolling(): void {
@@ -124,8 +147,12 @@ export function useSessionQueue(options: SessionQueueOptions) {
     }
   }
 
-  watch(running, (value) => {
+  watch(running, (value, previous) => {
     if (value) startTodoPolling()
+    else if (previous) {
+      // 轮次结束：最后对一次待办/目标/队列；空闲且没有活动目标时轮询会自行停表。
+      void Promise.all([refreshTodos(), refreshGoal(), refreshQueue()])
+    }
   })
 
   function queueItemBusy(id: string): boolean {
