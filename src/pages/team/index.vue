@@ -35,6 +35,10 @@ function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
 }
 
+function openActivity(): void {
+  uni.navigateTo({ url: '/pages/team-activity/index' })
+}
+
 onLoad(() => {
   orgId.value = session.account?.personalOrgId ?? ''
   if (orgId.value === '') {
@@ -142,8 +146,13 @@ function confirmRemove(member: TeamMember): void {
         <text class="team-title">{{ team?.org.name || '团队成员' }}</text>
         <text class="team-sub">我的角色：{{ teamRoleLabel(myRole) }} · {{ members.length }} 人</text>
       </view>
-      <view class="pw-icon-btn is-surface" role="button" aria-label="刷新成员" @tap="load">
-        <AppIcon name="refresh" :size="19" :stroke-width="2" tone="ink2" />
+      <view class="team-head-actions">
+        <view v-if="canAdd" class="pw-icon-btn is-surface" role="button" aria-label="团队动态" @tap="openActivity">
+          <AppIcon name="clock" :size="19" :stroke-width="2" tone="ink2" />
+        </view>
+        <view class="pw-icon-btn is-surface" role="button" aria-label="刷新成员" @tap="load">
+          <AppIcon name="refresh" :size="19" :stroke-width="2" tone="ink2" />
+        </view>
       </view>
     </view>
 
@@ -246,6 +255,12 @@ function confirmRemove(member: TeamMember): void {
   justify-content: space-between;
   gap: 20rpx;
   margin-bottom: 24rpx;
+}
+
+.team-head-actions {
+  display: flex;
+  align-items: center;
+  gap: 12rpx;
 }
 
 .team-head-copy {

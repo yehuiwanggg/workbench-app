@@ -45,6 +45,12 @@
       }
     },
     {
+      "path": "pages/team-activity/index",
+      "style": {
+        "navigationBarTitleText": "团队动态"
+      }
+    },
+    {
       "path": "pages/team-projects/index",
       "style": {
         "navigationBarTitleText": "团队项目"

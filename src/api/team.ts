@@ -49,3 +49,22 @@ export function removeTeamMember(orgId: string, userId: string): Promise<null> {
     method: 'DELETE',
   })
 }
+
+export interface TeamAuditEntry {
+  id: string
+  actorId: string | null
+  actorUsername: string
+  actorDisplayName: string
+  action: string
+  targetType: string | null
+  targetId: string | null
+  meta: unknown
+  createdAt: string
+}
+
+export async function fetchTeamAudit(orgId: string, limit = 50): Promise<TeamAuditEntry[]> {
+  const result = await request<{ entries: TeamAuditEntry[] }>({
+    path: `/cp/v1/orgs/${encodeURIComponent(orgId)}/audit?limit=${limit}`,
+  })
+  return Array.isArray(result.entries) ? result.entries : []
+}
