@@ -411,34 +411,35 @@ defineExpose({ refresh: load })
         </view>
       </view>
 
-      <view v-if="myWorkItems.length > 0" class="home-section">
-        <view class="pw-section-head">
-          <text class="pw-section-title">我的团队任务</text>
-          <text class="pw-section-count">{{ myWorkItems.length }}</text>
-        </view>
-        <view class="home-card-list">
-          <view
-            v-for="item in myWorkItems"
-            :key="item.id"
-            class="pw-row home-task-row"
-            role="button"
-            @tap="openWorkItems(item)"
-          >
-            <view class="home-work-mark">
-              <AppIcon name="check" :size="15" :tone="item.status === 'review' ? 'primary' : 'muted'" />
-            </view>
-            <view class="pw-row-main">
-              <text class="pw-row-title">{{ item.title }}</text>
-              <text class="pw-row-sub">
-                {{ item.projectName || '项目' }} · {{ workItemStatusLabel(item.status) }}
-                {{ item.assigneeUserId ? '' : ' · 未分配' }}
-              </text>
-            </view>
-            <AppIcon name="chevron-right" :size="15" tone="faint" />
+    </template>
+
+    <view v-if="myWorkItems.length > 0" class="home-section">
+      <view class="pw-section-head">
+        <text class="pw-section-title">我的团队任务</text>
+        <text class="pw-section-count">{{ myWorkItems.length }}</text>
+      </view>
+      <view class="home-card-list">
+        <view
+          v-for="item in myWorkItems"
+          :key="item.id"
+          class="pw-row home-task-row"
+          role="button"
+          @tap="openWorkItems(item)"
+        >
+          <view class="home-work-mark">
+            <AppIcon name="check" :size="15" :tone="item.status === 'review' ? 'primary' : 'muted'" />
           </view>
+          <view class="pw-row-main">
+            <text class="pw-row-title">{{ item.title }}</text>
+            <text class="pw-row-sub">
+              {{ item.projectName || '项目' }} · {{ workItemStatusLabel(item.status) }}
+              {{ item.assigneeUserId ? '' : ' · 未分配' }}
+            </text>
+          </view>
+          <AppIcon name="chevron-right" :size="15" tone="faint" />
         </view>
       </view>
-    </template>
+    </view>
   </view>
 </template>
 

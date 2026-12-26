@@ -347,14 +347,6 @@ function commentTime(iso: string): string {
         <view class="wi-actions">
           <template v-if="canEdit">
             <view
-              v-if="item.status === 'todo'"
-              class="wi-action"
-              role="button"
-              @tap="changeStatus(item, 'doing')"
-            >
-              开始
-            </view>
-            <view
               v-if="canToggleWorkItemStatus(item.status)"
               class="wi-action"
               role="button"
