@@ -17,7 +17,7 @@ import type { RemoteTask } from '@/api/tasks'
 import { loadSessionListCache, saveSessionListCache } from '@/services/offline-cache'
 import type { TabKey } from '@/types/navigation'
 import { listMyWorkItems, type MyWorkItem } from '@/api/work-items'
-import { workItemStatusLabel } from '@/utils/work-item'
+import { activeMyWorkItems, workItemStatusLabel } from '@/utils/work-item'
 import { useSession } from '@/stores/session'
 
 const props = defineProps<{ active: boolean }>()
@@ -194,8 +194,7 @@ async function loadMyWorkItems(): Promise<void> {
   }
   try {
     const items = await listMyWorkItems()
-    // 首页只展示还没完成的任务，最多 5 条。
-    myWorkItems.value = items.filter((item) => item.status !== 'done').slice(0, 5)
+    myWorkItems.value = activeMyWorkItems(items)
   } catch {
     // 控制面未升级或离线时不影响首页其他区块。
   }

@@ -30,3 +30,8 @@ export function canToggleWorkItemStatus(status: string): boolean {
 export function canDeleteWorkItemComment(myUserId: string, authorId: string, canManage: boolean): boolean {
   return canManage || (myUserId !== '' && authorId === myUserId)
 }
+
+/** 首页只展示未完成的工作项，最多 limit 条。 */
+export function activeMyWorkItems<T extends { status: string }>(items: T[], limit = 5): T[] {
+  return items.filter((item) => item.status !== 'done').slice(0, limit)
+}
