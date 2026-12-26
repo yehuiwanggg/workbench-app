@@ -82,6 +82,9 @@ export function useSessionSend(options: SessionSendOptions) {
   const sending = ref(false)
   const outbox = ref<OutboxItem[]>(loadOutbox())
   const sessionOutbox = computed(() => outbox.value.filter((item) => item.sessionId === sessionId.value))
+  const outboxSheetVisible = ref(false)
+  const outboxSheetItems = ref<Array<{ id: string; label: string; danger?: boolean }>>([])
+  const outboxClearConfirm = ref(false)
 
   async function send(text: string, attachments: PickedAttachment[] = []): Promise<boolean> {
     if (sending.value) return false
@@ -330,32 +333,32 @@ export function useSessionSend(options: SessionSendOptions) {
   function openOutbox(): void {
     const items = sessionOutbox.value
     if (items.length === 0) return
-    const actions: Array<{ label: string; run: () => void }> = items.map((item) => ({
-      label: `重试：${item.text.replace(/\s+/g, ' ').slice(0, 18)}`,
-      run: () => void retryOutbox(item),
-    }))
-    actions.push({
-      label: '清空待发送',
-      run: () => {
-        uni.showModal({
-          title: '清空待发送',
-          content: `删除当前会话 ${items.length} 条未发送消息？`,
-          confirmText: '清空',
-          confirmColor: '#d93025',
-          success: (result) => {
-            if (!result.confirm) return
-            outbox.value = saveOutbox(outbox.value.filter((item) => item.sessionId !== sessionId.value))
-            options.toast('已清空')
-          },
-        })
-      },
-    })
-    uni.showActionSheet({
-      itemList: actions.map((action) => action.label),
-      success: (result) => {
-        actions[result.tapIndex]?.run()
-      },
-    })
+    outboxSheetItems.value = [
+      ...items.map((item) => ({
+        id: `retry:${item.id}`,
+        label: `重试：${item.text.replace(/\s+/g, ' ').slice(0, 18)}`,
+      })),
+      { id: 'clear', label: '清空待发送', danger: true },
+    ]
+    outboxSheetVisible.value = true
+  }
+
+  function handleOutboxAction(id: string): void {
+    outboxSheetVisible.value = false
+    if (id === 'clear') {
+      outboxClearConfirm.value = true
+      return
+    }
+    if (id.startsWith('retry:')) {
+      const item = sessionOutbox.value.find((entry) => entry.id === id.slice(6))
+      if (item) void retryOutbox(item)
+    }
+  }
+
+  function confirmClearOutbox(): void {
+    outboxClearConfirm.value = false
+    outbox.value = saveOutbox(outbox.value.filter((item) => item.sessionId !== sessionId.value))
+    options.toast('已清空')
   }
 
   async function stop(): Promise<void> {
@@ -382,5 +385,18 @@ export function useSessionSend(options: SessionSendOptions) {
     }
   }
 
-  return { sending, outbox, sessionOutbox, send, stop, retryOutbox, openOutbox }
+  return {
+    sending,
+    outbox,
+    sessionOutbox,
+    outboxSheetVisible,
+    outboxSheetItems,
+    outboxClearConfirm,
+    send,
+    stop,
+    retryOutbox,
+    openOutbox,
+    handleOutboxAction,
+    confirmClearOutbox,
+  }
 }

@@ -25,6 +25,8 @@ export function useSessionListActions(options: SessionListActionsOptions) {
   const deletingId = ref('')
   const selectionMode = ref(false)
   const selectedIds = ref<string[]>([])
+  const actionSheetSession = ref<GatewaySession | null>(null)
+  const actionSheetItems = ref<Array<{ id: string; label: string; danger?: boolean }>>([])
 
   const pinned = computed(() => prefs.value.pinned)
   const favorites = computed(() => prefs.value.favorites)
@@ -158,20 +160,27 @@ export function useSessionListActions(options: SessionListActionsOptions) {
   function openActions(session: GatewaySession): void {
     const isPinned = prefs.value.pinned.includes(session.id)
     const isFavorite = prefs.value.favorites.includes(session.id)
-    const actions: Array<{ label: string; run: () => void }> = [
-      { label: isPinned ? '取消置顶' : '置顶会话', run: () => togglePin(session.id) },
-      { label: isFavorite ? '取消收藏' : '收藏会话', run: () => toggleFavorite(session.id) },
-      { label: '重命名', run: () => rename(session) },
-      { label: '多选', run: () => { enterSelection(); toggleSelected(session.id) } },
-      { label: '删除聊天', run: () => confirmArchive([session.id]) },
+    actionSheetSession.value = session
+    actionSheetItems.value = [
+      { id: 'pin', label: isPinned ? '取消置顶' : '置顶会话' },
+      { id: 'favorite', label: isFavorite ? '取消收藏' : '收藏会话' },
+      { id: 'rename', label: '重命名' },
+      { id: 'select', label: '多选' },
+      { id: 'delete', label: '删除聊天', danger: true },
     ]
-    uni.showActionSheet({
-      itemList: actions.map((action) => action.label),
-      success: (result) => {
-        const action = actions[result.tapIndex]
-        action?.run()
-      },
-    })
+  }
+
+  function handleAction(id: string): void {
+    const session = actionSheetSession.value
+    actionSheetSession.value = null
+    if (!session) return
+    if (id === 'pin') togglePin(session.id)
+    else if (id === 'favorite') toggleFavorite(session.id)
+    else if (id === 'rename') rename(session)
+    else if (id === 'select') {
+      enterSelection()
+      toggleSelected(session.id)
+    } else if (id === 'delete') confirmArchive([session.id])
   }
 
   function enterSelection(): void {
@@ -217,6 +226,9 @@ export function useSessionListActions(options: SessionListActionsOptions) {
     toggleFavorite,
     rename,
     openActions,
+    actionSheetSession,
+    actionSheetItems,
+    handleAction,
     enterSelection,
     exitSelection,
     toggleSelected,

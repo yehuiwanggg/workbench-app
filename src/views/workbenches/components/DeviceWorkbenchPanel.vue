@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { computed, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppActionSheet from '@/components/AppActionSheet.vue'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import {
   gatewayWorkbenchAction,
   getGatewayWorkbenchLogs,
@@ -51,6 +53,19 @@ const logs = ref<string[]>([])
 const logsLoading = ref(false)
 const logsCursor = ref<{ cursor?: number; generation?: string }>({})
 const openJobId = ref('')
+const previewChoice = ref<{ url: string; minutes: number; title: string } | null>(null)
+const previewActions = [
+  { id: 'open', label: '在应用内打开预览' },
+  { id: 'copy', label: '复制预览地址' },
+]
+const pendingAction = ref<{
+  project: GatewayWorkbenchProject
+  action: GatewayWorkbenchAction
+  title: string
+  content: string
+  confirmText: string
+  danger: boolean
+} | null>(null)
 
 let loadToken = 0
 let timer: ReturnType<typeof setInterval> | null = null
@@ -154,15 +169,20 @@ function confirmAction(project: GatewayWorkbenchProject, action: GatewayWorkbenc
       : action === 'restart'
         ? `重启「${name}」？服务会先停止再启动。`
         : `启动「${name}」？会在电脑上运行项目命令。`
-  uni.showModal({
+  pendingAction.value = {
+    project,
+    action,
     title: `${ACTION_LABELS[action]}：${name}`,
     content,
     confirmText: ACTION_LABELS[action],
-    confirmColor: action === 'stop' || action === 'restart' ? '#dc2626' : '#0b63f0',
-    success: (result) => {
-      if (result.confirm) void applyAction(project, action)
-    },
-  })
+    danger: action === 'stop' || action === 'restart',
+  }
+}
+
+function confirmPendingAction(): void {
+  const pending = pendingAction.value
+  pendingAction.value = null
+  if (pending) void applyAction(pending.project, pending.action)
 }
 
 async function applyAction(project: GatewayWorkbenchProject, action: GatewayWorkbenchAction): Promise<void> {
@@ -235,25 +255,29 @@ async function openPreview(project: GatewayWorkbenchProject): Promise<void> {
       return
     }
     const minutes = Math.max(1, Math.round(result.ttlSec / 60))
-    uni.showActionSheet({
-      itemList: ['在应用内打开预览', '复制预览地址'],
-      success: (choice) => {
-        if (choice.tapIndex === 0) {
-          uni.navigateTo({
-            url: `/pages/preview/index?url=${encodeURIComponent(url)}&title=${encodeURIComponent(project.name || '项目预览')}`,
-          })
-          return
-        }
-        uni.setClipboardData({
-          data: url,
-          success: () => uni.showToast({ title: `地址已复制（${minutes} 分钟内有效）`, icon: 'none' }),
-        })
-      },
-    })
+    previewChoice.value = { url, minutes, title: project.name || '项目预览' }
   } catch (cause) {
     uni.showToast({ title: errorText(cause, '打开预览失败'), icon: 'none' })
   } finally {
     busyKey.value = ''
+  }
+}
+
+function choosePreview(id: string): void {
+  const choice = previewChoice.value
+  if (choice === null) return
+  previewChoice.value = null
+  if (id === 'open') {
+    uni.navigateTo({
+      url: `/pages/preview/index?url=${encodeURIComponent(choice.url)}&title=${encodeURIComponent(choice.title)}`,
+    })
+    return
+  }
+  if (id === 'copy') {
+    uni.setClipboardData({
+      data: choice.url,
+      success: () => uni.showToast({ title: `地址已复制（${choice.minutes} 分钟内有效）`, icon: 'none' }),
+    })
   }
 }
 
@@ -415,7 +439,7 @@ defineExpose({ refresh: () => load() })
           </scroll-view>
         </view>
 
-        <view v-if="logsOpenId === project.id" class="device-logs">
+    <view v-if="logsOpenId === project.id" class="device-logs">
           <view class="device-logs-head">
             <text class="device-logs-title">服务日志</text>
             <view class="device-logs-refresh" role="button" @tap="loadLogs(project.id, true)">
@@ -428,6 +452,22 @@ defineExpose({ refresh: () => load() })
         </view>
       </view>
     </template>
+    <AppActionSheet
+      :visible="previewChoice !== null"
+      title="手机预览"
+      :items="previewActions"
+      @select="choosePreview"
+      @close="previewChoice = null"
+    />
+    <AppConfirmDialog
+      :visible="pendingAction !== null"
+      :title="pendingAction?.title || ''"
+      :content="pendingAction?.content || ''"
+      :confirm-text="pendingAction?.confirmText || '确定'"
+      :danger="pendingAction?.danger === true"
+      @confirm="confirmPendingAction"
+      @cancel="pendingAction = null"
+    />
   </view>
 </template>
 

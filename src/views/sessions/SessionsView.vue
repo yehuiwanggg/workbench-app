@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, nextTick, onMounted, onUnmounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppActionSheet from '@/components/AppActionSheet.vue'
 import {
   listGatewaySessions,
   type GatewaySession,
@@ -69,6 +70,9 @@ const {
   syncBaseline,
   markRead,
   openActions,
+  actionSheetSession,
+  actionSheetItems,
+  handleAction,
   enterSelection,
   exitSelection,
   toggleSelected,
@@ -520,6 +524,13 @@ defineExpose({ refresh: load, setProject })
         归档所选
       </view>
     </view>
+    <AppActionSheet
+      :visible="actionSheetSession !== null"
+      :title="actionSheetSession?.title || '会话操作'"
+      :items="actionSheetItems"
+      @select="handleAction"
+      @close="actionSheetSession = null"
+    />
   </view>
 </template>
 

@@ -1,5 +1,7 @@
 <script setup lang="ts">
+import { ref } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppActionSheet from '@/components/AppActionSheet.vue'
 import type { BoundWorkbenchRow } from '@/services/workbench-connection'
 
 defineProps<{
@@ -16,15 +18,21 @@ const emit = defineEmits<{
   disconnect: []
 }>()
 
+const sheetOpen = ref(false)
+const manageItems = [
+  { id: 'rename', label: '修改备注' },
+  { id: 'disconnect', label: '断开本台' },
+  { id: 'remove', label: '删除工作台', danger: true },
+]
+
 function manage(): void {
-  uni.showActionSheet({
-    itemList: ['修改备注', '断开本台', '删除工作台'],
-    success: (result) => {
-      if (result.tapIndex === 0) emit('rename')
-      else if (result.tapIndex === 1) emit('disconnect')
-      else if (result.tapIndex === 2) emit('remove')
-    },
-  })
+  sheetOpen.value = true
+}
+
+function onManage(id: string): void {
+  if (id === 'rename') emit('rename')
+  else if (id === 'disconnect') emit('disconnect')
+  else if (id === 'remove') emit('remove')
 }
 </script>
 
@@ -54,6 +62,12 @@ function manage(): void {
       </view>
     </view>
   </view>
+  <AppActionSheet
+    :visible="sheetOpen"
+    :items="manageItems"
+    @select="onManage"
+    @close="sheetOpen = false"
+  />
 </template>
 
 <style scoped lang="scss">

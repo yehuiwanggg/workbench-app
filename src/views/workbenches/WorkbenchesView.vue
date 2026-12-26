@@ -1,6 +1,7 @@
 <script setup lang="ts">
 import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import WorkbenchCard from './components/WorkbenchCard.vue'
 import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
 import DeviceWorkbenchPanel from './components/DeviceWorkbenchPanel.vue'
@@ -14,6 +15,13 @@ const emit = defineEmits<{ navigate: [tab: TabKey] }>()
 
 const session = useSession()
 const deviceRef = ref<InstanceType<typeof DeviceWorkbenchPanel> | null>(null)
+const confirmState = ref<{
+  title: string
+  content: string
+  confirmText: string
+  danger: boolean
+  action: () => void
+} | null>(null)
 const {
   rows,
   loading,
@@ -68,32 +76,38 @@ async function onBind(workbench: Parameters<typeof bindExisting>[0]): Promise<vo
 
 function removeWithConfirm(name: string, workbenchId: string): void {
   if (removingId.value !== '') return
-  uni.showModal({
+  confirmState.value = {
     title: '删除工作台？',
     content: `「${name}」从账号下删除后，已配对的手机会失去访问权限。`,
     confirmText: '删除',
-    success: (result) => {
-      if (!result.confirm) return
+    danger: true,
+    action: () => {
       void removeWorkbench(workbenchId).then((removed) => {
         if (removed) uni.showToast({ title: '已删除', icon: 'none' })
       })
     },
-  })
+  }
 }
 
 function disconnectWithConfirm(name: string, row: Parameters<typeof select>[0]): void {
   if (disconnectingId.value !== '') return
-  uni.showModal({
+  confirmState.value = {
     title: '断开本台电脑？',
     content: `仅在这台手机上断开「${name}」：电脑端工作台仍保留在账号下，之后可在「账号下的工作台」重新连接；其他手机不受影响。`,
     confirmText: '断开',
-    success: (result) => {
-      if (!result.confirm) return
+    danger: false,
+    action: () => {
       void disconnectWorkbench(row.binding.id).then((done) => {
         if (done) uni.showToast({ title: '已断开', icon: 'none' })
       })
     },
-  })
+  }
+}
+
+function confirmCurrent(): void {
+  const action = confirmState.value?.action
+  confirmState.value = null
+  action?.()
 }
 
 function setAliasDraft(value: string): void {
@@ -230,6 +244,15 @@ defineExpose({ refresh })
       @update:value="setAliasDraft"
       @cancel="cancelRename"
       @save="saveRename(editing)"
+    />
+    <AppConfirmDialog
+      :visible="confirmState !== null"
+      :title="confirmState?.title || ''"
+      :content="confirmState?.content || ''"
+      :confirm-text="confirmState?.confirmText || '确定'"
+      :danger="confirmState?.danger === true"
+      @confirm="confirmCurrent"
+      @cancel="confirmState = null"
     />
   </view>
 </template>

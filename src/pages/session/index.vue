@@ -5,6 +5,8 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppStatusBar from '@/components/AppStatusBar.vue'
 import AppUpdateProgress from '@/components/AppUpdateProgress.vue'
 import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import AppActionSheet from '@/components/AppActionSheet.vue'
+import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import ChatComposer from '@/components/ChatComposer.vue'
 import ChatHeader from '@/components/ChatHeader.vue'
 import ChatPicker from '@/components/ChatPicker.vue'
@@ -123,7 +125,18 @@ const sessionMissing = ref(false)
 const composerRef = ref<InstanceType<typeof ChatComposer> | null>(null)
 let loaded = false
 // 发送、停止与发件箱拆到独立 composable，页面只负责时间线和布局。
-const { sending, sessionOutbox, send, stop, openOutbox } = useSessionSend({
+const {
+  sending,
+  sessionOutbox,
+  outboxSheetVisible,
+  outboxSheetItems,
+  outboxClearConfirm,
+  send,
+  stop,
+  openOutbox,
+  handleOutboxAction,
+  confirmClearOutbox,
+} = useSessionSend({
   sessionId,
   draftMode,
   draftModel,
@@ -1035,6 +1048,22 @@ async function loadHistory(): Promise<void> {
       <image class="cw-image-full" :src="previewSrc" mode="widthFix" />
     </view>
     <GlobalAttentionLayer :current-session-id="sessionId" />
+    <AppActionSheet
+      :visible="outboxSheetVisible"
+      title="待发送消息"
+      :items="outboxSheetItems"
+      @select="handleOutboxAction"
+      @close="outboxSheetVisible = false"
+    />
+    <AppConfirmDialog
+      :visible="outboxClearConfirm"
+      title="清空待发送"
+      :content="`删除当前会话 ${sessionOutbox.length} 条未发送消息？`"
+      confirm-text="清空"
+      danger
+      @confirm="confirmClearOutbox"
+      @cancel="outboxClearConfirm = false"
+    />
     <AppLockOverlay />
   </view>
 </template>
