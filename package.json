@@ -1,6 +1,6 @@
 {
   "name": "workbench-app",
-  "version": "1.0.0",
+  "version": "1.0.2",
   "private": true,
   "description": "Workbench 手机远程控制台（uni-app + Vue 3）",
   "license": "MIT",

@@ -3,7 +3,7 @@ import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import AppLockSettings from '@/components/AppLockSettings.vue'
 import NotifySettings from '@/components/NotifySettings.vue'
-import { checkForUpdate, getAppVersion } from '@/services/app-update'
+import { checkForUpdate, getAppVersion, loadReleaseNotes } from '@/services/app-update'
 import { currentBinding, listBindings } from '@/services/bindings'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { signOut, useSession } from '@/stores/session'
@@ -71,6 +71,40 @@ function toast(title: string): void {
 
 function checkUpdate(): void {
   void checkForUpdate({ manual: true })
+}
+
+async function showAbout(): Promise<void> {
+  const current = appVersion.versionName
+  try {
+    const latest = await loadReleaseNotes()
+    if (latest === null) {
+      uni.showModal({
+        title: '关于 Workbench',
+        content: `当前版本：${current}\n还没有发布记录`,
+        showCancel: false,
+        confirmText: '知道了',
+      })
+      return
+    }
+    const lines = [
+      `当前版本：${current}`,
+      `最新版本：${latest.versionName}（${latest.versionCode}）`,
+      ...(latest.changelog.length > 0 ? ['', '更新说明：', ...latest.changelog.slice(0, 8)] : []),
+    ]
+    uni.showModal({
+      title: '关于 Workbench',
+      content: lines.join('\n'),
+      showCancel: false,
+      confirmText: '知道了',
+    })
+  } catch {
+    uni.showModal({
+      title: '关于 Workbench',
+      content: `当前版本：${current}\n暂时无法获取更新说明`,
+      showCancel: false,
+      confirmText: '知道了',
+    })
+  }
 }
 
 function confirmLogout(): void {
@@ -168,7 +202,7 @@ defineExpose({ refresh })
         <AppIcon name="chevron-right" :size="15" tone="faint" />
       </view>
       <AppLockSettings />
-      <view class="pw-row" role="button" @tap="toast(`Workbench ${appVersion.versionName}`)">
+      <view class="pw-row" role="button" @tap="showAbout">
         <view class="pw-row-icon"><AppIcon name="info" :size="20" tone="primary" /></view>
         <view class="pw-row-main"><text class="pw-row-title">关于 Workbench</text></view>
         <text class="pw-row-value">{{ appVersion.versionName }}</text>

@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 任务按轮次拆分、关于页更新说明与版本 1.0.2（未发布）
+
+- 桌面任务上报器 `taskId` 从 `sessionId` 改为 `${sessionId}:${updatedAt}`（桥的 `updatedAt` 即最后一次提问时间）：同一会话多轮任务各自保留快照，下一轮提问生成新任务；等待/运行/完成状态仍作用于当前轮。App 首页的最近完成会自然出现同一会话的多轮任务。
+- 「我的 → 关于 Workbench」改为读取最新发布记录，展示当前版本、最新版本与更新说明（不触发下载）；无发布记录或请求失败时给出可读提示。
+- 版本号：`src/manifest.json` 的 `versionName` 1.0.2、`versionCode` 142，`package.json` 与 `package-lock.json` 同步为 1.0.2。**未打包 APK/WGT**；本次包含新原生插件 `wb-secure-store` 与 `Fingerprint` 模块，必须重新打 APK。
+- **验证**：App `npm run check` 通过（`vue-tsc`、44 个测试文件 214 项、H5 构建）；桌面端 `tsc -p tsconfig.node.json` 与 `task-publisher` 3 项通过。
+
 ## 2026-12-26 跨工作台任务流（未发布）
 
 - 新增 `api/tasks.ts`：`fetchTaskFeed` 读取控制面 `/cp/v1/tasks`（游标 + 当前任务快照）。

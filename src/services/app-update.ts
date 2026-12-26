@@ -569,3 +569,20 @@ export function scheduleUpdateCheck(): void {
   }, CHECK_DELAY_MS)
   // #endif
 }
+
+/** 「关于」里展示版本与更新说明：读取最新发布记录，不触发下载。 */
+export async function loadReleaseNotes(): Promise<{
+  versionName: string
+  versionCode: number
+  changelog: string[]
+  publishedAt: string | null
+} | null> {
+  const release = await fetchLatestRelease('android')
+  if (!release) return null
+  return {
+    versionName: release.versionName,
+    versionCode: release.versionCode,
+    changelog: Array.isArray(release.changelog) ? release.changelog : [],
+    publishedAt: release.publishedAt,
+  }
+}
