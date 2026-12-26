@@ -6,6 +6,7 @@ import {
   canReviewWorkItem,
   canSubmitWorkItem,
   canToggleWorkItemStatus,
+  filterWorkItems,
   workItemStatusLabel,
 } from '@/utils/work-item'
 
@@ -64,5 +65,17 @@ describe('work-item helpers', () => {
     })
     expect(payload).toEqual({ title: '标题', description: '' })
     expect('assigneeUserId' in payload).toBe(false)
+  })
+
+  it('工作项列表按状态筛选', () => {
+    const items = [
+      { status: 'todo', id: 1 },
+      { status: 'doing', id: 2 },
+      { status: 'review', id: 3 },
+      { status: 'done', id: 4 },
+    ]
+    expect(filterWorkItems(items, 'all').map((item) => item.id)).toEqual([1, 2, 3, 4])
+    expect(filterWorkItems(items, 'review').map((item) => item.id)).toEqual([3])
+    expect(filterWorkItems(items, 'todo').map((item) => item.id)).toEqual([1])
   })
 })

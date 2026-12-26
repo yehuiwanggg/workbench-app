@@ -27,7 +27,9 @@ import {
   canReviewWorkItem,
   canSubmitWorkItem,
   canToggleWorkItemStatus,
+  filterWorkItems,
   workItemStatusLabel,
+  type WorkItemFilter,
 } from '@/utils/work-item'
 
 const { themeClass, fontClass } = useAppearance()
@@ -55,6 +57,15 @@ const editingId = ref('')
 const editTitle = ref('')
 const editDescription = ref('')
 const editAssigneeIndex = ref(0)
+const statusFilter = ref<WorkItemFilter>('all')
+const filterOptions: Array<{ value: WorkItemFilter; label: string }> = [
+  { value: 'all', label: '全部' },
+  { value: 'todo', label: '待办' },
+  { value: 'doing', label: '进行中' },
+  { value: 'review', label: '待评审' },
+  { value: 'done', label: '已完成' },
+]
+const filteredItems = computed(() => filterWorkItems(items.value, statusFilter.value))
 
 const canEdit = computed(() => detail.value?.access.canEdit === true)
 const canManage = computed(() => detail.value?.access.canManage === true)
@@ -384,7 +395,20 @@ function commentTime(iso: string): string {
     </view>
     <view v-else-if="items.length === 0" class="wi-empty">还没有工作项</view>
     <view v-else class="wi-list">
-      <view v-for="item in items" :key="item.id" class="wi-item">
+      <view class="wi-filters">
+        <view
+          v-for="option in filterOptions"
+          :key="option.value"
+          class="wi-filter"
+          :class="{ 'is-active': statusFilter === option.value }"
+          role="button"
+          @tap="statusFilter = option.value"
+        >
+          {{ option.label }}
+        </view>
+      </view>
+      <view v-if="filteredItems.length === 0" class="wi-empty">没有符合条件的任务</view>
+      <view v-for="item in filteredItems" :key="item.id" class="wi-item">
         <view class="wi-item-head">
           <text class="wi-item-title">{{ item.title }}</text>
           <text class="wi-status" :class="`is-${item.status}`">{{ workItemStatusLabel(item.status) }}</text>
@@ -603,6 +627,31 @@ function commentTime(iso: string): string {
   display: flex;
   flex-direction: column;
   gap: 16rpx;
+}
+
+.wi-filters {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 10rpx;
+}
+
+.wi-filter {
+  min-height: 56rpx;
+  display: inline-flex;
+  align-items: center;
+  padding: 0 22rpx;
+  border: 1rpx solid var(--line-strong);
+  border-radius: 999rpx;
+  background: var(--surface);
+  color: var(--ink-2);
+  font-size: var(--text-xs);
+}
+
+.wi-filter.is-active {
+  border-color: var(--primary);
+  background: var(--primary-soft);
+  color: var(--primary);
+  font-weight: 600;
 }
 
 .wi-item {

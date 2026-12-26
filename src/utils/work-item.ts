@@ -50,3 +50,11 @@ export function buildWorkItemEditPayload(input: {
   if (input.canAssign) payload.assigneeUserId = input.assigneeUserId
   return payload
 }
+
+export type WorkItemFilter = 'all' | WorkItemStatus
+
+/** 工作项列表筛选：全部或按状态过滤。 */
+export function filterWorkItems<T extends { status: string }>(items: T[], filter: WorkItemFilter): T[] {
+  if (filter === 'all') return items
+  return items.filter((item) => item.status === filter)
+}
