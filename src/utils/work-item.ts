@@ -35,3 +35,18 @@ export function canDeleteWorkItemComment(myUserId: string, authorId: string, can
 export function activeMyWorkItems<T extends { status: string }>(items: T[], limit = 5): T[] {
   return items.filter((item) => item.status !== 'done').slice(0, limit)
 }
+
+/** 编辑工作项时只在能选负责人（拿得到组织成员列表）时才提交负责人字段。 */
+export function buildWorkItemEditPayload(input: {
+  title: string
+  description: string
+  assigneeUserId: string | null
+  canAssign: boolean
+}): { title: string; description: string; assigneeUserId?: string | null } {
+  const payload: { title: string; description: string; assigneeUserId?: string | null } = {
+    title: input.title.trim(),
+    description: input.description.trim(),
+  }
+  if (input.canAssign) payload.assigneeUserId = input.assigneeUserId
+  return payload
+}

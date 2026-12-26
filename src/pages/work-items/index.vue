@@ -22,6 +22,7 @@ import { errorText } from '@/services/workbench-connection'
 import { useSession } from '@/stores/session'
 import { messageTime } from '@/utils/format'
 import {
+  buildWorkItemEditPayload,
   canDeleteWorkItemComment,
   canReviewWorkItem,
   canSubmitWorkItem,
@@ -50,6 +51,10 @@ const comments = ref<WorkItemComment[]>([])
 const commentsLoading = ref(false)
 const commentDraft = ref('')
 const commentsBusy = ref(false)
+const editingId = ref('')
+const editTitle = ref('')
+const editDescription = ref('')
+const editAssigneeIndex = ref(0)
 
 const canEdit = computed(() => detail.value?.access.canEdit === true)
 const canManage = computed(() => detail.value?.access.canManage === true)
@@ -103,6 +108,51 @@ async function load(): Promise<void> {
 function onAssigneeChange(event: Event): void {
   const value = Number((event as unknown as { detail?: { value?: string | number } }).detail?.value)
   if (Number.isInteger(value) && value >= 0 && value < assigneeOptions.value.length) assigneeIndex.value = value
+}
+
+function onEditAssigneeChange(event: Event): void {
+  const value = Number((event as unknown as { detail?: { value?: string | number } }).detail?.value)
+  if (Number.isInteger(value) && value >= 0 && value < assigneeOptions.value.length) editAssigneeIndex.value = value
+}
+
+function startEdit(item: WorkItem): void {
+  editingId.value = item.id
+  editTitle.value = item.title
+  editDescription.value = item.description
+  const index = assigneeOptions.value.findIndex((option) => option.userId === item.assigneeUserId)
+  editAssigneeIndex.value = index >= 0 ? index : 0
+  openCommentsId.value = ''
+}
+
+function cancelEdit(): void {
+  editingId.value = ''
+}
+
+async function saveEdit(item: WorkItem): Promise<void> {
+  const value = editTitle.value.trim()
+  if (value === '') {
+    toast('任务标题不能为空')
+    return
+  }
+  if (busy.value) return
+  busy.value = true
+  try {
+    // 分享用户可能拿不到组织成员列表：这时不提交负责人字段，避免把已有负责人清空。
+    const payload = buildWorkItemEditPayload({
+      title: value,
+      description: editDescription.value,
+      assigneeUserId: assigneeOptions.value[editAssigneeIndex.value]?.userId ?? null,
+      canAssign: assigneeOptions.value.length > 1,
+    })
+    await updateWorkItem(item.id, payload)
+    editingId.value = ''
+    toast('已保存')
+    await load()
+  } catch (cause) {
+    toast(errorText(cause, '保存失败'))
+  } finally {
+    busy.value = false
+  }
 }
 
 async function create(): Promise<void> {
@@ -344,8 +394,29 @@ function commentTime(iso: string): string {
           {{ item.assigneeUserId ? `负责人：${item.assigneeDisplayName || item.assigneeUsername}` : '未分配' }}
           <template v-if="item.reviewNote"> · 评审意见：{{ item.reviewNote }}</template>
         </text>
-        <view class="wi-actions">
+        <view v-if="editingId === item.id" class="wi-edit-form">
+          <input v-model="editTitle" class="wi-input" type="text" placeholder="任务标题" />
+          <textarea
+            v-model="editDescription"
+            class="wi-textarea"
+            :maxlength="2000"
+            placeholder="描述（可选）"
+            :show-confirm-bar="false"
+          />
+          <view v-if="assigneeOptions.length > 1" class="wi-row">
+            <text class="wi-label">负责人</text>
+            <picker mode="selector" :range="assigneeLabels" :value="editAssigneeIndex" @change="onEditAssigneeChange">
+              <view class="wi-picker">{{ assigneeLabels[editAssigneeIndex] }}</view>
+            </picker>
+          </view>
+          <view class="wi-actions">
+            <view class="wi-action is-primary" role="button" @tap="saveEdit(item)">保存</view>
+            <view class="wi-action" role="button" @tap="cancelEdit">取消</view>
+          </view>
+        </view>
+        <view v-if="editingId !== item.id" class="wi-actions">
           <template v-if="canEdit">
+            <view class="wi-action" role="button" @tap="startEdit(item)">编辑</view>
             <view
               v-if="canToggleWorkItemStatus(item.status)"
               class="wi-action"
@@ -603,6 +674,16 @@ function commentTime(iso: string): string {
   flex-wrap: wrap;
   gap: 12rpx;
   margin-top: 6rpx;
+}
+
+.wi-edit-form {
+  display: flex;
+  flex-direction: column;
+  gap: 12rpx;
+  margin-top: 6rpx;
+  padding: 16rpx;
+  border-radius: 20rpx;
+  background: var(--surface-2);
 }
 
 .wi-action {

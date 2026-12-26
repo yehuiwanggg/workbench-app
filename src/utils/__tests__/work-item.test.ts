@@ -1,6 +1,7 @@
 import { describe, expect, it } from 'vitest'
 import {
   activeMyWorkItems,
+  buildWorkItemEditPayload,
   canDeleteWorkItemComment,
   canReviewWorkItem,
   canSubmitWorkItem,
@@ -52,5 +53,16 @@ describe('work-item helpers', () => {
     ]
     expect(activeMyWorkItems(items).map((item) => item.id)).toEqual([2, 3, 4, 5, 6])
     expect(activeMyWorkItems(items, 2).map((item) => item.id)).toEqual([2, 3])
+  })
+
+  it('编辑工作项时按是否有成员列表决定是否提交负责人', () => {
+    expect(buildWorkItemEditPayload({
+      title: '  新标题 ', description: ' 描述 ', assigneeUserId: 'u1', canAssign: true,
+    })).toEqual({ title: '新标题', description: '描述', assigneeUserId: 'u1' })
+    const payload = buildWorkItemEditPayload({
+      title: '标题', description: '', assigneeUserId: 'u1', canAssign: false,
+    })
+    expect(payload).toEqual({ title: '标题', description: '' })
+    expect('assigneeUserId' in payload).toBe(false)
   })
 })
