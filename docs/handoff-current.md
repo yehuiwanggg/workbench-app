@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 定时任务（未发布）
+
+- 会话「…」菜单新增「定时任务」：打开 `pages/schedules/index.vue`（目标会话来自 URL），可创建每天/每周/每隔 N 分钟/延迟一次的任务，填写要发送到会话的提示词；列表支持暂停/恢复、立即执行、删除，显示下次执行时间与上次结果。
+- `api/gateway.ts` 新增 `listGatewaySchedules / createGatewaySchedule / updateGatewaySchedule / deleteGatewaySchedule`；`utils/schedule.ts` 负责调度描述与时间格式化（4 项测试）。
+- 后端依赖桌面桥/网关新路由（任务文件 `remoteDir/schedules.json`，桥每 30 秒检查到期任务，以 queue 模式 prompt 到目标会话）；**仅 DSH 运行期间执行，没有执行前二次确认**；时间按桌面本地时区。
+- **验证**：App `npm run check` 通过（45 个测试文件 217 项 + H5 构建）；桌面端桥/网关相关测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 手机短时预览（未发布）
 
 - 设备页正在运行的服务新增「手机预览」按钮：调用桌面网关 `POST /preview/open`（只允许正在运行的服务端口），弹出操作表选择「在应用内打开预览」或「复制预览地址」。

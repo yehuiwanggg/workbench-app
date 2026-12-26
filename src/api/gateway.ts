@@ -775,3 +775,60 @@ export function openGatewayPreview(
     timeoutMs: 20_000,
   })
 }
+
+/* ---------------- 定时任务 ---------------- */
+
+export type GatewayScheduleKind = 'once' | 'interval' | 'daily' | 'weekly'
+
+export interface GatewaySchedule {
+  id: string
+  sessionId: string
+  title: string
+  prompt: string
+  kind: GatewayScheduleKind
+  time?: string
+  weekday?: number
+  everyMinutes?: number
+  runAt?: number
+  nextRunAt: number | null
+  enabled: boolean
+  createdAt: number
+  updatedAt: number
+  lastRunAt: number | null
+  lastStatus: 'ok' | 'error' | null
+  lastError: string
+}
+
+export async function listGatewaySchedules(): Promise<GatewaySchedule[]> {
+  const result = await request<{ ok: boolean; items?: GatewaySchedule[] }>({ path: '/schedules', timeoutMs: 20_000 })
+  return Array.isArray(result.items) ? result.items : []
+}
+
+export function createGatewaySchedule(input: {
+  sessionId: string
+  title?: string
+  prompt: string
+  kind: GatewayScheduleKind
+  time?: string
+  weekday?: number
+  everyMinutes?: number
+  delayMinutes?: number
+}): Promise<{ ok: boolean; schedule: GatewaySchedule }> {
+  return request({ path: '/schedules', method: 'POST', body: input, timeoutMs: 20_000 })
+}
+
+export function updateGatewaySchedule(
+  id: string,
+  action: 'pause' | 'resume' | 'run',
+): Promise<{ ok: boolean; schedule: GatewaySchedule }> {
+  return request({
+    path: `/schedules/${encodeURIComponent(id)}`,
+    method: 'POST',
+    body: { action },
+    timeoutMs: action === 'run' ? 60_000 : 20_000,
+  })
+}
+
+export function deleteGatewaySchedule(id: string): Promise<{ ok: boolean; deleted: boolean }> {
+  return request({ path: `/schedules/${encodeURIComponent(id)}`, method: 'DELETE', timeoutMs: 20_000 })
+}

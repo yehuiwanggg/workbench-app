@@ -71,6 +71,7 @@ export function useSessionMenus(options: SessionMenusOptions) {
       : [
           { key: 'new', label: '新建会话' },
           { key: 'rename', label: '重命名会话' },
+          { key: 'schedule', label: '定时任务' },
           { key: 'archive', label: '归档会话' },
           { key: 'refresh', label: '刷新会话' },
         ],
@@ -243,8 +244,20 @@ export function useSessionMenus(options: SessionMenusOptions) {
     showMoreMenu.value = false
     if (key === 'new') startNewSession()
     else if (key === 'rename') renameCurrentSession()
+    else if (key === 'schedule') openSchedules()
     else if (key === 'archive') archiveCurrentSession()
     else if (key === 'refresh') void options.refresh(true)
+  }
+
+  /** 定时任务：在当前会话打开调度页；草稿会话还没有 id，先发消息。 */
+  function openSchedules(): void {
+    if (draftMode.value || sessionId.value === '') {
+      toast('发送第一条消息后才能设置定时任务')
+      return
+    }
+    uni.navigateTo({
+      url: `/pages/schedules/index?sessionId=${encodeURIComponent(sessionId.value)}&title=${encodeURIComponent(title.value)}`,
+    })
   }
 
   /** 重命名会话：草稿还没有会话 id，等第一条消息发出去再改。 */

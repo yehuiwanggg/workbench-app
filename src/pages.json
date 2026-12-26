@@ -31,6 +31,12 @@
       "style": {
         "navigationBarTitleText": "预览"
       }
+    },
+    {
+      "path": "pages/schedules/index",
+      "style": {
+        "navigationBarTitleText": "定时任务"
+      }
     }
   ],
   "globalStyle": {
