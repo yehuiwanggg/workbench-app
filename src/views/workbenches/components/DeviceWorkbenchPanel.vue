@@ -292,8 +292,8 @@ defineExpose({ refresh: () => load() })
   <view class="device-panel">
     <view class="device-head">
       <view class="device-head-copy">
-        <text class="device-title">本机工作台</text>
-        <text class="device-sub">{{ workbenchName }}</text>
+        <text class="device-title">当前工作台项目</text>
+        <text class="device-sub">{{ workbenchName }} · {{ projects.length }} 个项目</text>
       </view>
       <view
         class="pw-icon-btn is-surface device-refresh"
@@ -483,12 +483,15 @@ defineExpose({ refresh: () => load() })
 }
 
 .device-project {
-  padding: 20rpx 0;
-  border-top: 1rpx solid var(--line);
+  margin-bottom: 14rpx;
+  padding: 20rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--surface-2);
 }
 
-.device-project:first-of-type {
-  border-top: none;
+.device-project:last-child {
+  margin-bottom: 0;
 }
 
 .device-project-head {
@@ -581,18 +584,18 @@ defineExpose({ refresh: () => load() })
 .device-actions {
   display: flex;
   flex-wrap: wrap;
-  gap: 12rpx;
-  margin-top: 16rpx;
+  gap: 10rpx;
+  margin-top: 14rpx;
 }
 
 .device-action {
-  min-height: 60rpx;
+  min-height: 56rpx;
   display: inline-flex;
   align-items: center;
-  padding: 0 22rpx;
+  padding: 0 18rpx;
   border: 1rpx solid var(--line-strong);
-  border-radius: 18rpx;
-  background: var(--surface-2);
+  border-radius: 16rpx;
+  background: var(--surface);
   color: var(--ink-2);
   font-size: var(--text-xs);
   font-weight: 600;

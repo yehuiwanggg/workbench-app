@@ -128,12 +128,6 @@ defineExpose({ refresh })
       </view>
     </view>
 
-    <DeviceWorkbenchPanel
-      v-if="!loading && !error && rows.length > 0"
-      ref="deviceRef"
-      :active="active"
-    />
-
     <view v-if="loading" class="list">
       <view v-for="n in 2" :key="n" class="wb-skeleton">
         <view class="skeleton-icon pw-skeleton" />
@@ -151,76 +145,84 @@ defineExpose({ refresh })
       <view class="pw-btn is-ghost state-btn" role="button" @tap="load">重试</view>
     </view>
 
-    <view v-if="!loading && !error && available.length" class="discover">
-      <view class="list-head">
-        <text class="section-title">账号下的工作台</text>
-        <text class="section-count">登录即可恢复</text>
-      </view>
-      <view
-        v-for="wb in available"
-        :key="wb.id"
-        class="wb-discover"
-        role="button"
-        @tap="onBind(wb)"
-      >
-        <view class="wb-dot" :class="{ 'is-online': wb.relayOnline }" />
-        <view class="wb-discover-copy">
-          <text class="wb-discover-name">{{ wb.name }}</text>
-          <text class="wb-discover-meta">
-            {{ wb.online ? '心跳正常' : wb.lastSeenAt ? `最后心跳 ${relativeTime(wb.lastSeenAt)}` : '暂无心跳' }}
-            · {{ wb.relayOnline == null ? '中继未知' : wb.relayOnline ? '中继在线' : '中继离线' }} · 网关待验证
-          </text>
+    <template v-else>
+      <view v-if="rows.length > 0" class="list section-block">
+        <view class="list-head">
+          <text class="section-title">我的工作台</text>
+          <text class="section-count">{{ onlineCount }} / {{ rows.length }} 在线</text>
         </view>
-        <view class="wb-discover-actions">
-          <text class="wb-discover-action">{{ bindingId === wb.id ? '连接中…' : '连接' }}</text>
-          <view
-            class="wb-discover-remove"
-            role="button"
-            aria-label="删除工作台"
-            @tap.stop="removeWithConfirm(wb.name, wb.id)"
-          >
-            <AppIcon name="trash" :size="15" :stroke-width="1.9" tone="muted" />
+        <WorkbenchCard
+          v-for="row in rows"
+          :key="row.binding.id"
+          :row="row"
+          :label="label(row)"
+          :meta="metaText(row)"
+          :current="row.binding.id === currentId"
+          @open="openWorkbench(row)"
+          @rename="openRename(row)"
+          @disconnect="disconnectWithConfirm(label(row), row)"
+          @remove="removeWithConfirm(label(row), row.binding.id)"
+        />
+      </view>
+
+      <view v-if="available.length" class="discover">
+        <view class="list-head">
+          <text class="section-title">账号下的工作台</text>
+          <text class="section-count">{{ available.length }} 台</text>
+        </view>
+        <view
+          v-for="wb in available"
+          :key="wb.id"
+          class="wb-discover"
+          role="button"
+          @tap="onBind(wb)"
+        >
+          <view class="wb-dot" :class="{ 'is-online': wb.relayOnline }" />
+          <view class="wb-discover-copy">
+            <text class="wb-discover-name">{{ wb.name }}</text>
+            <text class="wb-discover-meta">
+              {{ wb.online ? '心跳正常' : wb.lastSeenAt ? `最后心跳 ${relativeTime(wb.lastSeenAt)}` : '暂无心跳' }}
+              · {{ wb.relayOnline == null ? '中继未知' : wb.relayOnline ? '中继在线' : '中继离线' }} · 网关待验证
+            </text>
+          </view>
+          <view class="wb-discover-actions">
+            <text class="wb-discover-action">{{ bindingId === wb.id ? '连接中…' : '连接' }}</text>
+            <view
+              class="wb-discover-remove"
+              role="button"
+              aria-label="删除工作台"
+              @tap.stop="removeWithConfirm(wb.name, wb.id)"
+            >
+              <AppIcon name="trash" :size="15" :stroke-width="1.9" tone="muted" />
+            </view>
           </view>
         </view>
+        <text v-if="bindError" class="wb-discover-error">{{ bindError }}</text>
+        <text v-if="removeError" class="wb-discover-error">{{ removeError }}</text>
+        <text v-if="disconnectError" class="wb-discover-error">{{ disconnectError }}</text>
       </view>
-      <text v-if="bindError" class="wb-discover-error">{{ bindError }}</text>
-      <text v-if="removeError" class="wb-discover-error">{{ removeError }}</text>
-      <text v-if="disconnectError" class="wb-discover-error">{{ disconnectError }}</text>
-    </view>
 
-    <view
-      v-if="!loading && !error && rows.length === 0 && available.length === 0"
-      class="state-block"
-    >
-      <view class="empty-illustration">
-        <view class="empty-screen">
-          <view class="empty-line" />
-          <view class="empty-line short" />
-        </view>
-        <view class="empty-stand" />
-      </view>
-      <text class="state-title">还没有工作台</text>
-      <text class="state-text">在电脑端「设置 → 手机」登录同一账号并注册这台电脑，工作台会自动出现在「账号下的工作台」里。</text>
-    </view>
-
-    <view v-if="!loading && !error && rows.length > 0" class="list">
-      <view class="list-head">
-        <text class="section-title">全部工作台</text>
-        <text class="section-count">{{ onlineCount }} / {{ rows.length }} 在线</text>
-      </view>
-      <WorkbenchCard
-        v-for="row in rows"
-        :key="row.binding.id"
-        :row="row"
-        :label="label(row)"
-        :meta="metaText(row)"
-        :current="row.binding.id === currentId"
-        @open="openWorkbench(row)"
-        @rename="openRename(row)"
-        @disconnect="disconnectWithConfirm(label(row), row)"
-        @remove="removeWithConfirm(label(row), row.binding.id)"
+      <DeviceWorkbenchPanel
+        v-if="rows.length > 0"
+        ref="deviceRef"
+        :active="active"
       />
-    </view>
+
+      <view
+        v-if="rows.length === 0 && available.length === 0"
+        class="state-block"
+      >
+        <view class="empty-illustration">
+          <view class="empty-screen">
+            <view class="empty-line" />
+            <view class="empty-line short" />
+          </view>
+          <view class="empty-stand" />
+        </view>
+        <text class="state-title">还没有工作台</text>
+        <text class="state-text">在电脑端「设置 → 手机」登录同一账号并注册这台电脑，工作台会自动出现在「账号下的工作台」里。</text>
+      </view>
+    </template>
 
     <WorkbenchAliasSheet
       :visible="editing !== null"
@@ -238,7 +240,7 @@ defineExpose({ refresh })
   align-items: flex-end;
   justify-content: space-between;
   margin-top: 24rpx;
-  margin-bottom: 40rpx;
+  margin-bottom: 28rpx;
 }
 
 .top-copy {
@@ -271,6 +273,10 @@ defineExpose({ refresh })
   display: flex;
   flex-direction: column;
   gap: 16rpx;
+}
+
+.section-block {
+  margin-bottom: 28rpx;
 }
 
 .list-head {
