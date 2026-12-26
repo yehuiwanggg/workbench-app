@@ -34,7 +34,6 @@ const props = defineProps<{
 const emit = defineEmits<{
   (event: 'load-history'): void
   (event: 'preview-image', ref: GatewayImageRef): void
-  (event: 'message-action', role: 'user' | 'assistant', item: ChatTimelineItem): void
   (event: 'review-reject', feedback: string): void
 }>()
 
@@ -375,11 +374,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
               <text class="cw-user-file-name">{{ name }}</text>
             </view>
           </view>
-          <view
-            v-if="displayUserText(item)"
-            class="cw-user-bubble"
-            @longpress="emit('message-action', 'user', item)"
-          >{{ displayUserText(item) }}</view>
+          <view v-if="displayUserText(item)" class="cw-user-bubble">{{ displayUserText(item) }}</view>
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
         <view
@@ -387,11 +382,7 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
           :id="messageElementId(item.key)"
           class="cw-assistant"
         >
-          <view
-            v-if="item.text"
-            class="cw-assistant-bubble"
-            @longpress="emit('message-action', 'assistant', item)"
-          >
+          <view v-if="item.text" class="cw-assistant-bubble">
             <ChatMarkdown :text="item.text" />
           </view>
           <view v-if="item.imageRefs && item.imageRefs.length" class="cw-msg-images">

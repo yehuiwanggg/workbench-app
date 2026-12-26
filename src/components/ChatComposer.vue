@@ -8,7 +8,6 @@ import { commandDraft, FALLBACK_SLASH_COMMANDS, filterSlashCommands, slashQuery 
 import {
   MAX_QUICK_PHRASE_LENGTH,
   loadQuickPhrases,
-  quoteDraft,
   saveQuickPhrases,
 } from '@/services/quick-phrases'
 import { transcribeGatewaySpeech, type GatewayCommand } from '@/api/gateway'
@@ -375,16 +374,6 @@ function insertText(text: string): void {
   focusInput()
 }
 
-/** 把一条消息引用到输入框（最多 6 行），用户接着写自己的回复。 */
-function insertQuote(text: string): void {
-  const quote = quoteDraft(text)
-  if (quote === '') return
-  const next = draft.value.trim() === '' ? `${quote}\n\n` : `${quote}\n\n${draft.value}`
-  draft.value = next.slice(0, 8000)
-  slashDismissed.value = true
-  focusInput()
-}
-
 function toggleQuickPhrases(): void {
   attachMenu.value = false
   if (props.offline || props.sending) return
@@ -576,7 +565,7 @@ function toast(title: string): void {
   uni.showToast({ title, icon: 'none' })
 }
 
-defineExpose({ restoreInput, insertQuote })
+defineExpose({ restoreInput })
 </script>
 
 <template>

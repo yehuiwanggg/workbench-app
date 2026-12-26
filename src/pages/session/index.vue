@@ -43,7 +43,6 @@ import type { QueueRow } from '@/components/chat/queue-types'
 import { currentBinding } from '@/services/bindings'
 import { markWorkbenchOnline, probeWorkbenchConnection } from '@/services/connection-status'
 import { describeConnectionError, errorText } from '@/services/workbench-connection'
-import { userMessageText } from '@/utils/user-message'
 import { workbenchLabel } from '@/services/workbench-alias'
 import { useSession } from '@/stores/session'
 import { setAttentionFocus } from '@/stores/attentions'
@@ -474,51 +473,6 @@ function applyTimeline(items: GatewayTimelineItem[], limitLatest = 0): { total: 
   void hydrateImages(items)
   void hydrateChanges(items)
   return { total: result.total, shown: result.shown, hasEarlier: result.hasEarlier }
-}
-
-/** 消息长按：复制、引用回复、重新发送（仅用户消息）。 */
-function handleMessageAction(role: 'user' | 'assistant', item: ChatItem): void {
-  const text = role === 'user' ? userMessageText(item.text) : item.text
-  const actions: Array<{ label: string; run: () => void }> = []
-  if (text.trim() !== '') {
-    actions.push({ label: '复制文字', run: () => copyText(text) })
-    actions.push({ label: '引用回复', run: () => quoteText(text) })
-  }
-  if (role === 'user' && text.trim() !== '') {
-    actions.push({ label: '重新发送', run: () => confirmResend(text) })
-  }
-  if (actions.length === 0) return
-  uni.showActionSheet({
-    itemList: actions.map((action) => action.label),
-    success: (result) => {
-      actions[result.tapIndex]?.run()
-    },
-  })
-}
-
-function copyText(text: string): void {
-  uni.setClipboardData({
-    data: text,
-    success: () => toast('已复制'),
-  })
-}
-
-function quoteText(text: string): void {
-  if (readOnly.value || sessionMissing.value) return
-  composerRef.value?.insertQuote(text)
-  toast('已引用到输入框')
-}
-
-function confirmResend(text: string): void {
-  if (readOnly.value || sessionMissing.value) return
-  uni.showModal({
-    title: '重新发送',
-    content: '把这条消息再发送一次？',
-    confirmText: '发送',
-    success: (result) => {
-      if (result.confirm) void send(text)
-    },
-  })
 }
 
 /** 验收退回：把修改意见作为一条消息发回当前会话，让桌面端继续改。 */
@@ -1024,7 +978,6 @@ async function loadHistory(): Promise<void> {
       :reviewable="!isSubagent && !sessionMissing"
       @load-history="loadHistory"
       @preview-image="previewImage"
-      @message-action="handleMessageAction"
       @review-reject="handleReviewReject"
     />
 

@@ -4,6 +4,12 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 移除消息长按菜单（1.0.3 / 143，未发布）
+
+- 去掉会话消息长按菜单（复制文字 / 引用回复 / 重新发送）及对应 `@longpress` 事件、`handleMessageAction`、`copyText`、`quoteText`、`confirmResend`。
+- 同步移除输入框的引用插入能力（`ChatComposer.insertQuote` 与 `quoteDraft` 依赖）；代码块自带的「复制」按钮保留。
+- **验证**：App `npm run check` 通过（57 个测试文件 272 项 + H5 构建）。
+
 ## 2026-12-26 真机反馈修复（1.0.3 / 143，未发布）
 
 - 「我的」页通知设置移到二级页「通知设置」（`pages/settings/notify/index.vue`），我的页新增入口，退出登录下方不再直接铺开通知开关。
