@@ -5,6 +5,7 @@ import { getGatewayHealth, listGatewaySessions, type GatewaySession } from '@/ap
 import { currentBinding, listBindings, setCurrentBinding, type WorkbenchBinding } from '@/services/bindings'
 import { resetConnectionCache } from '@/services/connection-status'
 import WorkbenchSwitcher from '@/components/WorkbenchSwitcher.vue'
+import DeviceWorkbenchPanel from '@/views/workbenches/components/DeviceWorkbenchPanel.vue'
 import { groupSessionsByProject, type SessionProject } from '@/services/session-projects'
 import { describeConnectionError } from '@/services/workbench-connection'
 import { workbenchLabel } from '@/services/workbench-alias'
@@ -23,6 +24,7 @@ const error = ref('')
 // 顶部工作台切换：列出所有绑定，选中后按新绑定重新加载。
 const bindings = ref<WorkbenchBinding[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
+const deviceRef = ref<InstanceType<typeof DeviceWorkbenchPanel> | null>(null)
 
 const projects = computed<SessionProject[]>(() => groupSessionsByProject(sessions.value))
 
@@ -91,6 +93,11 @@ function openProject(item: SessionProject): void {
   emit('navigate', 'sessions', item.id)
 }
 
+function refresh(): void {
+  void load()
+  void deviceRef.value?.refresh()
+}
+
 defineExpose({ refresh: load })
 </script>
 
@@ -98,7 +105,7 @@ defineExpose({ refresh: load })
   <view class="pw-page with-tabbar">
     <view class="pw-page-head">
       <view>
-        <text class="pw-eyebrow">{{ loading ? '工作区与仓库' : `共 ${projects.length} 个项目` }}</text>
+        <text class="pw-eyebrow">工作区与仓库</text>
         <text class="pw-page-title">项目</text>
       </view>
       <view class="head-actions">
@@ -107,7 +114,7 @@ defineExpose({ refresh: load })
           :class="{ 'is-spinning': refreshing }"
           role="button"
           aria-label="刷新项目"
-          @tap="load"
+          @tap="refresh"
         >
           <AppIcon name="refresh" :size="21" :stroke-width="2" tone="ink2" />
         </view>
@@ -119,7 +126,7 @@ defineExpose({ refresh: load })
       :current-id="currentId"
       :name="workbenchName"
       :connected="connected"
-      :meta="connected ? `在线 · ${projects.length} 个项目` : '未连接'"
+      :meta="connected ? '在线' : '未连接'"
       @change="switchWorkbench"
       @manage="emit('navigate', 'workbenches')"
     />
@@ -139,26 +146,38 @@ defineExpose({ refresh: load })
       <text class="state-text">{{ error }}</text>
       <view class="pw-btn is-ghost state-btn" role="button" @tap="load">重试</view>
     </view>
-    <view v-else-if="projects.length === 0" class="state-block">
-      <view class="state-mark"><AppIcon name="folder" :size="26" tone="primary" /></view>
-      <text class="state-title">还没有项目</text>
-      <text class="state-text">项目由桌面端工作区管理，打开一个工作区后这里会自动出现。</text>
-    </view>
-    <view v-else class="project-list">
-      <view v-for="item in projects" :key="item.id" class="pw-project-card" role="button" @tap="openProject(item)">
-        <view class="pw-project-top">
-          <view class="pw-project-icon"><AppIcon name="folder" :size="22" tone="primary" /></view>
-          <view class="pw-project-copy">
-            <text class="pw-project-name">{{ item.name }}</text>
-            <text class="pw-project-git">{{ item.path }}</text>
+    <template v-else>
+      <DeviceWorkbenchPanel
+        v-if="currentId !== ''"
+        :key="currentId"
+        ref="deviceRef"
+        :active="active"
+      />
+
+      <view v-if="projects.length > 0" class="project-section">
+        <view class="section-head">
+          <text class="section-title">会话项目</text>
+          <text class="section-count">{{ projects.length }} 个</text>
+        </view>
+        <view class="project-list">
+          <view v-for="item in projects" :key="item.id" class="project-card" role="button" @tap="openProject(item)">
+            <view class="project-icon"><AppIcon name="folder" :size="19" tone="primary" /></view>
+            <view class="project-copy">
+              <text class="project-name">{{ item.name }}</text>
+              <text class="project-path">{{ item.path }}</text>
+            </view>
+            <text class="project-count">{{ item.count }} 个会话</text>
+            <AppIcon name="chevron-right" :size="15" tone="faint" />
           </view>
         </view>
-        <view class="pw-project-meta">
-          <text>{{ item.count }} 个会话</text>
-          <AppIcon class="pw-chevron" name="chevron-right" :size="15" tone="faint" />
-        </view>
       </view>
-    </view>
+
+      <view v-if="currentId === '' && projects.length === 0" class="state-block">
+        <view class="state-mark"><AppIcon name="folder" :size="26" tone="primary" /></view>
+        <text class="state-title">还没有项目</text>
+        <text class="state-text">先连接一台工作台，打开工作区后项目会出现在这里。</text>
+      </view>
+    </template>
   </view>
 </template>
 
@@ -182,7 +201,86 @@ defineExpose({ refresh: load })
 .project-list {
   display: flex;
   flex-direction: column;
+  gap: 12rpx;
+}
+
+.project-section {
+  margin-top: 24rpx;
+}
+
+.section-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  margin: 0 4rpx 12rpx;
+}
+
+.section-title {
+  color: var(--ink-2);
+  font-size: var(--text-sm);
+  font-weight: 600;
+}
+
+.section-count {
+  color: var(--muted);
+  font-size: var(--text-xs);
+}
+
+.project-card {
+  display: flex;
+  align-items: center;
   gap: 16rpx;
+  padding: 20rpx 22rpx;
+  border: 1rpx solid var(--line);
+  border-radius: 24rpx;
+  background: var(--surface);
+  box-shadow: var(--shadow-1);
+}
+
+.project-card:active {
+  background: var(--surface-2);
+}
+
+.project-icon {
+  flex: none;
+  width: 56rpx;
+  height: 56rpx;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  border-radius: 18rpx;
+  background: var(--primary-soft);
+}
+
+.project-copy {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 2rpx;
+}
+
+.project-name {
+  color: var(--ink);
+  font-size: var(--text-base);
+  font-weight: 600;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-path {
+  color: var(--muted);
+  font-size: var(--text-xs);
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.project-count {
+  flex: none;
+  color: var(--muted);
+  font-size: var(--text-xs);
 }
 
 .project-skeleton {

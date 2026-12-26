@@ -4,7 +4,6 @@ import AppIcon from '@/components/AppIcon.vue'
 import AppConfirmDialog from '@/components/AppConfirmDialog.vue'
 import WorkbenchCard from './components/WorkbenchCard.vue'
 import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
-import DeviceWorkbenchPanel from './components/DeviceWorkbenchPanel.vue'
 import { useWorkbenches } from './useWorkbenches'
 import { useSession } from '@/stores/session'
 import { relativeTime } from '@/utils/format'
@@ -14,7 +13,6 @@ const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ navigate: [tab: TabKey] }>()
 
 const session = useSession()
-const deviceRef = ref<InstanceType<typeof DeviceWorkbenchPanel> | null>(null)
 const confirmState = ref<{
   title: string
   content: string
@@ -124,7 +122,6 @@ watch(() => props.active, (active) => {
 
 function refresh(): void {
   void load()
-  void deviceRef.value?.refresh()
 }
 
 defineExpose({ refresh })
@@ -215,12 +212,6 @@ defineExpose({ refresh })
         <text v-if="removeError" class="wb-discover-error">{{ removeError }}</text>
         <text v-if="disconnectError" class="wb-discover-error">{{ disconnectError }}</text>
       </view>
-
-      <DeviceWorkbenchPanel
-        v-if="rows.length > 0"
-        ref="deviceRef"
-        :active="active"
-      />
 
       <view
         v-if="rows.length === 0 && available.length === 0"

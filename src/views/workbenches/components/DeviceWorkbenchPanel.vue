@@ -316,7 +316,7 @@ defineExpose({ refresh: () => load() })
   <view class="device-panel">
     <view class="device-head">
       <view class="device-head-copy">
-        <text class="device-title">当前工作台项目</text>
+        <text class="device-title">工作台项目</text>
         <text class="device-sub">{{ workbenchName }} · {{ projects.length }} 个项目</text>
       </view>
       <view
