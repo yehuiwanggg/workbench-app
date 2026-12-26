@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 1.0.2 已云打包并发布
+
+- 通过 HBuilderX CLI `cli pack`（Android 云端证书，包名 `com.workbench.remote`）云打包成功：`__UNI__99DA4AF__1.0.2.apk`，大小 15,866,855 字节，sha256 `fa29a6a077ea496eaeeb0d6bd7c058c67d60a8dd3c7cad78699724bbb3c7c02d`。
+- APK 已上传到 ECS `/www/workbench/releases/__UNI__99DA4AF/android/`，`latest.json` 已更新为 `1.0.2 / 142`（旧清单备份为 `latest-1.0.1-<时间>.json`，移除了已失效的旧 `wgt` 字段）。
+- 已通过控制面接口验证：`GET /cp/v1/apps/__UNI__99DA4AF/releases/latest?platform=android` 返回 1.0.2/142，APK 下载地址 HEAD 200 且长度一致。
+- 本版包含会话页受阻目标收起、安全存储/拍照/Fingerprint 原生模块、团队协作、离线任务队列等改动；真机验收与系统推送配置（UniPush + `CP_PUSH_ENDPOINT`）仍待完成。
+
 ## 2026-12-26 受阻目标不再常驻会话页
 
 - 会话底部目标卡片只保留 `active` / `paused`；`complete` 与 `blocked` 都视为终态收起，不再一直显示在输入框上方。
