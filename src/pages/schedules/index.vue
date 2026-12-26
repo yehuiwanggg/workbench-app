@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import {
   createGatewaySchedule,
   deleteGatewaySchedule,
@@ -54,6 +56,10 @@ onLoad((query) => {
   sessionId.value = raw?.sessionId ? decodeURIComponent(String(raw.sessionId)) : ''
   sessionTitle.value = raw?.title ? decodeURIComponent(String(raw.title)) : '会话'
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -245,6 +251,7 @@ function remove(item: GatewaySchedule): void {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 

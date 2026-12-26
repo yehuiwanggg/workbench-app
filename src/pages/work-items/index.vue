@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import {
   addWorkItemComment,
   archiveWorkItem,
@@ -87,6 +89,10 @@ onLoad((query) => {
   projectId.value = raw?.projectId ? decodeURIComponent(String(raw.projectId)) : ''
   projectName.value = raw?.name ? decodeURIComponent(String(raw.name)) : '项目'
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -506,6 +512,7 @@ function commentTime(iso: string): string {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 

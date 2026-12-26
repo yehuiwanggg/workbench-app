@@ -34,6 +34,18 @@ let started = false
 let activeStop: ((result: RecorderStopResult) => void) | null = null
 let activeError: ((error: RecorderError) => void) | null = null
 let stopTimer: ReturnType<typeof setTimeout> | null = null
+let idleHandlers: {
+  onStop?: (result: RecorderStopResult) => void
+  onError?: (error: RecorderError) => void
+} = {}
+
+/** 录音由系统自动结束（到达时长上限）或出错时通知页面，避免页面状态卡住。 */
+export function setVoiceIdleHandlers(handlers: {
+  onStop?: (result: RecorderStopResult) => void
+  onError?: (error: RecorderError) => void
+}): void {
+  idleHandlers = handlers
+}
 
 function clearStopTimer(): void {
   if (stopTimer !== null) {
@@ -64,14 +76,24 @@ function ensureRecorder(): RecorderManagerLike | null {
     const resolve = activeStop
     activeStop = null
     activeError = null
-    resolve?.(result)
+    clearStopTimer()
+    if (resolve) {
+      resolve(result)
+      return
+    }
+    idleHandlers.onStop?.(result)
   })
   recorder.onError((error) => {
     started = false
     const reject = activeError
     activeStop = null
     activeError = null
-    reject?.(error)
+    clearStopTimer()
+    if (reject) {
+      reject(error)
+      return
+    }
+    idleHandlers.onError?.(error)
   })
   return recorder
 }

@@ -12,6 +12,7 @@ import {
 import { clearAccountDrafts } from '@/utils/draft-cache'
 import { resetTaskWatcher } from '@/stores/task-watcher'
 import { resetTaskFeed } from '@/stores/task-feed'
+import { unregisterPushDevice } from '@/services/push'
 
 interface SessionState {
   signedIn: boolean
@@ -80,6 +81,8 @@ export async function signOut(): Promise<void> {
   clearAccountDrafts()
   resetTaskWatcher()
   resetTaskFeed()
+  // 先让请求同步拿到当前 token，再清本地登录态。
+  void unregisterPushDevice()
   clearAuth()
   hydrateSession()
   if (refreshToken) {

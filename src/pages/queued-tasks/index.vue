@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import { cancelQueuedTask, listQueuedTasks, type QueuedTask } from '@/api/queued-tasks'
 import { useAppearance } from '@/services/appearance'
 import { listBindings } from '@/services/bindings'
@@ -42,6 +44,10 @@ function expiresText(task: QueuedTask): string {
 
 onLoad(() => {
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -127,6 +133,7 @@ function confirmCancel(task: QueuedTask): void {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 

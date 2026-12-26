@@ -56,4 +56,16 @@ describe('voice-input', () => {
       vi.useRealTimers()
     }
   })
+
+  it('录音自动结束或出错时通知页面', async () => {
+    const voice = await import('@/services/voice-input')
+    const stopped = vi.fn()
+    const failed = vi.fn()
+    voice.setVoiceIdleHandlers({ onStop: stopped, onError: failed })
+    expect(voice.startVoiceRecording()).toBe(true)
+    callbacks.stop?.({ tempFilePath: '/tmp/voice.aac', duration: 1200 })
+    expect(stopped).toHaveBeenCalledWith({ tempFilePath: '/tmp/voice.aac', duration: 1200 })
+    callbacks.error?.({ errMsg: '用户拒绝录音权限' })
+    expect(failed).toHaveBeenCalledWith({ errMsg: '用户拒绝录音权限' })
+  })
 })

@@ -4,7 +4,7 @@ import { accountStorageKey, sessionGeneration } from '@/services/token-store'
 import { currentBinding } from '@/services/bindings'
 import { loadNotifySettings, notifyLocal } from '@/services/local-notify'
 import { useSession } from '@/stores/session'
-import { applyTaskEvents, collectTaskTransitions, taskStateLabel } from '@/utils/task-feed'
+import { collectTaskTransitions, taskStateLabel } from '@/utils/task-feed'
 
 const POLL_MS = 5_000
 const CURSOR_KEY = 'workbench.tasks.cursor.v1'
@@ -99,13 +99,19 @@ export async function refreshTaskFeed(): Promise<void> {
     while (hasMore && guard < 5) {
       const feed = await fetchTaskFeed({ cursor, limit: 50 })
       if (!useSession().signedIn) return
-      const applied = applyTaskEvents(tasks.value, feed.events, cursor)
+      // 服务端 tasks 是当前完整快照；重启后没有新事件时也能靠它恢复任务列表。
+      const nextTasks = [...feed.tasks].sort(
+        (a, b) => Date.parse(b.updatedAt) - Date.parse(a.updatedAt),
+      )
       events.value = [...events.value, ...feed.events].slice(-200)
-      cursor = Math.max(cursor, applied.cursor, feed.cursor)
+      let nextCursor = Math.max(cursor, feed.cursor)
+      for (const event of feed.events) nextCursor = Math.max(nextCursor, event.seq)
+      cursor = nextCursor
       writeCursor(cursor)
-      if (feed.events.length > 0) notifyTransitions(previous, applied.tasks)
-      previous = applied.tasks
-      tasks.value = applied.tasks
+      // 首次加载/重启时没有旧帧，不把历史任务当成新变化来提醒。
+      if (feed.events.length > 0 && previous.length > 0) notifyTransitions(previous, nextTasks)
+      previous = nextTasks
+      tasks.value = nextTasks
       hasMore = feed.hasMore && feed.events.length > 0
       guard += 1
     }

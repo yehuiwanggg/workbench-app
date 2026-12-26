@@ -46,4 +46,12 @@ describe('outbox', () => {
     expect(enqueueOutbox('', '你好')).toEqual([])
     expect(enqueueOutbox('s1', '   ')).toEqual([])
   })
+
+  it('超过 20 条时保留最新消息', () => {
+    for (let index = 1; index <= 21; index += 1) enqueueOutbox('s1', `第${index}条`, index)
+    const items = loadOutbox()
+    expect(items).toHaveLength(20)
+    expect(items[0]?.text).toBe('第2条')
+    expect(items[19]?.text).toBe('第21条')
+  })
 })

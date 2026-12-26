@@ -14,6 +14,17 @@
 - 已同步递增版本到 **1.0.3 / versionCode 143**（`manifest.json`、`package.json`、`package-lock.json`）；下次云打包发布使用该版本。
 - **验证**：App `npm run check` 通过（57 个测试文件 270 项 + H5 构建）；本地 H5 预览验证「通知设置」二级页可进入、我的页入口正确、首页标题为 18px。
 
+### 同日审计修复（1.0.3 / 143）
+
+- 应用锁补齐到所有二级页：team、team-projects、team-activity、work-items、queued-tasks、schedules、preview、settings/notify 均挂载 `AppLockOverlay` 并在 `onShow` 同步锁定态。
+- 系统推送与本地通知仅当原生 `plus.push` 存在时才调用推送 API；无推送模块时本地通知退化为页内提示（修复启动「未添加 push 模块」弹窗）。
+- 录音增加自动结束/出错回调（`setVoiceIdleHandlers`）：60 秒自动停止会自动转写，权限失败会复位录音态；快速停止与 3 秒超时保护保留。
+- 任务流使用服务端 `tasks` 快照作为基线（重启后无新事件也能恢复跨工作台任务），且首次加载/重启不再把历史任务当成新变化弹通知。
+- 本地通知 payload 补 `workbenchId`，点击本地通知与系统推送共用工作台切换逻辑。
+- 退出登录前注销推送客户端（`unregisterPushDevice`）；发件箱超过 20 条时保留最新消息；`work_item.update` 写入审计；移除 `team-activity` 文件末尾误入的补丁标记。
+- 未修（记录在 [audit-2026-12-26.md](audit-2026-12-26.md)）：发送/离线队列缺少稳定 requestId 幂等键；图片引用缓存无上限；删除工作台未包事务。
+- **验证**：App `npm run check` 通过（57 个测试文件 272 项 + H5 构建）。
+
 ## 2026-12-26 1.0.2 已云打包并发布
 
 - 通过 HBuilderX CLI `cli pack`（Android 云端证书，包名 `com.workbench.remote`）云打包成功：`__UNI__99DA4AF__1.0.2.apk`，大小 15,866,855 字节，sha256 `fa29a6a077ea496eaeeb0d6bd7c058c67d60a8dd3c7cad78699724bbb3c7c02d`。

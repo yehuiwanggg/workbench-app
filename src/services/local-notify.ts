@@ -134,7 +134,14 @@ export function notifyLocal(input: LocalNotifyInput): boolean {
       api.createPushMessage({
         title,
         content,
-        ...(input.sessionId ? { payload: { sessionId: input.sessionId } } : {}),
+        ...((input.sessionId || input.workbenchId)
+          ? {
+              payload: {
+                ...(input.sessionId ? { sessionId: input.sessionId } : {}),
+                ...(input.workbenchId ? { workbenchId: input.workbenchId } : {}),
+              },
+            }
+          : {}),
       })
       return true
     }

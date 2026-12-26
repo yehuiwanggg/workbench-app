@@ -1,6 +1,8 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 
 /**
  * 手机端预览页：只加载桌面网关签发的短时局域网预览地址。
@@ -27,6 +29,10 @@ onLoad((query) => {
   url.value = decoded
 })
 
+onShow(() => {
+  syncAppLockState()
+})
+
 function onMessage(): void {
   // 预览页不处理业务消息；保留事件避免某些基座告警。
 }
@@ -39,6 +45,7 @@ function onMessage(): void {
       <text>预览地址无效</text>
       <text class="preview-hint">请回到工作台重新打开预览。</text>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 

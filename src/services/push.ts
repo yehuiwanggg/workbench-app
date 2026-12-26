@@ -87,3 +87,28 @@ export function listenPushClicks(handler: (payload: Record<string, unknown>) => 
     // 没有推送运行时忽略
   }
 }
+
+/** 退出登录前注销本机推送标识，避免旧账号的任务通知继续发到这台设备。 */
+export async function unregisterPushDevice(): Promise<void> {
+  let clientId = ''
+  try {
+    const raw = uni.getStorageSync(CLIENT_KEY)
+    clientId = typeof raw === 'string' ? raw : ''
+  } catch {
+    clientId = ''
+  }
+  if (clientId === '') return
+  try {
+    await request({
+      path: `/cp/v1/push/devices/${encodeURIComponent(clientId)}`,
+      method: 'DELETE',
+    })
+  } catch {
+    // 控制面不可达时至少清掉本地记录，下次登录会重新登记。
+  }
+  try {
+    uni.removeStorageSync(CLIENT_KEY)
+  } catch {
+    // 忽略
+  }
+}

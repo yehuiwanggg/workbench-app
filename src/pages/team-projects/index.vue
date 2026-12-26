@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import {
   archiveTeamProject,
   createTeamProject,
@@ -43,6 +45,10 @@ function toast(title: string): void {
 
 onLoad(() => {
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -353,6 +359,7 @@ function confirmArchive(project: TeamProject): void {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 

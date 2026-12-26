@@ -10,7 +10,7 @@ import { startTaskFeed, stopTaskFeed } from '@/stores/task-feed'
 import { listenPushClicks, registerPushDevice } from '@/services/push'
 import { currentBinding, listBindings, setCurrentBinding } from '@/services/bindings'
 import { resetConnectionCache } from '@/services/connection-status'
-import { pushSessionId, pushWorkbenchId } from '@/utils/push'
+import { parsePushPayload, pushSessionId, pushWorkbenchId } from '@/utils/push'
 
 let hiddenAt = 0
 
@@ -36,31 +36,23 @@ onLaunch(() => {
 /** 点击系统推送：切到对应工作台并打开会话；没有工作台信息时只打开会话。 */
 function registerSystemPushClick(): void {
   listenPushClicks((payload) => {
-    const sessionId = pushSessionId(payload)
-    if (sessionId === '') return
-    const workbenchId = pushWorkbenchId(payload)
-    if (workbenchId !== '' && currentBinding()?.id !== workbenchId
-      && listBindings().some((binding) => binding.id === workbenchId)) {
-      setCurrentBinding(workbenchId)
-      resetConnectionCache()
-    }
-    uni.navigateTo({
-      url: `/pages/session/index?id=${encodeURIComponent(sessionId)}`,
-      fail: () => uni.reLaunch({ url: '/pages/shell/index?tab=sessions' }),
-    })
+    openSessionFromPayload(payload)
   })
 }
 
-function parsePushPayload(raw: unknown): Record<string, unknown> | null {
-  if (raw === null || raw === undefined) return null
-  if (typeof raw === 'object') return raw as Record<string, unknown>
-  if (typeof raw !== 'string') return null
-  try {
-    const parsed = JSON.parse(raw) as unknown
-    return parsed !== null && typeof parsed === 'object' ? parsed as Record<string, unknown> : null
-  } catch {
-    return null
+function openSessionFromPayload(payload: Record<string, unknown>): void {
+  const sessionId = pushSessionId(payload)
+  if (sessionId === '') return
+  const workbenchId = pushWorkbenchId(payload)
+  if (workbenchId !== '' && currentBinding()?.id !== workbenchId
+    && listBindings().some((binding) => binding.id === workbenchId)) {
+    setCurrentBinding(workbenchId)
+    resetConnectionCache()
   }
+  uni.navigateTo({
+    url: `/pages/session/index?id=${encodeURIComponent(sessionId)}`,
+    fail: () => uni.reLaunch({ url: '/pages/shell/index?tab=sessions' }),
+  })
 }
 
 /** 点击本地通知：带着会话 id 时直接打开对应会话，失败则回到会话列表。 */
@@ -70,12 +62,7 @@ function registerNotificationClick(): void {
   }).plus
   const handler = (message: { payload?: unknown }): void => {
     const payload = parsePushPayload(message?.payload)
-    const sessionId = typeof payload?.sessionId === 'string' ? payload.sessionId : ''
-    if (sessionId === '') return
-    uni.navigateTo({
-      url: `/pages/session/index?id=${encodeURIComponent(sessionId)}`,
-      fail: () => uni.reLaunch({ url: '/pages/shell/index?tab=sessions' }),
-    })
+    if (payload !== null) openSessionFromPayload(payload)
   }
   try {
     runtime?.push?.addEventListener?.('click', handler)

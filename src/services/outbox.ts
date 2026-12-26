@@ -28,9 +28,9 @@ export function normalizeOutbox(raw: unknown): OutboxItem[] {
       text: item.text.slice(0, MAX_TEXT),
       createdAt: typeof item.createdAt === 'number' && Number.isFinite(item.createdAt) ? item.createdAt : 0,
     })
-    if (items.length >= MAX_ITEMS) break
   }
-  return items
+  // 超过上限时保留最新消息，不能把刚入队的第 21 条静默丢掉。
+  return items.slice(-MAX_ITEMS)
 }
 
 function storageKey(): string {

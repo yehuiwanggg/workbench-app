@@ -17,6 +17,7 @@ import {
   VOICE_AUDIO_FORMAT,
   cancelVoiceRecording,
   readRecordedAudioBase64,
+  setVoiceIdleHandlers,
   startVoiceRecording,
   stopVoiceRecording,
   voiceInputAvailable,
@@ -160,29 +161,56 @@ async function toggleVoice(): Promise<void> {
   transcribing.value = true
   try {
     const { tempFilePath, duration } = await stopVoiceRecording()
-    if (duration > 0 && duration < 500) {
-      toast('说话时间太短')
-      return
-    }
-    const audio = await readRecordedAudioBase64(tempFilePath)
-    const result = await transcribeGatewaySpeech({
-      audio,
-      format: VOICE_AUDIO_FORMAT,
-      language: 'zh',
-    })
-    const text = (result.text ?? '').trim()
-    if (text === '') {
-      toast('没有识别到语音内容')
-      return
-    }
-    insertText(text)
-    toast('已转写')
+    await transcribeRecorded(tempFilePath, duration)
   } catch (cause) {
     toast(errorText(cause, '语音输入失败'))
   } finally {
     transcribing.value = false
   }
 }
+
+async function transcribeRecorded(tempFilePath: string, duration: number): Promise<void> {
+  if (duration > 0 && duration < 500) {
+    toast('说话时间太短')
+    return
+  }
+  const audio = await readRecordedAudioBase64(tempFilePath)
+  const result = await transcribeGatewaySpeech({
+    audio,
+    format: VOICE_AUDIO_FORMAT,
+    language: 'zh',
+  })
+  const text = (result.text ?? '').trim()
+  if (text === '') {
+    toast('没有识别到语音内容')
+    return
+  }
+  insertText(text)
+  toast('已转写')
+}
+
+function onVoiceAutoStop(result: { tempFilePath?: string; duration?: number }): void {
+  if (!recording.value) return
+  recording.value = false
+  transcribing.value = true
+  const path = result.tempFilePath ?? ''
+  void transcribeRecorded(path, Number(result.duration) || 0)
+    .catch((cause) => {
+      toast(errorText(cause, '语音输入失败'))
+    })
+    .finally(() => {
+      transcribing.value = false
+    })
+}
+
+function onVoiceError(error: { errMsg?: string }): void {
+  if (!recording.value && !transcribing.value) return
+  recording.value = false
+  transcribing.value = false
+  toast(error.errMsg || '录音失败')
+}
+
+setVoiceIdleHandlers({ onStop: onVoiceAutoStop, onError: onVoiceError })
 
 /* ---------------- 草稿按会话缓存 ---------------- */
 
@@ -322,6 +350,7 @@ let disposed = false
 onBeforeUnmount(() => {
   disposed = true
   if (recording.value) cancelVoiceRecording()
+  setVoiceIdleHandlers({})
   flushDraft()
 })
 

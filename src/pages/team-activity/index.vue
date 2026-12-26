@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import { fetchTeamAudit, type TeamAuditEntry } from '@/api/team'
 import { useAppearance } from '@/services/appearance'
 import { errorText } from '@/services/workbench-connection'
@@ -23,6 +25,10 @@ function timeText(iso: string): string {
 
 onLoad(() => {
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -75,6 +81,7 @@ async function load(): Promise<void> {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 
@@ -180,4 +187,3 @@ async function load(): Promise<void> {
   font-size: var(--text-xs);
 }
 </style>
-*** End Patch

@@ -1,7 +1,9 @@
 <script setup lang="ts">
 import { computed, ref } from 'vue'
-import { onLoad } from '@dcloudio/uni-app'
+import { onLoad, onShow } from '@dcloudio/uni-app'
 import AppIcon from '@/components/AppIcon.vue'
+import AppLockOverlay from '@/components/AppLockOverlay.vue'
+import { syncAppLockState } from '@/services/app-lock'
 import {
   addTeamMember,
   fetchTeam,
@@ -47,6 +49,10 @@ onLoad(() => {
     return
   }
   void load()
+})
+
+onShow(() => {
+  syncAppLockState()
 })
 
 async function load(): Promise<void> {
@@ -238,6 +244,7 @@ function confirmRemove(member: TeamMember): void {
         </view>
       </view>
     </view>
+    <AppLockOverlay />
   </view>
 </template>
 
