@@ -11,6 +11,7 @@ import {
   normalizeDownloadPercent,
   setUpdateDownloadProgress,
 } from '@/stores/update-progress'
+import { shouldCheckUpdateOnForeground } from '@/utils/update'
 
 export interface AppVersionInfo {
   versionName: string
@@ -25,6 +26,7 @@ const MANUAL_RETRY_DELAY_MS = 800
 const APK_CACHE_KEY = 'workbench.update.apk.v1'
 // 已应用的 wgt 版本：APK 版本号不变，只能靠这个标记避免重复提示同一个资源包。
 const WGT_STATE_KEY = 'workbench.update.wgt.v1'
+const UPDATE_CHECK_KEY = 'workbench.update.lastCheck.v1'
 
 interface WgtState {
   versionCode: number
@@ -308,12 +310,16 @@ async function verifyDownloadedFile(
   if (actual !== expected) throw new Error(`${label}完整性校验失败，请重新下载`)
 }
 
-function showInstallError(message: string): void {
+function showInstallError(message: string, retry?: () => void): void {
   uni.showModal({
     title: '更新失败',
     content: message,
-    showCancel: false,
-    confirmText: '知道了',
+    showCancel: Boolean(retry),
+    confirmText: retry ? '重试' : '知道了',
+    cancelText: '稍后',
+    success: (result) => {
+      if (result.confirm && retry) retry()
+    },
   })
 }
 
@@ -334,7 +340,10 @@ function installApk(filePath: string): void {
     },
     (error) => {
       finishUpdateDownload()
-      showInstallError(error.message || '无法启动安装程序，请允许本应用安装未知来源应用后重试。')
+      showInstallError(
+        error.message || '无法启动安装程序，请允许本应用安装未知来源应用后重试。',
+        () => installApk(filePath),
+      )
     },
   )
 }
@@ -356,7 +365,7 @@ async function downloadAndInstall(release: AppRelease): Promise<void> {
     success: async (result) => {
       if (result.statusCode !== 200) {
         finishUpdateDownload()
-        showInstallError('安装包下载失败，请稍后重试。')
+        showInstallError('安装包下载失败，请稍后重试。', () => void downloadAndInstall(release))
         return
       }
       markUpdatePreparing()
@@ -364,7 +373,7 @@ async function downloadAndInstall(release: AppRelease): Promise<void> {
         await verifyDownloadedFile(result.tempFilePath, release.sha256, '安装包')
       } catch (error) {
         finishUpdateDownload()
-        showInstallError(error instanceof Error ? error.message : '安装包校验失败')
+        showInstallError(error instanceof Error ? error.message : '安装包校验失败', () => void downloadAndInstall(release))
         return
       }
       const filePath = await saveDownloadedApk(result.tempFilePath, release)
@@ -373,7 +382,7 @@ async function downloadAndInstall(release: AppRelease): Promise<void> {
     },
     fail: () => {
       finishUpdateDownload()
-      showInstallError('无法连接更新服务器，请检查手机网络后重试。')
+      showInstallError('无法连接更新服务器，请检查手机网络后重试。', () => void downloadAndInstall(release))
     },
   })
   task.onProgressUpdate((progress) => {
@@ -414,7 +423,7 @@ function installWgt(filePath: string, versionCode: number): void {
     },
     (error) => {
       finishUpdateDownload()
-      showInstallError(error.message || '资源包安装失败，请稍后重试。')
+      showInstallError(error.message || '资源包安装失败，请稍后重试。', () => installWgt(filePath, versionCode))
     },
   )
 }
@@ -430,7 +439,7 @@ async function downloadAndApplyWgt(release: AppRelease): Promise<void> {
     success: async (result) => {
       if (result.statusCode !== 200) {
         finishUpdateDownload()
-        showInstallError('资源包下载失败，请稍后重试。')
+        showInstallError('资源包下载失败，请稍后重试。', () => void downloadAndApplyWgt(release))
         return
       }
       markUpdatePreparing()
@@ -438,7 +447,7 @@ async function downloadAndApplyWgt(release: AppRelease): Promise<void> {
         await verifyDownloadedFile(result.tempFilePath, wgt.sha256, '资源包')
       } catch (error) {
         finishUpdateDownload()
-        showInstallError(error instanceof Error ? error.message : '资源包校验失败')
+        showInstallError(error instanceof Error ? error.message : '资源包校验失败', () => void downloadAndApplyWgt(release))
         return
       }
       const filePath = await saveWgtFile(result.tempFilePath)
@@ -447,7 +456,7 @@ async function downloadAndApplyWgt(release: AppRelease): Promise<void> {
     },
     fail: () => {
       finishUpdateDownload()
-      showInstallError('无法连接更新服务器，请检查手机网络后重试。')
+      showInstallError('无法连接更新服务器，请检查手机网络后重试。', () => void downloadAndApplyWgt(release))
     },
   })
   task.onProgressUpdate((progress) => {
@@ -541,6 +550,11 @@ export async function checkForUpdate(options: { silent?: boolean; manual?: boole
     const current = getAppVersion()
     cleanupUpdateCache(current)
     const release = await fetchLatestReleaseForCheck(manual)
+    try {
+      uni.setStorageSync(UPDATE_CHECK_KEY, Date.now())
+    } catch {
+      // 记录检查时间失败只会让前台检查更频繁，不影响更新流程。
+    }
     if (!release) {
       if (manual) toast('已是最新版本')
       return
@@ -567,6 +581,21 @@ export function scheduleUpdateCheck(): void {
   setTimeout(() => {
     void checkForUpdate({ silent: true })
   }, CHECK_DELAY_MS)
+  // #endif
+}
+
+/** 从后台回到前台时的静默检查：6 小时内不重复自动检查。 */
+export function checkForUpdateOnForeground(): void {
+  // #ifdef APP-PLUS
+  let last = 0
+  try {
+    const raw = uni.getStorageSync(UPDATE_CHECK_KEY)
+    last = typeof raw === 'number' && Number.isFinite(raw) ? raw : 0
+  } catch {
+    last = 0
+  }
+  if (!shouldCheckUpdateOnForeground(last)) return
+  void checkForUpdate({ silent: true })
   // #endif
 }
 

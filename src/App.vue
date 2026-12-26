@@ -2,7 +2,7 @@
 import { onSessionExpired } from '@/api/http'
 import { onHide, onLaunch, onShow } from '@dcloudio/uni-app'
 import { hydrateSession, useSession } from '@/stores/session'
-import { scheduleUpdateCheck } from '@/services/app-update'
+import { checkForUpdateOnForeground, scheduleUpdateCheck } from '@/services/app-update'
 import { startAttentionCenter, stopAttentionCenter } from '@/stores/attentions'
 import { isAppLockEnabled, LOCK_AFTER_BACKGROUND_MS, lockApp } from '@/services/app-lock'
 import { resetTaskWatcher, startTaskWatcher, stopTaskWatcher } from '@/stores/task-watcher'
@@ -92,6 +92,7 @@ onShow(() => {
     hiddenAt = 0
     // 短暂切出去（选文件、看通知）不重复上锁，超过阈值才要求重新解锁。
     if (elapsed >= LOCK_AFTER_BACKGROUND_MS && useSession().signedIn && isAppLockEnabled()) lockApp()
+    checkForUpdateOnForeground()
   }
   startAttentionCenter()
   if (useSession().signedIn) {
