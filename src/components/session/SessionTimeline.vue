@@ -27,12 +27,15 @@ const props = defineProps<{
   hasMoreHistory: boolean
   loadingHistory: boolean
   ready: boolean
+  sessionId: string
+  reviewable?: boolean
 }>()
 
 const emit = defineEmits<{
   (event: 'load-history'): void
   (event: 'preview-image', ref: GatewayImageRef): void
   (event: 'message-action', role: 'user' | 'assistant', item: ChatTimelineItem): void
+  (event: 'review-reject', feedback: string): void
 }>()
 
 // 补历史时不用 scroll-into-view 跳回去（会先闪一下再跳），改成量出新增内容高度后
@@ -403,7 +406,13 @@ defineExpose({ scrollToBottom, autoScrollToBottom, scheduleFollow, captureHistor
             />
           </view>
           <!-- 改动清单放在回复末尾、时间戳上面。 -->
-          <ChatChangesCard v-if="isTurnEnd(index)" :changes="changesAt(index)" />
+          <ChatChangesCard
+            v-if="isTurnEnd(index)"
+            :changes="changesAt(index)"
+            :session-id="sessionId"
+            :reviewable="reviewable"
+            @reject="emit('review-reject', $event)"
+          />
           <text v-if="item.time !== undefined" class="cw-msg-time">{{ messageTimeOf(item.time) }}</text>
         </view>
         <view

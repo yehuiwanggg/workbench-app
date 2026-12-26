@@ -485,6 +485,41 @@ export function getGatewayChanges(sessionId: string, seq: number): Promise<Gatew
     timeoutMs: 20_000,
   })
 }
+
+export interface GatewayDiffHunk {
+  oldStart: number
+  oldLines: number
+  newStart: number
+  newLines: number
+  /** 每行以 +、- 或空格开头。 */
+  lines: string[]
+}
+
+export type GatewayFileDiff =
+  | {
+      kind: 'text'
+      path: string
+      display: string
+      before: boolean
+      after: boolean
+      hunks: GatewayDiffHunk[]
+      coarse: boolean
+      truncated?: boolean
+    }
+  | { kind: 'binary'; path: string; display: string }
+  | { kind: 'oversized'; path: string; display: string }
+
+/** 某一轮某个改动文件的前后对比（只读验收用）。 */
+export function getGatewayChangesDiff(
+  sessionId: string,
+  seq: number,
+  index: number,
+): Promise<GatewayFileDiff & { ok: boolean }> {
+  return request({
+    path: `/sessions/${encodeURIComponent(sessionId)}/changes/${seq}/diff/${index}`,
+    timeoutMs: 30_000,
+  })
+}
 export function cancelGatewaySession(sessionId: string): Promise<{ ok: boolean; accepted: boolean }> {
   return request({ path: `/sessions/${encodeURIComponent(sessionId)}/cancel`, method: 'POST' })
 }
@@ -604,4 +639,99 @@ export async function setGatewayMode(
     if (error instanceof GatewayError && error.statusCode === 404) return
     throw error
   }
+}
+
+/* ---------------- 设备页：本机开发工作台状态与操作 ---------------- */
+
+export interface GatewayWorkbenchProject {
+  id: string
+  name: string
+  path: string
+  kind: string
+  framework: string
+  port: number
+  command: string
+}
+
+export interface GatewayWorkbenchServer {
+  id: string
+  path: string
+  status: string
+  url: string
+  port: number
+  command: string
+  kind: string
+  framework: string
+  outputLast: string
+  external: boolean
+  startedAt: number
+  exit: unknown
+}
+
+export interface GatewayWorkbenchJob {
+  id: string
+  projectId: string
+  name: string
+  kind: string
+  status: string
+  phase: string
+  startedAt: number
+  finishedAt: number
+  duration: number
+  exitCode: number | null
+  output: string
+  artifacts: Array<{ name: string; files: number }>
+}
+
+export interface GatewayWorkbenchState {
+  ok: boolean
+  platform: string
+  projects: GatewayWorkbenchProject[]
+  servers: GatewayWorkbenchServer[]
+  jobs: GatewayWorkbenchJob[]
+}
+
+export function getGatewayWorkbenchState(): Promise<GatewayWorkbenchState> {
+  return request({ path: '/workbench/state', timeoutMs: 60_000 })
+}
+
+export type GatewayWorkbenchAction = 'start' | 'stop' | 'build' | 'restart'
+
+export function gatewayWorkbenchAction(input: {
+  action: GatewayWorkbenchAction
+  id: string
+}): Promise<{ ok: boolean; action?: string }> {
+  return request({
+    path: '/workbench/action',
+    method: 'POST',
+    body: { action: input.action, id: input.id },
+    timeoutMs: 120_000,
+  })
+}
+
+export interface GatewayWorkbenchLogLine {
+  text?: string
+  time?: number
+  level?: string
+  [key: string]: unknown
+}
+
+export function getGatewayWorkbenchLogs(query: {
+  id: string
+  from?: string
+  generation?: string
+  cursor?: string
+}): Promise<{
+  ok: boolean
+  lines?: Array<string | GatewayWorkbenchLogLine>
+  cursor?: number
+  generation?: string
+  status?: string
+  total?: number
+}> {
+  const params = [`id=${encodeURIComponent(query.id)}`]
+  if (query.from) params.push(`from=${encodeURIComponent(query.from)}`)
+  if (query.generation) params.push(`generation=${encodeURIComponent(query.generation)}`)
+  if (query.cursor !== undefined) params.push(`cursor=${encodeURIComponent(query.cursor)}`)
+  return request({ path: `/workbench/logs?${params.join('&')}`, timeoutMs: 20_000 })
 }

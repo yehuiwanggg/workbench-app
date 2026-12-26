@@ -595,6 +595,14 @@ function confirmResend(text: string): void {
   })
 }
 
+/** 验收退回：把修改意见作为一条消息发回当前会话，让桌面端继续改。 */
+function handleReviewReject(feedback: string): void {
+  if (readOnly.value || sessionMissing.value) return
+  const text = feedback.trim()
+  if (text === '') return
+  void send(`退回修改：\n${text}`)
+}
+
 /** 拉取时间线里出现的每轮改动摘要。 */
 async function hydrateChanges(items: GatewayTimelineItem[]): Promise<void> {
   const seqs: number[] = []
@@ -1497,9 +1505,12 @@ async function stop(): Promise<void> {
       :has-more-history="hasMoreHistory"
       :loading-history="loadingHistory"
       :ready="historyReady"
+      :session-id="sessionId"
+      :reviewable="!readOnly && !sessionMissing"
       @load-history="loadHistory"
       @preview-image="previewImage"
       @message-action="handleMessageAction"
+      @review-reject="handleReviewReject"
     />
 
     <SessionGoalCard v-if="goal && !readOnly && !sessionMissing" :goal="goal" />

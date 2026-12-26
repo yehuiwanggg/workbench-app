@@ -1,8 +1,9 @@
 <script setup lang="ts">
-import { computed, onMounted, watch } from 'vue'
+import { computed, onMounted, ref, watch } from 'vue'
 import AppIcon from '@/components/AppIcon.vue'
 import WorkbenchCard from './components/WorkbenchCard.vue'
 import WorkbenchAliasSheet from './components/WorkbenchAliasSheet.vue'
+import DeviceWorkbenchPanel from './components/DeviceWorkbenchPanel.vue'
 import { useWorkbenches } from './useWorkbenches'
 import { useSession } from '@/stores/session'
 import { relativeTime } from '@/utils/format'
@@ -12,6 +13,7 @@ const props = defineProps<{ active: boolean }>()
 const emit = defineEmits<{ navigate: [tab: TabKey] }>()
 
 const session = useSession()
+const deviceRef = ref<InstanceType<typeof DeviceWorkbenchPanel> | null>(null)
 const {
   rows,
   loading,
@@ -88,7 +90,12 @@ watch(() => props.active, (active) => {
   if (active) void load()
 })
 
-defineExpose({ refresh: load })
+function refresh(): void {
+  void load()
+  void deviceRef.value?.refresh()
+}
+
+defineExpose({ refresh })
 </script>
 
 <template>
@@ -102,6 +109,12 @@ defineExpose({ refresh: load })
         <view class="avatar" role="button" aria-label="打开我的" @tap="emit('navigate', 'profile')">{{ initial }}</view>
       </view>
     </view>
+
+    <DeviceWorkbenchPanel
+      v-if="!loading && !error && rows.length > 0"
+      ref="deviceRef"
+      :active="active"
+    />
 
     <view v-if="loading" class="list">
       <view v-for="n in 2" :key="n" class="wb-skeleton">

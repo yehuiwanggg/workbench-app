@@ -4,6 +4,25 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 设备页运行管理、只读 Diff 验收与退回修改（未发布）
+
+**桌面端（`person-workbench` 插件，需重启 DSH 引擎生效）**
+
+- `dsh-remote-bridge` 新增：
+  - `GET /workbench/state`：本机开发工作台状态摘要（项目、服务状态、最近 10 个构建任务，构建输出截断 4000 字）。
+  - `POST /workbench/action`：只接受 `start/stop/build/restart` + 项目 id；`restart` 先停后起。经本机回环调用 `/dsh-dev-workbench/*`，不暴露环境变量。
+  - `GET /workbench/logs`：某个项目的服务日志增量。
+  - `GET /sessions/:id/changes/:seq/diff/:index`：`workspaceChanges.diff` 只读对比；hunk 最多 4000 行并标记 `truncated`。
+- `dsh-remote-gateway` 代理以上路由；bridge/gateway 路由测试已补。
+
+**App**
+
+- 「工作台」页新增本机工作台面板：项目服务状态（运行中/启动中/已停止/异常）、启动/停止/构建/重启（均有二次确认）、最近构建状态与输出、服务日志；5 秒轮询，离线时保留上一帧。
+- 改动清单卡片每个文件可点开只读 Diff（`ChatDiffViewer.vue`：+/- 着色、hunk 头、二进制/过大/截断提示）。
+- 改动卡片底部新增「验收通过」（仅本地标记，不自动提交或部署）与「退回修改」（填写意见后作为消息发回会话）。
+- 新增 `DeviceWorkbenchPanel.vue`、`ChatDiffViewer.vue`；`gateway.ts` 增加设备页与 diff 接口。
+- **验证**：App `npm run check` 通过（`vue-tsc`、41 个测试文件 204 项、H5 构建）；桌面端 `node --check` 与 bridge/gateway 路由测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 首页、本地通知与应用锁跨页同步（未发布）
 
 - 新增「首页」一级 Tab（Shell 默认落地页）：设备卡（当前工作台在线状态 + 多设备快速切换）、待处理（提问/授权，带会话名）、执行中、最近完成（5 条）。数据来自网关会话列表与全局 attention 轮询；纯函数在 `utils/home-overview.ts`。
