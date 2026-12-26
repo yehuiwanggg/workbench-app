@@ -4,6 +4,12 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 首页重复任务修复（1.0.3 / 143，未发布）
+
+- 原因：桌面任务上报用 `sessionId:updatedAt` 作为 taskId，而 `updatedAt` 会随会话活动变化；同一轮里换了 taskId 后旧快照一直停在 running，首页就出现同一会话两条运行中、最近完成也有重复。
+- 桌面端改为 `taskId = sessionId`；控制面在任务事件写入时清理同一工作台+会话的其他 taskId 旧行，并新增 `0010_cleanup_duplicate_tasks.sql` 清理历史重复快照。App 现有首页任务流每 5 秒读取快照，服务端部署后重复项会自动消失。
+- 桌面端改动需重启应用/DSH 后生效。
+
 ## 2026-12-26 移除消息长按菜单（1.0.3 / 143，未发布）
 
 - 去掉会话消息长按菜单（复制文字 / 引用回复 / 重新发送）及对应 `@longpress` 事件、`handleMessageAction`、`copyText`、`quoteText`、`confirmResend`。
