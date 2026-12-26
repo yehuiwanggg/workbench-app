@@ -29,6 +29,9 @@ const {
   removingId,
   removeError,
   removeWorkbench,
+  disconnectingId,
+  disconnectError,
+  disconnectWorkbench,
   label,
   metaText,
   openRename,
@@ -73,6 +76,21 @@ function removeWithConfirm(name: string, workbenchId: string): void {
       if (!result.confirm) return
       void removeWorkbench(workbenchId).then((removed) => {
         if (removed) uni.showToast({ title: '已删除', icon: 'none' })
+      })
+    },
+  })
+}
+
+function disconnectWithConfirm(name: string, row: Parameters<typeof select>[0]): void {
+  if (disconnectingId.value !== '') return
+  uni.showModal({
+    title: '断开本台电脑？',
+    content: `仅在这台手机上断开「${name}」：电脑端工作台仍保留在账号下，之后可在「账号下的工作台」重新连接；其他手机不受影响。`,
+    confirmText: '断开',
+    success: (result) => {
+      if (!result.confirm) return
+      void disconnectWorkbench(row.binding.id).then((done) => {
+        if (done) uni.showToast({ title: '已断开', icon: 'none' })
       })
     },
   })
@@ -167,6 +185,7 @@ defineExpose({ refresh })
       </view>
       <text v-if="bindError" class="wb-discover-error">{{ bindError }}</text>
       <text v-if="removeError" class="wb-discover-error">{{ removeError }}</text>
+      <text v-if="disconnectError" class="wb-discover-error">{{ disconnectError }}</text>
     </view>
 
     <view
@@ -198,6 +217,7 @@ defineExpose({ refresh })
         :current="row.binding.id === currentId"
         @open="openWorkbench(row)"
         @rename="openRename(row)"
+        @disconnect="disconnectWithConfirm(label(row), row)"
         @remove="removeWithConfirm(label(row), row.binding.id)"
       />
     </view>

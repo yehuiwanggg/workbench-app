@@ -29,3 +29,11 @@ export function deleteWorkbench(workbenchId: string): Promise<null> {
     method: 'DELETE',
   })
 }
+
+/** 仅撤销本机对某台工作台的授权，不删除工作台本身（其他手机/工作台授权不受影响）。 */
+export function revokeWorkbenchGrant(workbenchId: string, deviceId: string): Promise<null> {
+  return request<null>({
+    path: `/cp/v1/workbenches/${encodeURIComponent(workbenchId)}/devices/${encodeURIComponent(deviceId)}`,
+    method: 'DELETE',
+  })
+}

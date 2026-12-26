@@ -1,6 +1,6 @@
 import { computed, ref } from 'vue'
 import { ApiError } from '@/api/http'
-import { bindWorkbench, deleteWorkbench, listWorkbenches } from '@/api/workbenches'
+import { bindWorkbench, deleteWorkbench, listWorkbenches, revokeWorkbenchGrant } from '@/api/workbenches'
 import type { WorkbenchSummary } from '@/types/control-plane'
 import { detectDeviceName, loadOrCreateDeviceIdentity } from '@/services/device-identity'
 import {
@@ -34,6 +34,9 @@ export function useWorkbenches() {
   // 删除工作台请求进行中的 id：按钮立即置灰并拦住重复点击。
   const removingId = ref('')
   const removeError = ref('')
+  // 「仅断开本台」进行中的工作台 id。
+  const disconnectingId = ref('')
+  const disconnectError = ref('')
 
   const onlineCount = computed(() => rows.value.filter((row) => row.online).length)
 
@@ -113,6 +116,42 @@ export function useWorkbenches() {
       return false
     } finally {
       removingId.value = ''
+    }
+  }
+
+  /**
+   * 仅断开本机与这台工作台的连接：服务端撤销本机对该工作台的授权，
+   * 工作台仍保留在账号下，之后可以在「账号下的工作台」重新连接。
+   */
+  async function disconnectWorkbench(workbenchId: string): Promise<boolean> {
+    if (disconnectingId.value !== '') return false
+    const binding = listBindings().find((item) => item.id === workbenchId)
+    if (!binding) {
+      removeBinding(workbenchId)
+      currentId.value = currentBinding()?.id ?? ''
+      return true
+    }
+    const owner = sessionGeneration()
+    disconnectingId.value = workbenchId
+    disconnectError.value = ''
+    try {
+      try {
+        await revokeWorkbenchGrant(workbenchId, binding.deviceId)
+      } catch (value) {
+        // 授权已被撤销/工作台已删除时仍然清掉本地绑定，避免死绑定留在手机上。
+        if (!(value instanceof ApiError) || value.statusCode !== 404) throw value
+      }
+      if (owner !== sessionGeneration()) return false
+      removeBinding(workbenchId)
+      resetConnectionCache()
+      currentId.value = currentBinding()?.id ?? ''
+      await load()
+      return true
+    } catch (value) {
+      disconnectError.value = value instanceof Error ? value.message : describeConnectionError(value)
+      return false
+    } finally {
+      disconnectingId.value = ''
     }
   }
 
@@ -221,6 +260,9 @@ export function useWorkbenches() {
     bindExisting,
     removingId,
     removeError,
+    disconnectingId,
+    disconnectError,
+    disconnectWorkbench,
     removeWorkbench,
     label,
     metaText,

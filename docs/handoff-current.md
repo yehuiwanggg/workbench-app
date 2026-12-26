@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 仅断开本台电脑（按工作台撤销授权）（未发布）
+
+- `api/workbenches.ts` 新增 `revokeWorkbenchGrant(workbenchId, deviceId)`（`DELETE /cp/v1/workbenches/:workbenchId/devices/:deviceId`）。
+- 「工作台」卡片新增断开按钮与确认弹窗：只撤销本机对这台工作台的授权并清掉本地绑定，工作台仍保留在账号下，之后可在「账号下的工作台」重新连接；其他手机和其他工作台的授权不受影响。授权已被撤销/工作台已删除（404）时仍清理本地绑定，避免留下死绑定。
+- 依赖控制面部署新路由；桌面端心跳拿到 `revokedDeviceIds` 后会清掉本机令牌，网关 5 秒复检会关闭旧的 follow 长连接。
+- **验证**：App `npm run check` 通过（44 个测试文件 214 项 + H5 构建）；控制面 `test/device-grant.test.ts` 1 项、共 34 项测试通过。未做真机验收，未发布。
+
 ## 2026-12-26 任务按轮次拆分、关于页更新说明与版本 1.0.2（未发布）
 
 - 桌面任务上报器 `taskId` 从 `sessionId` 改为 `${sessionId}:${updatedAt}`（桥的 `updatedAt` 即最后一次提问时间）：同一会话多轮任务各自保留快照，下一轮提问生成新任务；等待/运行/完成状态仍作用于当前轮。App 首页的最近完成会自然出现同一会话的多轮任务。

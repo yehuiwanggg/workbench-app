@@ -13,6 +13,7 @@ const emit = defineEmits<{
   open: []
   rename: []
   remove: []
+  disconnect: []
 }>()
 </script>
 
@@ -33,6 +34,9 @@ const emit = defineEmits<{
         <view class="wb-tools">
           <view class="wb-edit" role="button" aria-label="修改备注" @tap.stop="emit('rename')">
             <AppIcon name="edit" :size="15" tone="muted" />
+          </view>
+          <view class="wb-edit" role="button" aria-label="断开本台" @tap.stop="emit('disconnect')">
+            <AppIcon name="logout" :size="15" tone="muted" />
           </view>
           <view class="wb-edit" role="button" aria-label="删除工作台" @tap.stop="emit('remove')">
             <AppIcon name="trash" :size="15" tone="muted" />
