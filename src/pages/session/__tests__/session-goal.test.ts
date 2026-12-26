@@ -54,9 +54,14 @@ it('目标完成后收起卡片，空闲会话停止轮询', async () => {
   expect(readGoal).toHaveBeenCalledTimes(2)
 })
 
-it.each(['paused', 'blocked'])('保留 %s 状态的目标', async (phase) => {
-  readGoal.mockResolvedValue({ ...goal, phase })
-  const session = createQueue()
-  await session.refreshGoal()
-  expect(session.goal.value?.phase).toBe(phase)
+it('保留已暂停的目标，受阻目标像已完成一样收起', async () => {
+  readGoal.mockResolvedValue({ ...goal, phase: 'paused' })
+  const paused = createQueue()
+  await paused.refreshGoal()
+  expect(paused.goal.value?.phase).toBe('paused')
+
+  readGoal.mockResolvedValue({ ...goal, phase: 'blocked', blockedReason: '等待人工确认' })
+  const blocked = createQueue()
+  await blocked.refreshGoal()
+  expect(blocked.goal.value).toBeNull()
 })

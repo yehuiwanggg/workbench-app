@@ -60,8 +60,8 @@ export function useSessionQueue(options: SessionQueueOptions) {
     goalPolling = true
     try {
       const next = await getGatewayGoal(sessionId.value, 8_000)
-      // 网关仍可返回完成记录。输入框上方只保留尚未完成的目标。
-      goal.value = next?.phase === 'complete' ? null : next
+      // 网关仍可返回已完成或已受阻的记录：这两种是终态，不再常驻输入框上方。
+      goal.value = next?.phase === 'complete' || next?.phase === 'blocked' ? null : next
     } catch {
       goal.value = null
     } finally {
