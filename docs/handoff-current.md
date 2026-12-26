@@ -4,6 +4,13 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 1.0.3 WGT 已发布
+
+- 通过 HBuilderX CLI 制作 `__UNI__99DA4AF__20261226__v143.wgt`（versionCode 143 / versionName 1.0.3，大小 1,198,509 字节，sha256 `a2333df10c99e280bedc88d0e9db15cc381b7984b1cf52d42ec667f70044073d`）。
+- 已上传到 ECS `/www/workbench/releases/__UNI__99DA4AF/android/`，`latest.json` 追加 `wgt` 字段（APK 主版本保持 1.0.2 / 142），旧清单备份为 `latest-1.0.2-<时间>.json`。
+- 已验证：`GET /cp/v1/apps/__UNI__99DA4AF/releases/latest?platform=android` 返回 `wgt=1.0.3/143`，WGT 下载地址 HEAD 200 且长度一致。
+- 1.0.2 APK 已包含 `wb-secure-store`、拍照与 `Fingerprint` 原生模块，本次 JS/CSS 改动可直接通过 App 内「检查更新」安装 WGT，无需重新打 APK。
+
 ## 2026-12-26 首页重复任务修复（1.0.3 / 143，未发布）
 
 - 原因：桌面任务上报用 `sessionId:updatedAt` 作为 taskId，而 `updatedAt` 会随会话活动变化；同一轮里换了 taskId 后旧快照一直停在 running，首页就出现同一会话两条运行中、最近完成也有重复。
