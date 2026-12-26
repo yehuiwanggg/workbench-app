@@ -7,7 +7,7 @@ import { useAppearance } from '@/services/appearance'
 import { errorText } from '@/services/workbench-connection'
 import { useSession } from '@/stores/session'
 import { relativeTime } from '@/utils/format'
-import { auditActionLabel, auditActorName } from '@/utils/team-audit'
+import { auditActionLabel, auditActorName, auditTargetLabel } from '@/utils/team-audit'
 
 const { themeClass, fontClass } = useAppearance()
 const session = useSession()
@@ -50,7 +50,7 @@ async function load(): Promise<void> {
       <view class="ta-head-copy">
         <text class="ta-eyebrow">团队协作</text>
         <text class="ta-title">团队动态</text>
-        <text class="ta-sub">{{ entries.length }} 条记录 · 成员、项目、工作项与离线任务</text>
+        <text class="ta-sub">{{ entries.length }} 条记录 · 成员、项目与工作项</text>
       </view>
       <view class="pw-icon-btn is-surface" role="button" aria-label="刷新团队动态" @tap="load">
         <AppIcon name="refresh" :size="19" :stroke-width="2" tone="ink2" />
@@ -70,7 +70,7 @@ async function load(): Promise<void> {
           <text class="ta-action">{{ auditActionLabel(entry.action) }}</text>
           <text class="ta-meta">
             {{ auditActorName(entry) }} · {{ timeText(entry.createdAt) }}
-            <template v-if="entry.targetId"> · {{ entry.targetId }}</template>
+            <template v-if="entry.targetId"> · {{ auditTargetLabel(entry.targetType) }} {{ entry.targetId }}</template>
           </text>
         </view>
       </view>

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest'
-import { auditActionLabel, auditActorName } from '@/utils/team-audit'
+import { auditActionLabel, auditActorName, auditTargetLabel } from '@/utils/team-audit'
 
 describe('team-audit helpers', () => {
   it('常见团队动作映射为中文', () => {
@@ -14,5 +14,13 @@ describe('team-audit helpers', () => {
     expect(auditActorName({ actorDisplayName: '张三', actorUsername: 'zhang' })).toBe('张三')
     expect(auditActorName({ actorDisplayName: '', actorUsername: 'zhang' })).toBe('zhang')
     expect(auditActorName({ actorDisplayName: '', actorUsername: '' })).toBe('系统')
+  })
+
+  it('目标类型显示中文标签', () => {
+    expect(auditTargetLabel('project')).toBe('项目')
+    expect(auditTargetLabel('work_item')).toBe('工作项')
+    expect(auditTargetLabel('user')).toBe('成员')
+    expect(auditTargetLabel('other')).toBe('other')
+    expect(auditTargetLabel(null)).toBe('')
   })
 })

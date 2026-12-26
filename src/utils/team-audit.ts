@@ -30,3 +30,15 @@ export function auditActionLabel(action: string): string {
 export function auditActorName(entry: { actorDisplayName: string; actorUsername: string }): string {
   return entry.actorDisplayName || entry.actorUsername || '系统'
 }
+
+const AUDIT_TARGET_LABELS: Record<string, string> = {
+  user: '成员',
+  project: '项目',
+  work_item: '工作项',
+  queued_task: '离线任务',
+}
+
+export function auditTargetLabel(targetType: string | null): string {
+  if (!targetType) return ''
+  return AUDIT_TARGET_LABELS[targetType] ?? targetType
+}
