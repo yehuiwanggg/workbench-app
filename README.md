@@ -12,7 +12,7 @@
   <img src="https://img.shields.io/badge/TypeScript-5-3178C6?logo=typescript&logoColor=white" alt="TypeScript">
 </p>
 
-**workbench-app** 是 Person Workbench 的手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。M1 账号登录/注册、工作台列表、设备身份、账号下工作台绑定已完成；主页面已重构为常驻 Shell（会话/项目/工作台/我的四个视图，切换不重建页面），会话详情支持 Markdown、代码块、表格、工具调用行，并可通过本机网关读取真实会话、发送消息、停止当前轮和回答提问。
+**workbench-app** 是 Person Workbench 的手机远程客户端，uni-app（Vue 3 + TypeScript + Vite）。已具备账号登录/注册、账号下工作台绑定、常驻 Shell（首页/会话/项目/工作台/我的五个视图，切换不重建页面）、待处理首页、实时流与看门狗、会话页增强（消息操作、图片预览、子智能体续聊/中断、排队区）、输入增强（常用语、粘贴、拍照直发、语音输入）、设备页（运行状态/日志/构建/重启/短时预览/按工作台撤销授权）、离线只读缓存与离线任务队列、定时任务、深色模式与字号/宽屏适配、应用锁与安全存储，以及团队协作（成员、项目与分享、工作项分配/评审/评论）。
 
 三端仓库：[person-workbench（桌面端）](https://github.com/yehuiwanggg/person-workbench) · [workbench-server（手机远程控制面）](https://github.com/yehuiwanggg/workbench-server) · **workbench-app（手机客户端）**（Gitee 镜像：[workbench-app](https://gitee.com/yehuiwang/workbench-app)）
 
@@ -48,7 +48,7 @@ npm run check        # type-check + test + build:h5
 
 Android 打包需在 HBuilderX 中导入本目录，使用自定义基座或云打包；本机未安装 Android SDK，因此当前以 H5 完成联调。`npm run build:app` 只生成 App 资源，不产出 APK。
 
-附件功能依赖 `src/uni_modules/wb-attachments`。首次升级必须重新打包带此插件的 APK 或自定义基座，旧 APK 无法仅靠 WGT 获得插件。卓易通安装 APK 使用 Android 实现。原生鸿蒙请运行 `npm run build:harmony`，再用 HBuilderX 导入 `dist/build/app-harmony` 进行原生编译、签名和真机验证。
+附件、拍照直发与应用锁/安全存储依赖原生模块：`src/uni_modules/wb-attachments`（含 Android 拍照 `capturePhoto`）、`src/uni_modules/wb-secure-store`（Android Keystore AES-GCM）以及 `manifest.json` 的 `Fingerprint` 模块。**这些改动必须重新云打包 APK 或自定义基座，旧 APK 无法仅靠 WGT 获得插件。** 系统推送需在 HBuilderX 启用 UniPush 2.0，并在控制面配置 `CP_PUSH_ENDPOINT`（未启用时 App 自动跳过，继续使用本地通知）。卓易通安装 APK 使用 Android 实现。原生鸿蒙请运行 `npm run build:harmony`，再用 HBuilderX 导入 `dist/build/app-harmony` 进行原生编译、签名和真机验证。
 
 ### 真机调试（HBuilder 标准基座，秒级热更新）
 
@@ -71,18 +71,18 @@ appid 取自 `src/manifest.json`。新增原生插件或改 `manifest.json` 的�
 
 ```text
 src/
-  pages/       shell（四 Tab 常驻壳）、登录、会话详情；旧 Tab 路由保留薄重定向
-  views/       sessions / projects / workbenches / profile 四个视图
-  components/  AppIcon、AppStatusBar、AppTabbar、ChatHeader、ChatComposer、ChatPicker、ChatQuestion、ChatApproval、chat/
-  api/         控制面请求层（http/auth/workbenches/gateway）
-  stores/      session 会话状态
-  services/    token-store、device-identity（P-256 密钥对）、workbench-alias（本机备注）
+  pages/       shell（五 Tab 常驻壳）、登录、会话详情、团队成员、团队项目、工作项、离线任务队列、定时任务、预览等
+  views/       home / sessions / projects / workbenches / profile
+  components/  AppIcon、AppStatusBar、AppTabbar、ChatComposer、ChatHeader、ChatDiffViewer、DeviceWorkbenchPanel、AppLockOverlay 等
+  api/         控制面请求层与网关 API（http/auth/workbenches/gateway/tasks/team/projects/work-items/queued-tasks）
+  stores/      session、attentions、task-feed、task-watcher、update-progress
+  services/    安全存储、应用锁、通知、推送、离线缓存、发件箱、更新、语音输入、工作台连接等
   types/       控制面 DTO、导航类型
-  utils/       时间格式化等纯函数
+  utils/       时间格式化、任务流、团队与工作项、日程、更新节流等纯函数
   styles/      app/mobile/chat 三套全局样式与设计令牌
 ```
 
-设备私钥与登录 token 目前存在 `uni.setStorageSync`，M2 接入 UTS/Android Keystore 插件后迁移，M1 仅用于联调。
+设备私钥与登录 token 通过 `services/secure-storage.ts` 存入 `wb-secure-store`（Android Keystore AES-GCM），旧的明文存储会在读取时迁移并清理；H5 调试环境退回本地存储。
 
 ## 许可
 
