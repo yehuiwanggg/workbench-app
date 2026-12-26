@@ -6,6 +6,7 @@ import { scheduleUpdateCheck } from '@/services/app-update'
 import { startAttentionCenter, stopAttentionCenter } from '@/stores/attentions'
 import { isAppLockEnabled, LOCK_AFTER_BACKGROUND_MS, lockApp } from '@/services/app-lock'
 import { resetTaskWatcher, startTaskWatcher, stopTaskWatcher } from '@/stores/task-watcher'
+import { startTaskFeed, stopTaskFeed } from '@/stores/task-feed'
 
 let hiddenAt = 0
 
@@ -69,13 +70,17 @@ onShow(() => {
     if (elapsed >= LOCK_AFTER_BACKGROUND_MS && useSession().signedIn && isAppLockEnabled()) lockApp()
   }
   startAttentionCenter()
-  if (useSession().signedIn) startTaskWatcher()
+  if (useSession().signedIn) {
+    startTaskWatcher()
+    startTaskFeed()
+  }
 })
 
 onHide(() => {
   hiddenAt = Date.now()
   stopAttentionCenter()
   stopTaskWatcher()
+  stopTaskFeed()
 })
 </script>
 

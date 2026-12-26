@@ -11,6 +11,7 @@ import {
 } from '@/services/token-store'
 import { clearAccountDrafts } from '@/utils/draft-cache'
 import { resetTaskWatcher } from '@/stores/task-watcher'
+import { resetTaskFeed } from '@/stores/task-feed'
 
 interface SessionState {
   signedIn: boolean
@@ -78,6 +79,7 @@ export async function signOut(): Promise<void> {
   // 本地草稿可能包含未发出的聊天内容，退出/切换账号前先清掉。
   clearAccountDrafts()
   resetTaskWatcher()
+  resetTaskFeed()
   clearAuth()
   hydrateSession()
   if (refreshToken) {

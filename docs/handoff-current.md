@@ -4,6 +4,15 @@
 
 会话页功能与代码审计结论见[会话页审计](session-page-audit-2026-12-21.md)，其中待修问题按 H / M / S / L 编号跟踪。
 
+## 2026-12-26 跨工作台任务流（未发布）
+
+- 新增 `api/tasks.ts`：`fetchTaskFeed` 读取控制面 `/cp/v1/tasks`（游标 + 当前任务快照）。
+- 新增 `stores/task-feed.ts`：前台每 5 秒按游标拉取，事件按 seq 去重、同任务只保留最新状态；游标按账号存本机；`resetTaskFeed` 在退出/切换账号时清空。非当前工作台的完成/失败/等待状态会触发本地通知（当前工作台仍由本地轮询与 attention 负责，避免重复）。
+- 首页优先使用服务端任务快照展示跨工作台的待处理/执行中/最近完成；服务端未升级或离线时退回当前工作台的会话推导。点击其他工作台的任务会先切绑定再打开会话。
+- 新增 `utils/task-feed.ts`（事件合并、状态分类、变化检测）与测试 `task-feed`（4 项）。
+- 依赖：控制面需部署 0004 迁移与 `/cp/v1/tasks`，桌面端需运行任务事件上报器；否则首页自动退回旧逻辑。
+- **验证**：`npm run check` 通过（`vue-tsc`、44 个测试文件 214 项、H5 构建）。未做真机验收，未发布。
+
 ## 2026-12-26 子智能体续聊、宽屏适配与长会话离屏渲染（未发布）
 
 - 子智能体页：`continuable` 子智能体不再整页只读，输入框只保留文本发送与停止；发送走桥 `POST /sessions/:parent/subagents/:child/prompt`，停止走 `.../interrupt`；`one-shot` / `unknown` 仍只读。子智能体页隐藏附件、模型/权限 chip 与斜杠命令（`ChatComposer` 新增 `simple` / `disableCommands`）。

@@ -11,6 +11,9 @@ import { projectName } from '@/utils/project-name'
 import { relativeTime } from '@/utils/format'
 import { buildHomeOverview } from '@/utils/home-overview'
 import { useAttentionCenter } from '@/stores/attentions'
+import { useTaskFeed } from '@/stores/task-feed'
+import { isActiveState, isFinishedState, isWaitingState, taskStateLabel } from '@/utils/task-feed'
+import type { RemoteTask } from '@/api/tasks'
 import { loadSessionListCache, saveSessionListCache } from '@/services/offline-cache'
 import type { TabKey } from '@/types/navigation'
 
@@ -32,14 +35,89 @@ const devices = ref<BoundWorkbenchRow[]>([])
 const currentId = ref(currentBinding()?.id ?? '')
 const offlineAt = ref(0)
 const { pending } = useAttentionCenter()
+const { tasks: remoteTasks, loaded: remoteLoaded, refresh: refreshRemoteTasks } = useTaskFeed()
 
 let loadToken = 0
 let deviceToken = 0
 
 const overview = computed(() => buildHomeOverview(sessions.value, pending.value))
-const running = computed(() => overview.value.running.map((item) => ({ ...item, project: projectName(item.cwd) })))
-const recent = computed(() => overview.value.recent.map((item) => ({ ...item, project: projectName(item.cwd) })))
-const pendingRows = computed(() => overview.value.pending)
+// 服务端任务流可用时优先用它（跨工作台）；未升级/离线时退回当前工作台的会话推导。
+const useRemoteTasks = computed(() => remoteLoaded.value && remoteTasks.value.length > 0)
+
+function workbenchNameOf(id: string): string {
+  const binding = bindings.value.find((item) => item.id === id) ?? listBindings().find((item) => item.id === id)
+  return binding ? workbenchLabel(binding.id, binding.name) : '其他工作台'
+}
+
+function taskStamp(task: RemoteTask): number {
+  const value = Date.parse(task.updatedAt)
+  return Number.isFinite(value) ? value : 0
+}
+
+const running = computed(() => {
+  if (useRemoteTasks.value) {
+    return remoteTasks.value
+      .filter((task) => isActiveState(task.state))
+      .map((task) => ({
+        id: task.taskId,
+        sessionId: task.sessionId,
+        workbenchId: task.workbenchId,
+        title: task.title || '未命名任务',
+        project: `${workbenchNameOf(task.workbenchId)} · ${projectName(task.project)}`,
+        stamp: taskStamp(task),
+      }))
+  }
+  return overview.value.running.map((item) => ({
+    id: item.id,
+    sessionId: item.id,
+    workbenchId: currentId.value,
+    title: item.title,
+    project: projectName(item.cwd),
+    stamp: item.stamp,
+  }))
+})
+
+const recent = computed(() => {
+  if (useRemoteTasks.value) {
+    return remoteTasks.value
+      .filter((task) => isFinishedState(task.state))
+      .slice(0, 5)
+      .map((task) => ({
+        id: task.taskId,
+        sessionId: task.sessionId,
+        workbenchId: task.workbenchId,
+        title: task.title || '未命名任务',
+        project: `${workbenchNameOf(task.workbenchId)} · ${projectName(task.project)} · ${taskStateLabel(task.state)}`,
+        stamp: taskStamp(task),
+      }))
+  }
+  return overview.value.recent.map((item) => ({
+    id: item.id,
+    sessionId: item.id,
+    workbenchId: currentId.value,
+    title: item.title,
+    project: projectName(item.cwd),
+    stamp: item.stamp,
+  }))
+})
+
+const pendingRows = computed(() => {
+  if (useRemoteTasks.value) {
+    return remoteTasks.value
+      .filter((task) => isWaitingState(task.state))
+      .map((task) => ({
+        id: `${task.workbenchId}:${task.taskId}`,
+        kind: task.state === 'waiting_input' ? 'question' as const : 'approval' as const,
+        sessionId: task.sessionId,
+        workbenchId: task.workbenchId,
+        sessionTitle: `${workbenchNameOf(task.workbenchId)} · ${task.title || '任务'}`,
+        title: taskStateLabel(task.state),
+        detail: task.summary || task.title,
+        createdAt: taskStamp(task),
+      }))
+  }
+  return overview.value.pending.map((item) => ({ ...item, workbenchId: currentId.value }))
+})
 
 function stampText(stamp: number): string {
   if (!stamp) return ''
@@ -68,6 +146,7 @@ async function load(): Promise<void> {
   if (!loadedOnce.value) loading.value = true
   else refreshing.value = true
   error.value = ''
+  void refreshRemoteTasks()
   try {
     const [connection, list] = await Promise.all([
       probeWorkbenchConnection(),
@@ -122,8 +201,20 @@ function switchDevice(id: string): void {
   void load()
 }
 
-function openSession(id: string): void {
-  emit('openSession', id)
+function openTask(item: { sessionId: string; workbenchId: string }): void {
+  if (item.sessionId === '') return
+  if (item.workbenchId !== '' && item.workbenchId !== currentId.value) {
+    const binding = listBindings().find((entry) => entry.id === item.workbenchId)
+    if (!binding) {
+      uni.showToast({ title: '这台工作台已不在本机绑定中', icon: 'none' })
+      return
+    }
+    // 任务属于另一台电脑：先切当前绑定，再打开对应会话。
+    setCurrentBinding(item.workbenchId)
+    resetConnectionCache()
+    currentId.value = item.workbenchId
+  }
+  emit('openSession', item.sessionId)
 }
 
 defineExpose({ refresh: load })
@@ -222,7 +313,7 @@ defineExpose({ refresh: load })
             :key="item.id"
             class="home-pending-card"
             role="button"
-            @tap="openSession(item.sessionId)"
+            @tap="openTask(item)"
           >
             <view class="home-pending-mark">
               <AppIcon :name="item.kind === 'question' ? 'message' : 'shield'" :size="17" tone="orange" />
@@ -255,7 +346,7 @@ defineExpose({ refresh: load })
             :key="item.id"
             class="pw-row home-task-row"
             role="button"
-            @tap="openSession(item.id)"
+            @tap="openTask(item)"
           >
             <view class="home-running-dot" />
             <view class="pw-row-main">
@@ -282,7 +373,7 @@ defineExpose({ refresh: load })
             :key="item.id"
             class="pw-row home-task-row"
             role="button"
-            @tap="openSession(item.id)"
+            @tap="openTask(item)"
           >
             <view class="home-done-mark"><AppIcon name="check" :size="15" tone="success" /></view>
             <view class="pw-row-main">
