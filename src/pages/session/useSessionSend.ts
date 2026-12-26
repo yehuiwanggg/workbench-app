@@ -305,12 +305,9 @@ export function useSessionSend(options: SessionSendOptions) {
       } else {
         // 失败时把内容还回输入区：草稿在发送时已经清掉，不恢复就真丢了。
         options.restoreInput(text, files)
-        uni.showToast({
-          title: createdInSend
-            ? `会话已创建，但发送失败：${errorText(cause, '请重试')}`
-            : errorText(cause, '发送失败'),
-          icon: 'none',
-        })
+        options.toast(createdInSend
+          ? `会话已创建，但发送失败：${errorText(cause, '请重试')}`
+          : errorText(cause, '发送失败'))
       }
       return false
     } finally {
@@ -370,7 +367,7 @@ export function useSessionSend(options: SessionSendOptions) {
         await options.refresh(true)
       } catch (cause) {
         if (options.isSessionMissingError(cause)) options.markSessionMissing()
-        uni.showToast({ title: errorText(cause, '停止失败'), icon: 'none' })
+        options.toast(errorText(cause, '停止失败'))
       }
       return
     }
@@ -381,7 +378,7 @@ export function useSessionSend(options: SessionSendOptions) {
       await options.refresh(true)
     } catch (cause) {
       if (options.isSessionMissingError(cause)) options.markSessionMissing()
-      uni.showToast({ title: errorText(cause, '停止失败'), icon: 'none' })
+      options.toast(errorText(cause, '停止失败'))
     }
   }
 
